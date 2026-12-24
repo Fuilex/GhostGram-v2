@@ -1,0 +1,250 @@
+import Foundation
+import PromptUI
+import GGCore
+import GGSettingsUI
+
+/// Declarative settings UI inside Settings -> Ghostgram -> More -> Sideload Push.
+enum GGSideloadPushMenu {
+    static let localSection = GGMenuSectionID("sideloadPush.local")
+    static let relaySection = GGMenuSectionID("sideloadPush.relay")
+    static let actionsSection = GGMenuSectionID("sideloadPush.actions")
+
+    static func register() {
+        let screen = GGMenuScreenID.tab(.moreSideloadPush)
+
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
+            id: GGSideloadPushMenu.localSection,
+            screen: screen,
+            order: 300,
+            header: { GGStrings.SideloadPush.Menu.localHeader },
+            footer: { _ in GGStrings.SideloadPush.Menu.localFooter }
+        ))
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
+            id: GGSideloadPushMenu.relaySection,
+            screen: screen,
+            order: 400,
+            header: { GGStrings.SideloadPush.Menu.relayHeader },
+            footer: { _ in GGStrings.SideloadPush.Menu.relayFooter }
+        ))
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
+            id: GGSideloadPushMenu.actionsSection,
+            screen: screen,
+            order: 500,
+            header: { GGStrings.SideloadPush.Menu.actionsHeader }
+        ))
+
+        // MARK: Local Background Keep-Alive ("Direct from Mod")
+        let local = GGSideloadPushMenu.localSection
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.localKeepAlive",
+            section: local,
+            order: 100,
+            title: { GGStrings.SideloadPush.Menu.localKeepAlive },
+            subtitle: { GGStrings.SideloadPush.Menu.localKeepAliveInfo },
+            kind: .toggle(.global(GGSideloadPushSettings.localKeepAlive)),
+            searchKeywords: { [GGStrings.SideloadPush.Menu.keywords] }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.hidePreview",
+            section: local,
+            order: 200,
+            title: { GGStrings.SideloadPush.Menu.hidePreview },
+            subtitle: { GGStrings.SideloadPush.Menu.hidePreviewInfo },
+            kind: .toggle(.global(GGSideloadPushSettings.hidePreview))
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.includeMuted",
+            section: local,
+            order: 300,
+            title: { GGStrings.SideloadPush.Menu.includeMuted },
+            kind: .toggle(.global(GGSideloadPushSettings.includeMuted))
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.testLocal",
+            section: local,
+            order: 400,
+            title: { GGStrings.SideloadPush.Menu.testLocal },
+            kind: .action({ menuContext in
+                GGLocalNotificationDispatcher.shared.sendTestLocalNotification { ok in
+                    menuContext.presentToast(ok ? GGStrings.SideloadPush.Test.scheduled : GGStrings.SideloadPush.Test.permissionDenied)
+                }
+            })
+        ))
+
+        // MARK: Web Push Relay (token_type = 10 -> Cloudflare Worker -> Bark / ntfy / Webhook)
+        let relay = GGSideloadPushMenu.relaySection
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.webPushEnabled",
+            section: relay,
+            order: 100,
+            title: { GGStrings.SideloadPush.Menu.webPushEnabled },
+            subtitle: { GGStrings.SideloadPush.Menu.webPushEnabledInfo },
+            kind: .toggle(.global(GGSideloadPushSettings.webPushEnabled)),
+            searchKeywords: { [GGStrings.SideloadPush.Menu.keywords] }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.relayUrl",
+            section: relay,
+            order: 200,
+            title: { GGStrings.SideloadPush.Menu.relayUrl },
+            kind: .action({ menuContext in
+                GGSideloadPushMenu.promptString(
+                    menuContext: menuContext,
+                    setting: GGSideloadPushSettings.relayUrl,
+                    title: GGStrings.SideloadPush.Prompt.relayUrlTitle,
+                    subtitle: GGStrings.SideloadPush.Prompt.relayUrlSubtitle,
+                    limit: 256
+                )
+            }),
+            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value },
+            label: { _ in
+                GGSideloadPushMenu.shortLabel(GGSideloadPushSettings.relayUrl.value)
+            }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.relaySecret",
+            section: relay,
+            order: 300,
+            title: { GGStrings.SideloadPush.Menu.relaySecret },
+            kind: .action({ menuContext in
+                GGSideloadPushMenu.promptString(
+                    menuContext: menuContext,
+                    setting: GGSideloadPushSettings.relaySecret,
+                    title: GGStrings.SideloadPush.Prompt.relaySecretTitle,
+                    subtitle: GGStrings.SideloadPush.Prompt.relaySecretSubtitle,
+                    limit: 128
+                )
+            }),
+            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value },
+            label: { _ in
+                GGSideloadPushSettings.relaySecret.value.isEmpty ? GGStrings.SideloadPush.Menu.notSet : "••••••"
+            }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.deliveryTarget",
+            section: relay,
+            order: 400,
+            title: { GGStrings.SideloadPush.Menu.deliveryTarget },
+            kind: .choice(.global(GGSideloadPushSettings.deliveryTarget), options: [
+                GGMenuChoiceOption(value: GGSideloadDeliveryTarget.bark.rawValue, title: { GGStrings.SideloadPush.Target.bark }),
+                GGMenuChoiceOption(value: GGSideloadDeliveryTarget.ntfy.rawValue, title: { GGStrings.SideloadPush.Target.ntfy }),
+                GGMenuChoiceOption(value: GGSideloadDeliveryTarget.webhook.rawValue, title: { GGStrings.SideloadPush.Target.webhook })
+            ]),
+            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.targetEndpoint",
+            section: relay,
+            order: 500,
+            title: { GGStrings.SideloadPush.Menu.targetEndpoint },
+            kind: .action({ menuContext in
+                GGSideloadPushMenu.promptString(
+                    menuContext: menuContext,
+                    setting: GGSideloadPushSettings.targetEndpoint,
+                    title: GGStrings.SideloadPush.Prompt.targetEndpointTitle,
+                    subtitle: GGStrings.SideloadPush.Prompt.targetEndpointSubtitle,
+                    limit: 256
+                )
+            }),
+            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value },
+            label: { _ in
+                GGSideloadPushMenu.shortLabel(GGSideloadPushSettings.targetEndpoint.value)
+            }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.targetToken",
+            section: relay,
+            order: 600,
+            title: { GGStrings.SideloadPush.Menu.targetToken },
+            kind: .action({ menuContext in
+                GGSideloadPushMenu.promptString(
+                    menuContext: menuContext,
+                    setting: GGSideloadPushSettings.targetToken,
+                    title: GGStrings.SideloadPush.Prompt.targetTokenTitle,
+                    subtitle: GGStrings.SideloadPush.Prompt.targetTokenSubtitle,
+                    limit: 256
+                )
+            }),
+            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value },
+            label: { _ in
+                GGSideloadPushSettings.targetToken.value.isEmpty ? GGStrings.SideloadPush.Menu.notSet : "••••••"
+            }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.shareDecryptKey",
+            section: relay,
+            order: 700,
+            title: { GGStrings.SideloadPush.Menu.shareDecryptKey },
+            subtitle: { GGStrings.SideloadPush.Menu.shareDecryptKeyInfo },
+            kind: .toggle(.global(GGSideloadPushSettings.shareDecryptKey)),
+            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value }
+        ))
+
+        // MARK: Relay Actions & Status
+        let actions = GGSideloadPushMenu.actionsSection
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.reregister",
+            section: actions,
+            order: 100,
+            title: { GGStrings.SideloadPush.Menu.reregister },
+            kind: .action({ menuContext in
+                GGWebPushRegistrar.shared.syncAll { _, message in
+                    menuContext.presentToast(message)
+                }
+            }),
+            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value },
+            label: { _ in
+                GGWebPushRegistrar.shared.currentStatus
+            }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.testRelay",
+            section: actions,
+            order: 200,
+            title: { GGStrings.SideloadPush.Menu.testRelay },
+            kind: .action({ menuContext in
+                GGWebPushRegistrar.shared.sendTestRelayNotification { _, message in
+                    menuContext.presentToast(message)
+                }
+            }),
+            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value }
+        ))
+    }
+
+    private static func promptString(
+        menuContext: GGMenuContext,
+        setting: GGSetting<String>,
+        title: String,
+        subtitle: String,
+        limit: Int
+    ) {
+        let controller = promptController(
+            context: menuContext.context,
+            text: title,
+            subtitle: subtitle,
+            value: setting.value,
+            characterLimit: limit,
+            apply: { value in
+                guard let value else {
+                    return
+                }
+                setting.set(value.trimmingCharacters(in: .whitespacesAndNewlines))
+                if GGSideloadPushSettings.webPushEnabled.value {
+                    GGWebPushRegistrar.shared.syncAll(completion: nil)
+                }
+            }
+        )
+        menuContext.present(controller)
+    }
+
+    private static func shortLabel(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return GGStrings.SideloadPush.Menu.notSet
+        }
+        if trimmed.count <= 22 {
+            return trimmed
+        }
+        return String(trimmed.prefix(19)) + "..."
+    }
+}

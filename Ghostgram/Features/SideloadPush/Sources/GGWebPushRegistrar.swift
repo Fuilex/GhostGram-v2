@@ -1,0 +1,310 @@
+import Foundation
+import Postbox
+import SwiftSignalKit
+import TelegramCore
+import AccountContext
+import GGCore
+
+/// Manages Telegram Web Push (`token_type = 10`) registration against both the user's self-hosted
+/// relay server (Cloudflare Worker / Node) and Telegram's `account.registerDevice`.
+final class GGWebPushRegistrar {
+    static let shared = GGWebPushRegistrar()
+
+    private let lock = NSLock()
+    private var activeContexts: [AccountRecordId: AccountContext] = [:]
+    private var statusTextValue: String = ""
+    private let session: URLSession
+
+    private init() {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15.0
+        config.timeoutIntervalForResource = 20.0
+        self.session = URLSession(configuration: config)
+    }
+
+    var currentStatus: String {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        if !self.statusTextValue.isEmpty {
+            return self.statusTextValue
+        }
+        if !GGSideloadPushSettings.webPushEnabled.value {
+            return GGStrings.SideloadPush.Status.disabled
+        }
+        if GGSideloadPushSettings.lastRegisteredJson.value.isEmpty {
+            return GGStrings.SideloadPush.Status.notConfigured
+        }
+        return GGStrings.SideloadPush.Status.active
+    }
+
+    private func setStatus(_ text: String) {
+        self.lock.lock()
+        self.statusTextValue = text
+        self.lock.unlock()
+    }
+
+    func attach(context: AccountContext) {
+        self.lock.lock()
+        self.activeContexts[context.account.id] = context
+        self.lock.unlock()
+
+        if GGSideloadPushSettings.webPushEnabled.value {
+            self.syncAll(completion: nil)
+        }
+    }
+
+    func detach(accountId: AccountRecordId) {
+        self.lock.lock()
+        self.activeContexts.removeValue(forKey: accountId)
+        self.lock.unlock()
+    }
+
+    private func ensureKeyMaterial() -> (channelId: String, keys: GGSideloadPushCrypto.WebPushKeyMaterial) {
+        var channelId = GGSideloadPushSettings.channelId.value
+        if channelId.isEmpty {
+            channelId = UUID().uuidString.lowercased()
+            GGSideloadPushSettings.channelId.set(channelId)
+        }
+        let priv = GGSideloadPushSettings.p256PrivateKey.value
+        let pub = GGSideloadPushSettings.p256PublicKey.value
+        let auth = GGSideloadPushSettings.authSecret.value
+        if !priv.isEmpty && !pub.isEmpty && !auth.isEmpty {
+            return (channelId, GGSideloadPushCrypto.WebPushKeyMaterial(
+                privateKeyBase64Url: priv,
+                publicKeyBase64Url: pub,
+                authSecretBase64Url: auth
+            ))
+        }
+        let generated = GGSideloadPushCrypto.generateWebPushKeyMaterial()
+        GGSideloadPushSettings.p256PrivateKey.set(generated.privateKeyBase64Url)
+        GGSideloadPushSettings.p256PublicKey.set(generated.publicKeyBase64Url)
+        GGSideloadPushSettings.authSecret.set(generated.authSecretBase64Url)
+        return (channelId, generated)
+    }
+
+    func syncAll(completion: ((Bool, String) -> Void)?) {
+        self.lock.lock()
+        let contexts = Array(self.activeContexts.values)
+        self.lock.unlock()
+
+        guard !contexts.isEmpty else {
+            let msg = GGStrings.SideloadPush.Status.notConfigured
+            self.setStatus(msg)
+            completion?(false, msg)
+            return
+        }
+
+        if !GGSideloadPushSettings.webPushEnabled.value {
+            self.unregisterCurrent(contexts: contexts, completion: completion)
+            return
+        }
+
+        guard let relayBase = GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value) else {
+            let msg = GGStrings.SideloadPush.Status.missingRelay
+            self.setStatus(msg)
+            completion?(false, msg)
+            return
+        }
+
+        let targetEndpoint = GGSideloadPushSettings.targetEndpoint.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targetEndpoint.isEmpty else {
+            let msg = GGStrings.SideloadPush.Status.missingTarget
+            self.setStatus(msg)
+            completion?(false, msg)
+            return
+        }
+
+        let (channelId, keys) = self.ensureKeyMaterial()
+        let pushEndpoint = "\(relayBase)/push/\(channelId)"
+        guard let subscriptionJson = GGSideloadPushCrypto.makeTelegramWebPushSubscriptionJson(
+            endpoint: pushEndpoint,
+            p256dh: keys.publicKeyBase64Url,
+            auth: keys.authSecretBase64Url
+        ) else {
+            let msg = GGStrings.SideloadPush.Status.registrationFailed
+            self.setStatus(msg)
+            completion?(false, msg)
+            return
+        }
+
+        self.registerChannelOnRelay(
+            relayBase: relayBase,
+            channelId: channelId,
+            keys: keys,
+            target: GGSideloadDeliveryTarget(rawValue: GGSideloadPushSettings.deliveryTarget.value) ?? .bark,
+            targetEndpoint: targetEndpoint,
+            targetToken: GGSideloadPushSettings.targetToken.value.trimmingCharacters(in: .whitespacesAndNewlines),
+            shareDecryptKey: GGSideloadPushSettings.shareDecryptKey.value,
+            hidePreview: GGSideloadPushSettings.hidePreview.value
+        ) { [weak self] relayOk in
+            guard let self else {
+                return
+            }
+            guard relayOk else {
+                let msg = GGStrings.SideloadPush.Status.relayError
+                self.setStatus(msg)
+                DispatchQueue.main.async {
+                    completion?(false, msg)
+                }
+                return
+            }
+
+            self.registerWithTelegram(contexts: contexts, subscriptionJson: subscriptionJson) { tgOk in
+                let msg = tgOk ? GGStrings.SideloadPush.Status.active : GGStrings.SideloadPush.Status.registrationFailed
+                self.setStatus(msg)
+                if tgOk {
+                    GGSideloadPushSettings.lastRegisteredJson.set(subscriptionJson)
+                }
+                DispatchQueue.main.async {
+                    completion?(tgOk, msg)
+                }
+            }
+        }
+    }
+
+    func sendTestRelayNotification(completion: @escaping (Bool, String) -> Void) {
+        guard let relayBase = GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value) else {
+            completion(false, GGStrings.SideloadPush.Status.missingRelay)
+            return
+        }
+        let channelId = GGSideloadPushSettings.channelId.value
+        guard !channelId.isEmpty, let url = URL(string: "\(relayBase)/test/\(channelId)") else {
+            completion(false, GGStrings.SideloadPush.Status.notConfigured)
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let secret = GGSideloadPushSettings.relaySecret.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+        }
+        let body: [String: Any] = [
+            "title": "GhostGram v2",
+            "body": GGStrings.SideloadPush.Test.relayBody
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        self.session.dataTask(with: request) { _, response, error in
+            let ok = (error == nil) && ((response as? HTTPURLResponse)?.statusCode ?? 500) < 300
+            let msg = ok ? GGStrings.SideloadPush.Test.sent : GGStrings.SideloadPush.Status.relayError
+            DispatchQueue.main.async {
+                completion(ok, msg)
+            }
+        }.resume()
+    }
+
+    private func registerChannelOnRelay(
+        relayBase: String,
+        channelId: String,
+        keys: GGSideloadPushCrypto.WebPushKeyMaterial,
+        target: GGSideloadDeliveryTarget,
+        targetEndpoint: String,
+        targetToken: String,
+        shareDecryptKey: Bool,
+        hidePreview: Bool,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard let url = URL(string: "\(relayBase)/register") else {
+            completion(false)
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let secret = GGSideloadPushSettings.relaySecret.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+        }
+
+        var payload: [String: Any] = [
+            "channelId": channelId,
+            "target": target.rawValue,
+            "targetEndpoint": targetEndpoint,
+            "hidePreview": hidePreview,
+            "p256dh": keys.publicKeyBase64Url,
+            "auth": keys.authSecretBase64Url
+        ]
+        if !targetToken.isEmpty {
+            payload["targetToken"] = targetToken
+        }
+        if shareDecryptKey {
+            payload["privateKey"] = keys.privateKeyBase64Url
+        }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+
+        self.session.dataTask(with: request) { _, response, error in
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            completion(error == nil && statusCode >= 200 && statusCode < 300)
+        }.resume()
+    }
+
+    private func registerWithTelegram(
+        contexts: [AccountContext],
+        subscriptionJson: String,
+        completion: @escaping (Bool) -> Void
+    ) {
+        let allUserIds = contexts.map { $0.account.peerId.id }
+        let excludeMuted = !GGSideloadPushSettings.includeMuted.value
+        let previousJson = GGSideloadPushSettings.lastRegisteredJson.value
+
+        let signals: [Signal<Bool, NoError>] = contexts.map { context in
+            let otherIds = allUserIds.filter { $0 != context.account.peerId.id }
+            let unregisterOld: Signal<Void, NoError>
+            if !previousJson.isEmpty && previousJson != subscriptionJson {
+                unregisterOld = context.engine.accountData.unregisterWebPushToken(
+                    subscriptionJson: previousJson,
+                    otherAccountUserIds: otherIds
+                )
+                |> map { _ -> Void in }
+                |> then(.single(Void()))
+            } else {
+                unregisterOld = .single(Void())
+            }
+            return unregisterOld
+            |> mapToSignal { _ -> Signal<Bool, NoError> in
+                return context.engine.accountData.registerWebPushToken(
+                    subscriptionJson: subscriptionJson,
+                    otherAccountUserIds: otherIds,
+                    excludeMutedChats: excludeMuted
+                )
+            }
+        }
+
+        let _ = (combineLatest(signals)
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { results in
+            completion(!results.isEmpty && results.allSatisfy { $0 })
+        })
+    }
+
+    private func unregisterCurrent(contexts: [AccountContext], completion: ((Bool, String) -> Void)?) {
+        let previousJson = GGSideloadPushSettings.lastRegisteredJson.value
+        let disabledMsg = GGStrings.SideloadPush.Status.disabled
+        guard !previousJson.isEmpty else {
+            self.setStatus(disabledMsg)
+            completion?(true, disabledMsg)
+            return
+        }
+
+        let allUserIds = contexts.map { $0.account.peerId.id }
+        let signals: [Signal<Void, NoError>] = contexts.map { context in
+            let otherIds = allUserIds.filter { $0 != context.account.peerId.id }
+            return context.engine.accountData.unregisterWebPushToken(
+                subscriptionJson: previousJson,
+                otherAccountUserIds: otherIds
+            )
+            |> map { _ -> Void in }
+            |> then(.single(Void()))
+        }
+
+        let _ = (combineLatest(signals)
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            GGSideloadPushSettings.lastRegisteredJson.set("")
+            self?.setStatus(disabledMsg)
+            completion?(true, disabledMsg)
+        })
+    }
+}

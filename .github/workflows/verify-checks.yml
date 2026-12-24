@@ -1,0 +1,34 @@
+name: Verify GhostGram v2
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check Ghostgram string tables (--strict)
+        run: python3 Ghostgram/Strings/check.py --strict
+
+      - name: Check Postbox import guard
+        run: python3 build-system/Make/PostboxImportCheck.py
+
+      - name: Run push-relay tests
+        run: node --test push-relay/test/relay.test.mjs
+
+      - name: Run push-bridge tests
+        run: python3 -m unittest discover -s push-bridge -p "test_*.py" -v

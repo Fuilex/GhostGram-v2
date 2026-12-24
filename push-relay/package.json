@@ -1,0 +1,15 @@
+{
+  "name": "ghostgram-v2-push-relay",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency Telegram Web Push (token_type=10) relay for GhostGram v2 (Cloudflare Workers + Node.js)",
+  "scripts": {
+    "start": "node src/node-server.mjs",
+    "test": "node --test test/relay.test.mjs",
+    "deploy": "npx wrangler deploy"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,87 @@
+name: Build GhostGram v2 IPA (Sideload)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: 'Bundle ID (default ph.telegra.Telegraph for fake-codesigning; GBox can re-sign with any Bundle ID)'
+        required: true
+        default: 'ph.telegra.Telegraph'
+      build_number:
+        description: 'Build number'
+        required: true
+        default: '20001'
+      macos_runner:
+        description: 'GitHub Actions macOS runner label (e.g. macos-15-xlarge, macos-latest)'
+        required: true
+        default: 'macos-latest'
+
+jobs:
+  build-ipa:
+    runs-on: ${{ inputs.macos_runner }}
+    timeout-minutes: 240
+    steps:
+      - name: Checkout GhostGram v2 (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: 'recursive'
+          fetch-depth: 1
+
+      - name: Show available Xcode versions
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version
+
+      - name: Write Ghostgram build configuration
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          API_ID="${TG_API_ID:-8}"
+          API_HASH="${TG_API_HASH:-7245de8e747a0d6fbe11f7cc14fcc0bb}"
+          cat > build-system/ghostgram-configuration.json <<EOF
+          {
+            "bundle_id": "${{ inputs.bundle_id }}",
+            "api_id": "${API_ID}",
+            "api_hash": "${API_HASH}",
+            "team_id": "C67CF9S4VU",
+            "app_center_id": "0",
+            "is_internal_build": "false",
+            "is_appstore_build": "false",
+            "appstore_id": "0",
+            "app_specific_url_scheme": "tg",
+            "premium_iap_product_id": "",
+            "enable_siri": false,
+            "enable_icloud": false
+          }
+          EOF
+
+      - name: Apply Ghostgram submodule patches
+        run: |
+          chmod +x build-system/GGBuild.sh build-system/GGXcodeConfig.sh
+          GG_PATCHES_ONLY=1 build-system/GGBuild.sh
+
+      - name: Build unsigned release_arm64 IPA
+        run: |
+          mkdir -p build-output/ipa
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir "$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath build-system/ghostgram-configuration.json \
+            --codesigningInformationPath build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="${{ inputs.build_number }}" \
+            --outputBuildArtifactsPath build-output/ipa
+
+          if [ -f build-output/ipa/Telegram.ipa ]; then
+            mv -f build-output/ipa/Telegram.ipa build-output/ipa/GhostGram-v2.ipa
+          fi
+          ls -lh build-output/ipa/
+
+      - name: Upload GhostGram-v2.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GhostGram-v2-build-${{ inputs.build_number }}
+          path: build-output/ipa/GhostGram-v2.ipa
+          retention-days: 14
