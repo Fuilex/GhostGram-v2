@@ -12,9 +12,9 @@ on:
         required: true
         default: '20001'
       macos_runner:
-        description: 'GitHub Actions macOS runner label (e.g. macos-15-xlarge, macos-latest)'
+        description: 'GitHub Actions macOS runner label (must have Xcode 27 / iOS 27 SDK, e.g. xcode-27)'
         required: true
-        default: 'macos-latest'
+        default: 'xcode-27'
 
 jobs:
   build-ipa:
@@ -39,6 +39,7 @@ jobs:
           fi
           xcode-select -p
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Import fake codesigning certificates and renew expired profiles
         run: |
@@ -103,12 +104,22 @@ jobs:
           chmod +x build-system/GGBuild.sh build-system/GGXcodeConfig.sh
           GG_PATCHES_ONLY=1 build-system/GGBuild.sh
 
+      - name: Fast pre-flight compile of GGSideloadPush and core modules
+        run: |
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            build \
+            --configurationPath build-system/ghostgram-configuration.json \
+            --codesigningInformationPath build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="${{ inputs.build_number }}" \
+            --target //Ghostgram/Features/SideloadPush:GGSideloadPush
+
       - name: Build unsigned release_arm64 IPA
         run: |
           mkdir -p build-output/ipa
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
-            --cacheDir "$HOME/telegram-bazel-cache" \
             build \
             --configurationPath build-system/ghostgram-configuration.json \
             --codesigningInformationPath build-system/fake-codesigning \
@@ -119,6 +130,7 @@ jobs:
           if [ -f build-output/ipa/Telegram.ipa ]; then
             mv -f build-output/ipa/Telegram.ipa build-output/ipa/GhostGram-v2.ipa
           fi
+          df -h
           ls -lh build-output/ipa/
 
       - name: Upload GhostGram-v2.ipa artifact
