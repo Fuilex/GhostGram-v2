@@ -27,16 +27,29 @@ jobs:
           submodules: 'recursive'
           fetch-depth: 1
 
-      - name: Show available Xcode versions and select newest (canonical path)
+      - name: Select exact Xcode from versions.json and free disk space
         run: |
-          df -h
-          ls -ld /Applications/Xcode*.app || true
-          NEWEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$NEWEST_XCODE" ]; then
-            REAL_XCODE=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$NEWEST_XCODE")
-            echo "Selecting canonical Xcode path: $REAL_XCODE (from $NEWEST_XCODE)"
-            sudo xcode-select -s "$REAL_XCODE/Contents/Developer"
+          XCODE_VER=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          TARGET_XCODE="/Applications/Xcode_${XCODE_VER}.app"
+          if [ ! -d "$TARGET_XCODE" ]; then
+            TARGET_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
           fi
+          REAL_XCODE=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$TARGET_XCODE")
+          echo "Selecting canonical Xcode: $REAL_XCODE (required by versions.json: $XCODE_VER)"
+          sudo xcode-select -s "$REAL_XCODE/Contents/Developer"
+
+          # Remove unused Xcode bundles & Android SDK on this ephemeral runner to ensure 70+ GB free disk
+          for app in /Applications/Xcode*.app; do
+            [ -e "$app" ] || continue
+            [ -L "$app" ] && continue
+            if [ "$app" != "$REAL_XCODE" ]; then
+              echo "Freeing disk: removing unused $app"
+              sudo rm -rf "$app" || true
+            fi
+          done
+          sudo rm -rf /Users/runner/Library/Android /usr/local/share/android-sdk || true
+
+          df -h
           xcode-select -p
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
@@ -104,17 +117,6 @@ jobs:
           chmod +x build-system/GGBuild.sh build-system/GGXcodeConfig.sh
           GG_PATCHES_ONLY=1 build-system/GGBuild.sh
 
-      - name: Fast pre-flight compile of GGSideloadPush and core modules
-        run: |
-          python3 -u build-system/Make/Make.py \
-            --overrideXcodeVersion \
-            build \
-            --configurationPath build-system/ghostgram-configuration.json \
-            --codesigningInformationPath build-system/fake-codesigning \
-            --configuration=release_arm64 \
-            --buildNumber="${{ inputs.build_number }}" \
-            --target //Ghostgram/Features/SideloadPush:GGSideloadPush
-
       - name: Build unsigned release_arm64 IPA
         run: |
           mkdir -p build-output/ipa
@@ -130,6 +132,7 @@ jobs:
           if [ -f build-output/ipa/Telegram.ipa ]; then
             mv -f build-output/ipa/Telegram.ipa build-output/ipa/GhostGram-v2.ipa
           fi
+          test -s build-output/ipa/GhostGram-v2.ipa
           df -h
           ls -lh build-output/ipa/
 
