@@ -1,0 +1,47 @@
+name: Publish Artifact to GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Workflow run ID containing the IPA artifact'
+        required: true
+      artifact_name:
+        description: 'Artifact name (e.g. GhostGram-v2-build-20002)'
+        required: true
+      tag:
+        description: 'Release tag (e.g. v2.0.0-build.20002)'
+        required: true
+      title:
+        description: 'Release title'
+        required: true
+      notes:
+        description: 'Release notes'
+        required: false
+        default: 'GhostGram v2 by Fuilex'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download artifact from run
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ./release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -lh ./release-assets
+          gh release create "${{ inputs.tag }}" ./release-assets/*.ipa \
+            --repo "${{ github.repository }}" \
+            --title "${{ inputs.title }}" \
+            --notes "${{ inputs.notes }}" \
+            || gh release upload "${{ inputs.tag }}" ./release-assets/*.ipa --repo "${{ github.repository }}" --clobber
