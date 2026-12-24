@@ -27,10 +27,20 @@ jobs:
           submodules: 'recursive'
           fetch-depth: 1
 
-      - name: Show available Xcode versions
+      - name: Show available Xcode versions and select newest
         run: |
+          df -h
           ls -d /Applications/Xcode*.app || true
+          NEWEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$NEWEST_XCODE" ]; then
+            echo "Selecting $NEWEST_XCODE"
+            sudo xcode-select -s "$NEWEST_XCODE/Contents/Developer"
+          fi
           xcodebuild -version
+
+      - name: Import fake codesigning certificates into keychain
+        run: |
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
 
       - name: Write Ghostgram build configuration
         env:
