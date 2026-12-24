@@ -80,6 +80,8 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
     
     private var itemNodes: [ChatListFilterTabEntryId: ChatListContainerItemNode] = [:]
     private var pendingItemNode: (ChatListFilterTabEntryId, ChatListContainerItemNode, Disposable)?
+    // GHOST: completions of `switchToFilter` calls that arrived while another switch was pending.
+    private let pendingItemNodeCompletions = GGFolderSwitchCompletions()
     private(set) var availableFilters: [ChatListContainerNodeFilter] = [.all] {
         didSet {
             self.availableFiltersPromise.set(self.availableFilters)
@@ -1069,7 +1071,8 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                     self?.secondaryEmptyAction()
                 }, openArchiveSettings: { [weak self] in
                     self?.openArchiveSettings()
-                }, autoSetReady: !animated, isMainTab: index == 0)
+                // GHOST: with no layout yet (cold start), ready on data so switch lands.
+                }, autoSetReady: !animated || self.validLayout == nil, isMainTab: index == 0)
                 self.applyUnreadOnly(itemNode: itemNode)
                 self.pendingItemNode?.2.dispose()
                 let disposable = MetaDisposable()
@@ -1090,6 +1093,8 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                     
                     strongSelf.pendingItemNode?.2.dispose()
                     strongSelf.pendingItemNode = nil
+                    // GHOST: drain pending folder switches before either layout path can finish.
+                    let completion = strongSelf.pendingItemNodeCompletions.take(including: completion)
                     itemNode.listNode.tempTopInset = strongSelf.tempTopInset
                     
                     strongSelf.scrollToNavigationBarOffset(itemNode: itemNode)
@@ -1172,6 +1177,9 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
                     }
                     return
                 }
+            } else if let completion {
+                // GHOST: another switch is pending; run this completion when it lands instead of dropping `mainReady`.
+                self.pendingItemNodeCompletions.append(completion)
             }
         }
     }

@@ -10,7 +10,7 @@ on:
       build_number:
         description: 'Build number'
         required: true
-        default: '20001'
+        default: '20002'
       macos_runner:
         description: 'GitHub Actions macOS runner label (must have Xcode 27 / iOS 27 SDK, e.g. xcode-27)'
         required: true
@@ -111,6 +111,16 @@ jobs:
             "enable_icloud": false
           }
           EOF
+
+      - name: Set up Go for VLESS Xray-core
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: Ghostgram/Features/Vless/Core/go/go.mod
+
+      - name: Build GGXrayCore.framework (VLESS VPN core)
+        run: |
+          chmod +x Ghostgram/Features/Vless/Core/build-core.sh
+          Ghostgram/Features/Vless/Core/build-core.sh
 
       - name: Apply Ghostgram submodule patches
         run: |

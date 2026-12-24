@@ -124,7 +124,18 @@ final class PasscodeKeychain: PasscodeStorage {
             kSecAttrSynchronizable as String: false
         ]
         #if !os(macOS)
-        query[kSecAttrAccessGroup as String] = try account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()
+        // GHOST: on sideloaded builds without App Group entitlement, fall back to the app's default keychain access group
+        // instead of failing with errSecMissingEntitlement (-34018).
+        if account.hasPrefix("biometric.") {
+            if let group = try? self.environment.privateAccessGroup() {
+                query[kSecAttrAccessGroup as String] = group
+            }
+        } else {
+            let sharedGroup = try self.environment.sharedAccessGroup()
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) != nil {
+                query[kSecAttrAccessGroup as String] = sharedGroup
+            }
+        }
         #endif
         return query
     }
