@@ -27,15 +27,17 @@ jobs:
           submodules: 'recursive'
           fetch-depth: 1
 
-      - name: Show available Xcode versions and select newest
+      - name: Show available Xcode versions and select newest (canonical path)
         run: |
           df -h
-          ls -d /Applications/Xcode*.app || true
+          ls -ld /Applications/Xcode*.app || true
           NEWEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$NEWEST_XCODE" ]; then
-            echo "Selecting $NEWEST_XCODE"
-            sudo xcode-select -s "$NEWEST_XCODE/Contents/Developer"
+            REAL_XCODE=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$NEWEST_XCODE")
+            echo "Selecting canonical Xcode path: $REAL_XCODE (from $NEWEST_XCODE)"
+            sudo xcode-select -s "$REAL_XCODE/Contents/Developer"
           fi
+          xcode-select -p
           xcodebuild -version
 
       - name: Import fake codesigning certificates and renew expired profiles
