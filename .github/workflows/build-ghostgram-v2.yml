@@ -38,9 +38,39 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Import fake codesigning certificates into keychain
+      - name: Import fake codesigning certificates and renew expired profiles
         run: |
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 - <<'PY'
+          import datetime, glob, os, plistlib, subprocess, tempfile
+
+          identity = "Apple Distribution: Telegram FZ-LLC (C67CF9S4VU)"
+          for path in sorted(glob.glob("build-system/fake-codesigning/profiles/*.mobileprovision")):
+              raw_xml = subprocess.check_output(["security", "cms", "-D", "-i", path])
+              xml_start = raw_xml.find(b"<?xml")
+              if xml_start > 0:
+                  raw_xml = raw_xml[xml_start:]
+              plist = plistlib.loads(raw_xml)
+              plist["ExpirationDate"] = datetime.datetime(2030, 10, 29, 0, 0, 0)
+              plist.pop("DER-Encoded-Profile", None)
+              with tempfile.NamedTemporaryFile(suffix=".plist", delete=False) as tf:
+                  plistlib.dump(plist, tf)
+                  tmp_path = tf.name
+              try:
+                  subprocess.check_call([
+                      "security", "cms", "-S",
+                      "-k", "temp.keychain",
+                      "-N", identity,
+                      "-i", tmp_path,
+                      "-o", path,
+                  ])
+              finally:
+                  os.unlink(tmp_path)
+              # Sanity check that the re-signed profile decodes cleanly
+              verify_xml = subprocess.check_output(["security", "cms", "-D", "-i", path])
+              verify_plist = plistlib.loads(verify_xml[verify_xml.find(b"<?xml"):])
+              print(f"Renewed {os.path.basename(path)} -> ExpirationDate {verify_plist['ExpirationDate']}")
+          PY
 
       - name: Write Ghostgram build configuration
         env:
