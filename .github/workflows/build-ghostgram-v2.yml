@@ -10,7 +10,12 @@ on:
       build_number:
         description: 'Build number'
         required: true
-        default: '20002'
+        default: '20003'
+      publish_release:
+        description: 'Publish GhostGram-v2.ipa to GitHub Releases automatically'
+        type: boolean
+        required: false
+        default: true
       macos_runner:
         description: 'GitHub Actions macOS runner label (must have Xcode 27 / iOS 27 SDK, e.g. xcode-27)'
         required: true
@@ -19,6 +24,8 @@ on:
 jobs:
   build-ipa:
     runs-on: ${{ inputs.macos_runner }}
+    permissions:
+      contents: write
     timeout-minutes: 240
     steps:
       - name: Checkout GhostGram v2 (with submodules)
@@ -152,3 +159,14 @@ jobs:
           name: GhostGram-v2-build-${{ inputs.build_number }}
           path: build-output/ipa/GhostGram-v2.ipa
           retention-days: 14
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v2.0.0-build.${{ inputs.build_number }}"
+          gh release create "$TAG" build-output/ipa/GhostGram-v2.ipa \
+            --title "GhostGram v2 (build ${{ inputs.build_number }})" \
+            --notes "GhostGram v2 by Fuilex (build ${{ inputs.build_number }}). Sideload IPA with Background Keep-Alive, Web Push (token_type=10), VLESS VPN core, and sideload App Group + Files picker fixes." \
+            || gh release upload "$TAG" build-output/ipa/GhostGram-v2.ipa --clobber

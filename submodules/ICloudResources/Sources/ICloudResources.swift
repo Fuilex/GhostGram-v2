@@ -121,30 +121,59 @@ private func audioArtworkData(from asset: AVURLAsset) -> Data? {
     return nil
 }
 
+private let ggPickedFilePathPrefix = "ggpath:"
+
+private func ggStagePickedFileIfNeeded(_ url: URL, fileName: String) -> URL {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        .appendingPathComponent("gg-picked-files", isDirectory: true)
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let dest = dir.appendingPathComponent(fileName)
+    do {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+        try FileManager.default.copyItem(at: url, to: dest)
+        return dest
+    } catch {
+        return url
+    }
+}
+
 private func descriptionWithUrl(_ url: URL) -> ICloudFileDescription? {
     if #available(iOSApplicationExtension 9.0, iOS 9.0, *) {
-        guard url.startAccessingSecurityScopedResource() else {
+        let isSecurityScoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if isSecurityScoped {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard isSecurityScoped || FileManager.default.isReadableFile(atPath: url.path) else {
             return nil
         }
-        
-        guard let urlData = try? url.bookmarkData(options: URL.BookmarkCreationOptions.suitableForBookmarkFile, includingResourceValuesForKeys: nil, relativeTo: nil) else {
-            return nil
-        }
-        
-        guard let values = try? url.resourceValues(forKeys: Set([.fileSizeKey])), let fileSize = values.fileSize else {
-            return nil
-        }
-        
+
         guard let fileName = (url.lastPathComponent as NSString).removingPercentEncoding else {
             return nil
         }
-        
+
+        // GHOST: when UIDocumentPicker returns an `asCopy: true` inbox copy (no security scope),
+        // stage it into a stable temporary directory so iOS doesn't delete it before upload completes.
+        let effectiveUrl = isSecurityScoped ? url : ggStagePickedFileIfNeeded(url, fileName: fileName)
+
+        let urlData: Data
+        if let bookmark = try? effectiveUrl.bookmarkData(options: URL.BookmarkCreationOptions.suitableForBookmarkFile, includingResourceValuesForKeys: nil, relativeTo: nil) {
+            urlData = bookmark
+        } else {
+            urlData = Data((ggPickedFilePathPrefix + effectiveUrl.path).utf8)
+        }
+
+        guard let values = try? effectiveUrl.resourceValues(forKeys: Set([.fileSizeKey])), let fileSize = values.fileSize else {
+            return nil
+        }
+
         var audioMetadata: ICloudFileDescription.AudioMetadata?
-        let fileExtension = url.pathExtension.lowercased()
+        let fileExtension = effectiveUrl.pathExtension.lowercased()
         var hasAudioArtwork = false
         let audioAsset: AVURLAsset?
         if audioFileExtensions.contains(fileExtension) {
-            let asset = AVURLAsset(url: url)
+            let asset = AVURLAsset(url: effectiveUrl)
             audioAsset = asset
             hasAudioArtwork = audioArtworkData(from: asset) != nil
         } else {
@@ -177,17 +206,13 @@ private func descriptionWithUrl(_ url: URL) -> ICloudFileDescription? {
                 audioMetadata = ICloudFileDescription.AudioMetadata(title: title, performer: performer, duration: Int(duration), hasAudioArtwork: hasAudioArtwork)
             }
         }
-        
-        let result = ICloudFileDescription(
+
+        return ICloudFileDescription(
             urlData: urlData.base64EncodedString(),
             fileName: fileName,
             fileSize: fileSize,
             audioMetadata: audioMetadata
         )
-        
-        url.stopAccessingSecurityScopedResource()
-        
-        return result
     } else {
         return nil
     }
@@ -253,13 +278,17 @@ public func iCloudFileDescription(_ url: URL) -> Signal<ICloudFileDescription?, 
 
 private final class ICloudFileResourceCopyItem: EngineRawMediaResourceDataFetchCopyLocalItem {
     private let url: URL
+    private let isSecurityScoped: Bool
     
-    init(url: URL) {
+    init(url: URL, isSecurityScoped: Bool) {
         self.url = url
+        self.isSecurityScoped = isSecurityScoped
     }
     
     deinit {
-        self.url.stopAccessingSecurityScopedResource()
+        if self.isSecurityScoped {
+            self.url.stopAccessingSecurityScopedResource()
+        }
     }
     
     func copyTo(url: URL) -> Bool {
@@ -282,8 +311,14 @@ public func fetchICloudFileResource(resource: ICloudFileResource) -> Signal<Engi
             return EmptyDisposable
         }
         
-        var bookmarkDataIsStale = false
-        guard let url = try? URL(resolvingBookmarkData: urlData, bookmarkDataIsStale: &bookmarkDataIsStale) else {
+        let resolvedUrl: URL?
+        if let rawPath = String(data: urlData, encoding: .utf8), rawPath.hasPrefix(ggPickedFilePathPrefix) {
+            resolvedUrl = URL(fileURLWithPath: String(rawPath.dropFirst(ggPickedFilePathPrefix.count)))
+        } else {
+            var bookmarkDataIsStale = false
+            resolvedUrl = try? URL(resolvingBookmarkData: urlData, bookmarkDataIsStale: &bookmarkDataIsStale)
+        }
+        guard let url = resolvedUrl else {
             subscriber.putCompletion()
             return EmptyDisposable
         }
@@ -298,13 +333,19 @@ public func fetchICloudFileResource(resource: ICloudFileResource) -> Signal<Engi
             }
         }
         
-        guard url.startAccessingSecurityScopedResource() else {
+        let isSecurityScoped = url.startAccessingSecurityScopedResource()
+        guard isSecurityScoped || FileManager.default.isReadableFile(atPath: url.path) else {
             subscriber.putCompletion()
             return EmptyDisposable
         }
         
         let complete = {
             if resource.thumbnail {
+                defer {
+                    if isSecurityScoped {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
                 let tempFile = EngineTempBox.shared.tempFile(fileName: "thumb.jpg")
                 var data = Data()
                 let fileExtension = url.pathExtension.lowercased()
@@ -323,7 +364,7 @@ public func fetchICloudFileResource(resource: ICloudFileResource) -> Signal<Engi
                     subscriber.putNext(.moveTempFile(file: tempFile))
                 }
             } else {
-                subscriber.putNext(.copyLocalItem(ICloudFileResourceCopyItem(url: url)))
+                subscriber.putNext(.copyLocalItem(ICloudFileResourceCopyItem(url: url, isSecurityScoped: isSecurityScoped)))
             }
             subscriber.putCompletion()
         }

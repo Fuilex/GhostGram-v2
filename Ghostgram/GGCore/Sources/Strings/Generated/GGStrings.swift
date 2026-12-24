@@ -8922,13 +8922,13 @@ public enum GGStrings {
     }
 
     public enum Menu {
-        /// Ghostgram
+        /// GhostGram v2
         public static var title: Swift.String {
             return GGLocalization.shared.string("menu.title")
         }
 
         public enum About {
-            /// Ghostgram is based on Telegram for iOS and is distributed under the GNU GPL version 2.
+            /// GhostGram v2 by Fuilex is based on Ghostgram and Telegram for iOS and is distributed under the GNU GPL version 2.
             public static var licenseFooter: Swift.String {
                 return GGLocalization.shared.string("menu.about.licenseFooter")
             }
@@ -8943,7 +8943,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.about.privacyPolicy")
             }
 
-            /// Ghostgram Source Code
+            /// GhostGram v2 Source Code
             public static var sourceCode: Swift.String {
                 return GGLocalization.shared.string("menu.about.sourceCode")
             }
@@ -9368,7 +9368,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.root.chat")
             }
 
-            /// Ghostgram {version}
+            /// GhostGram v2 by Fuilex · {version}
             public static func footer(version: Swift.String) -> Swift.String {
                 return GGLocalization.shared.format("menu.root.footer", [("version", version)])
             }
@@ -9388,7 +9388,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.root.searchPlaceholder")
             }
 
-            /// Version {version}
+            /// v2 by Fuilex · {version}
             public static func version(version: Swift.String) -> Swift.String {
                 return GGLocalization.shared.format("menu.root.version", [("version", version)])
             }

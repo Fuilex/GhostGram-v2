@@ -1,8 +1,8 @@
 {
-  "menu.about.licenseFooter": "Ghostgram is based on Telegram for iOS and is distributed under the GNU GPL version 2.",
+  "menu.about.licenseFooter": "GhostGram v2 by Fuilex is based on Ghostgram and Telegram for iOS and is distributed under the GNU GPL version 2.",
   "menu.about.licenseHeader": "License",
   "menu.about.privacyPolicy": "Privacy Policy",
-  "menu.about.sourceCode": "Ghostgram Source Code",
+  "menu.about.sourceCode": "GhostGram v2 Source Code",
   "menu.about.thirdParty": "Third-Party Components",
   "menu.about.thirdPartyFooter": "Tap a component to open its license text or source code.",
   "menu.about.thirdPartyInfo": "Libraries inside Ghostgram and their licenses",
@@ -85,11 +85,11 @@
   "menu.root.categories": "Categories",
   "menu.root.channel": "Channel",
   "menu.root.chat": "Chat",
-  "menu.root.footer": "Ghostgram {version}",
+  "menu.root.footer": "GhostGram v2 by Fuilex · {version}",
   "menu.root.forum": "Forum",
   "menu.root.links": "Links",
   "menu.root.searchPlaceholder": "Search settings",
-  "menu.root.version": "Version {version}",
+  "menu.root.version": "v2 by Fuilex · {version}",
   "menu.search.noResults": "Nothing found. Try another word.",
   "menu.section.messages.chats": "Chats",
   "menu.section.privacy.ghostMode": "Ghost Mode",
@@ -181,5 +181,5 @@
   "menu.tab.security.chatProtectionInfo": "Chat passwords, secret folder, screenshots",
   "menu.tab.security.passcode": "Passcode",
   "menu.tab.security.passcodeInfo": "Additions to the built-in passcode",
-  "menu.title": "Ghostgram"
+  "menu.title": "GhostGram v2"
 }

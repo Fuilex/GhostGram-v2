@@ -1,8 +1,8 @@
 {
-  "menu.about.licenseFooter": "Ghostgram базується на Telegram для iOS і поширюється за ліцензією GNU GPL версії 2.",
+  "menu.about.licenseFooter": "GhostGram v2 від Fuilex базується на Ghostgram і Telegram для iOS та поширюється за ліцензією GNU GPL версії 2.",
   "menu.about.licenseHeader": "Ліцензія",
   "menu.about.privacyPolicy": "Політика конфіденційності",
-  "menu.about.sourceCode": "Вихідний код Ghostgram",
+  "menu.about.sourceCode": "Вихідний код GhostGram v2",
   "menu.about.thirdParty": "Сторонні компоненти",
   "menu.about.thirdPartyFooter": "Натисніть на компонент, щоб відкрити текст його ліцензії або вихідний код.",
   "menu.about.thirdPartyInfo": "Бібліотеки всередині Ghostgram та їхні ліцензії",
@@ -85,11 +85,11 @@
   "menu.root.categories": "Категорії",
   "menu.root.channel": "Канал",
   "menu.root.chat": "Чат",
-  "menu.root.footer": "Ghostgram {version}",
+  "menu.root.footer": "GhostGram v2 від Fuilex · {version}",
   "menu.root.forum": "Форум",
   "menu.root.links": "Посилання",
   "menu.root.searchPlaceholder": "Пошук у налаштуваннях",
-  "menu.root.version": "Версія {version}",
+  "menu.root.version": "v2 від Fuilex · {version}",
   "menu.search.noResults": "Нічого не знайдено. Спробуйте інше слово.",
   "menu.section.messages.chats": "Чати",
   "menu.section.privacy.ghostMode": "Режим привида",
@@ -189,5 +189,5 @@
   "menu.tab.security.chatProtectionInfo": "Пароль на чати, секретна папка, знімки екрана",
   "menu.tab.security.passcode": "Код-пароль",
   "menu.tab.security.passcodeInfo": "Доповнення до штатного код-пароля",
-  "menu.title": "Ghostgram"
+  "menu.title": "GhostGram v2"
 }

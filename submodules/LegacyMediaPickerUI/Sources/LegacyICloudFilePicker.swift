@@ -9,6 +9,9 @@ import TelegramCore
 private class DocumentPickerViewController: UIDocumentPickerViewController {
     var forceDarkTheme = false
     var didDisappear: (() -> Void)?
+    // GHOST: UIDocumentPickerViewController holds `delegate` weakly; retain until finish so
+    // `didPickDocumentsAt` is never dropped when iOS fires it after `viewDidDisappear`.
+    var retainedDelegate: AnyObject?
     
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -143,9 +146,9 @@ public enum LegacyICloudFilePickerMode {
     /// are both `asCopy: true`.
     var asCopy: Bool {
         switch self {
-        case .default:
-            return false
-        case .import, .export:
+        case .default, .import, .export:
+            // GHOST: always use `asCopy: true` so Files picker works reliably on sideloaded
+            // builds without iCloud / open-in-place entitlements.
             return true
         }
     }
@@ -171,9 +174,15 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
         controller = DocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: mode.asCopy)
     }
     controller.forceDarkTheme = forceDarkTheme || theme.overallDarkAppearance
-    controller.didDisappear = { [weak legacyController] in
+    controller.retainedDelegate = legacyController
+    controller.didDisappear = { [weak legacyController, weak controller] in
         legacyController?.pickerDidDisappear()
-        dismissImpl?()
+        // GHOST: defer fallback dismissal slightly so `documentPicker(_:didPickDocumentsAt:)`
+        // always runs before the host controller and delegate are released.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            controller?.retainedDelegate = nil
+            dismissImpl?()
+        }
     }
     controller.delegate = legacyController
     if #available(iOSApplicationExtension 11.0, iOS 11.0, *), hasMultiselection {

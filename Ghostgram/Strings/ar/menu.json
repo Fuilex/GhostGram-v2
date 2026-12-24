@@ -1,8 +1,8 @@
 {
-  "menu.about.licenseFooter": "يستند Ghostgram إلى Telegram لنظام iOS ويُوزَّع بموجب الإصدار 2 من رخصة GNU GPL.",
+  "menu.about.licenseFooter": "يستند GhostGram v2 بواسطة Fuilex إلى Ghostgram وTelegram لنظام iOS ويُوزَّع بموجب الإصدار 2 من رخصة GNU GPL.",
   "menu.about.licenseHeader": "الرخصة",
   "menu.about.privacyPolicy": "سياسة الخصوصية",
-  "menu.about.sourceCode": "الشيفرة المصدرية لـGhostgram",
+  "menu.about.sourceCode": "الشيفرة المصدرية لـGhostGram v2",
   "menu.about.thirdParty": "مكونات الجهات الخارجية",
   "menu.about.thirdPartyFooter": "انقر على مكوّن لفتح نص رخصته أو شيفرته المصدرية.",
   "menu.about.thirdPartyInfo": "المكتبات المضمّنة في Ghostgram ورخصها",
@@ -85,11 +85,11 @@
   "menu.root.categories": "الفئات",
   "menu.root.channel": "القناة",
   "menu.root.chat": "المحادثة",
-  "menu.root.footer": "Ghostgram {version}",
+  "menu.root.footer": "GhostGram v2 بواسطة Fuilex · {version}",
   "menu.root.forum": "المنتدى",
   "menu.root.links": "الروابط",
   "menu.root.searchPlaceholder": "البحث في الإعدادات",
-  "menu.root.version": "الإصدار {version}",
+  "menu.root.version": "v2 بواسطة Fuilex · {version}",
   "menu.search.noResults": "لم يُعثر على شيء. جرّب كلمة أخرى.",
   "menu.section.messages.chats": "المحادثات",
   "menu.section.privacy.ghostMode": "وضع الشبح",
@@ -197,5 +197,5 @@
   "menu.tab.security.chatProtectionInfo": "رموز مرور المحادثات، المجلد السري، لقطات الشاشة",
   "menu.tab.security.passcode": "رمز المرور",
   "menu.tab.security.passcodeInfo": "إضافات إلى رمز المرور المدمج",
-  "menu.title": "Ghostgram"
+  "menu.title": "GhostGram v2"
 }

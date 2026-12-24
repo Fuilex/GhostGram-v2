@@ -13,7 +13,7 @@ import GGCore
 // W1-3's own rows: «Настройки Ghostgram» (language, export / import with a diff / reset) and
 // «О приложении» (version, links, license). Data operations are GGCore's (W1-1); this is the UI.
 
-private let ggSourceCodeUrl = "https://github.com/ichmagmaus111/ghostgram"
+private let ggSourceCodeUrl = "https://github.com/Fuilex/GhostGram-v2"
 private let ggPrivacyPolicyUrl = "https://gconnect.cc/privacy"
 private let ggImportMaximumFileSize = 4 * 1024 * 1024
 
@@ -128,7 +128,10 @@ func ggRegisterBuiltInRows() {
         icon: .bundle("Chat/Context Menu/Browser"),
         kind: .action({ menuContext in
             menuContext.context.sharedContext.applicationBindings.openUrl(ggSourceCodeUrl)
-        })
+        }),
+        label: { _ in
+            return "Fuilex/GhostGram-v2"
+        }
     ))
 }
 
