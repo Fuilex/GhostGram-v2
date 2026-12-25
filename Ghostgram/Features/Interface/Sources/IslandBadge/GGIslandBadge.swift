@@ -2,6 +2,8 @@ import Foundation
 import UIKit
 import Display
 import SwiftSignalKit
+import Postbox
+import TelegramCore
 import AccountContext
 import DeviceModel
 import GGCore
@@ -25,7 +27,12 @@ final class GGIslandBadge {
     private var isActive = true
     private var activeDisposable: Disposable?
     private var settingsDisposable: Disposable?
+    private var peerDisposable: Disposable?
+    private var themeDisposable: Disposable?
     private var storeDisposable: Disposable?
+    private var accountPeer: EnginePeer?
+    private var appIsDark = true
+    private var boundAccountId: AccountRecordId?
 
     private init() {
     }
@@ -41,6 +48,18 @@ final class GGIslandBadge {
     private func attach(context: AccountContext) {
         guard context.sharedContext.applicationBindings.isMainApp, let window = context.sharedContext.mainWindow else {
             return
+        }
+        if self.boundAccountId != context.account.id {
+            self.boundAccountId = context.account.id
+            self.peerDisposable?.dispose()
+            self.peerDisposable = (context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+            |> deliverOnMainQueue).start(next: { [weak self] peer in
+                guard let self else {
+                    return
+                }
+                self.accountPeer = peer
+                self.applyCurrent()
+            })
         }
         if self.window === window {
             return
@@ -61,17 +80,39 @@ final class GGIslandBadge {
             self.hostView?.isAppActive = value
         })
 
-        self.settingsDisposable = (combineLatest(InterfaceSettings.islandBadge.signal, InterfaceSettings.islandBadgeSelection.signal)
-        |> deliverOnMainQueue).start(next: { [weak self] enabled, selection in
-            self?.apply(enabled: enabled, selection: selection)
+        self.themeDisposable?.dispose()
+        self.themeDisposable = (context.sharedContext.presentationData
+        |> map { $0.theme.overallDarkAppearance }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] isDark in
+            guard let self else {
+                return
+            }
+            self.appIsDark = isDark
+            self.applyCurrent()
+        })
+
+        let badgeSignal = combineLatest(
+            InterfaceSettings.islandBadge.signal,
+            InterfaceSettings.islandBadgeMode.signal,
+            InterfaceSettings.islandBadgeSelection.signal,
+            InterfaceSettings.islandBadgeCustomText.signal,
+            InterfaceSettings.islandBadgeShowAtSign.signal,
+            InterfaceSettings.islandBadgeTheme.signal,
+            InterfaceSettings.islandBadgeBgColor.signal
+        )
+        self.settingsDisposable = (badgeSignal
+        |> deliverOnMainQueue).start(next: { [weak self] _, _, _, _, _, _, _ in
+            self?.applyCurrent()
         })
     }
 
-    private func apply(enabled: Bool, selection: String) {
+    private func applyCurrent() {
         guard let window = self.window else {
             return
         }
-        guard enabled, GGIslandBadgeGeometry.isSupported else {
+        let config = GGIslandBadgeRenderer.Configuration.current(accountPeer: self.accountPeer, appIsDark: self.appIsDark)
+        guard config.enabled, GGIslandBadgeGeometry.isSupported else {
             if let hostView = self.hostView {
                 hostView.removeFromSuperview()
                 self.hostView = nil
@@ -87,13 +128,18 @@ final class GGIslandBadge {
             window.hostView.containerView.addSubview(hostView)
             self.hostView = hostView
         }
-        hostView.image = GGBadgeStore.shared.image(selection: selection)
+        if let rendered = GGIslandBadgeRenderer.render(config) {
+            hostView.badgeSize = rendered.size
+            hostView.image = rendered.image
+        } else {
+            hostView.image = nil
+        }
     }
 
     /// Called after the studio re-renders the selected badge.
     func reloadImage() {
         if self.hostView != nil {
-            self.apply(enabled: InterfaceSettings.islandBadge.value, selection: InterfaceSettings.islandBadgeSelection.value)
+            self.applyCurrent()
         }
     }
 }
@@ -151,6 +197,8 @@ enum GGIslandBadgeGeometry {
 private final class GGIslandBadgeHostView: UIView {
     private let imageView = UIImageView()
 
+    var badgeSize: CGSize = GGBadgeDocument.canvasSize
+
     var image: UIImage? {
         didSet {
             self.imageView.image = self.image
@@ -188,7 +236,7 @@ private final class GGIslandBadgeHostView: UIView {
             return
         }
         self.imageView.isHidden = false
-        let badgeSize = GGBadgeDocument.canvasSize
+        let badgeSize = self.badgeSize
         self.imageView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - badgeSize.width) / 2.0), y: top), size: badgeSize)
     }
 }

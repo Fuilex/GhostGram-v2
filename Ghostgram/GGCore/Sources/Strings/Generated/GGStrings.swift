@@ -1449,6 +1449,51 @@ public enum GGStrings {
                 return GGLocalization.shared.format("appearance.profile.memberJoinedLabel", [("chat", chat)])
             }
 
+            /// Large card style
+            public static var musicCardStyle: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicCardStyle")
+            }
+
+            /// Liquid glass
+            public static var musicCardStyleGlass: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicCardStyleGlass")
+            }
+
+            /// Telegram
+            public static var musicCardStyleTelegram: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicCardStyleTelegram")
+            }
+
+            /// Profile track display
+            public static var musicDisplay: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicDisplay")
+            }
+
+            /// Compact
+            public static var musicDisplayCompact: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicDisplayCompact")
+            }
+
+            /// Large card
+            public static var musicDisplayLarge: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicDisplayLarge")
+            }
+
+            /// Choose how saved tracks appear in profiles (with album artwork in large card mode) and toggle Telegram experimental Player v2.
+            public static var musicFooter: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicFooter")
+            }
+
+            /// Music and player
+            public static var musicHeader: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicHeader")
+            }
+
+            /// music track profile album cover artwork card glass
+            public static var musicKeywords: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicKeywords")
+            }
+
             /// Contact
             public static var mutualContactLabel: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.mutualContactLabel")
@@ -1457,6 +1502,21 @@ public enum GGStrings {
             /// Mutual contact
             public static var mutualContactValue: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.mutualContactValue")
+            }
+
+            /// Player v2
+            public static var playerV2: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.playerV2")
+            }
+
+            /// Experimental Telegram audio player from Debug Settings
+            public static var playerV2Info: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.playerV2Info")
+            }
+
+            /// player v2 music audio debug experimental
+            public static var playerV2Keywords: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.playerV2Keywords")
             }
 
             /// Show data center
@@ -7412,6 +7472,16 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.badge.create")
             }
 
+            /// Shown inside the pill behind the Dynamic Island.
+            public static var customTextMessage: Swift.String {
+                return GGLocalization.shared.string("interface.badge.customTextMessage")
+            }
+
+            /// Custom text
+            public static var customTextTitle: Swift.String {
+                return GGLocalization.shared.string("interface.badge.customTextTitle")
+            }
+
             /// My Badge
             public static var defaultName: Swift.String {
                 return GGLocalization.shared.string("interface.badge.defaultName")
@@ -7562,6 +7632,36 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.badge.manual")
             }
 
+            /// Custom text
+            public static var modeCustom: Swift.String {
+                return GGLocalization.shared.string("interface.badge.modeCustom")
+            }
+
+            /// Ghostgram (logo + text)
+            public static var modeGhostgram: Swift.String {
+                return GGLocalization.shared.string("interface.badge.modeGhostgram")
+            }
+
+            /// Logo only (centered)
+            public static var modeLogoOnly: Swift.String {
+                return GGLocalization.shared.string("interface.badge.modeLogoOnly")
+            }
+
+            /// Badge Studio
+            public static var modeStudio: Swift.String {
+                return GGLocalization.shared.string("interface.badge.modeStudio")
+            }
+
+            /// Badge style
+            public static var modeTitle: Swift.String {
+                return GGLocalization.shared.string("interface.badge.modeTitle")
+            }
+
+            /// Account @username
+            public static var modeUsername: Swift.String {
+                return GGLocalization.shared.string("interface.badge.modeUsername")
+            }
+
             /// Badge name
             public static var namePrompt: Swift.String {
                 return GGLocalization.shared.string("interface.badge.namePrompt")
@@ -7597,6 +7697,11 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.badge.pictureLayer")
             }
 
+            /// Badge disabled
+            public static var previewHidden: Swift.String {
+                return GGLocalization.shared.string("interface.badge.previewHidden")
+            }
+
             /// Center
             public static var resetPosition: Swift.String {
                 return GGLocalization.shared.string("interface.badge.resetPosition")
@@ -7622,6 +7727,16 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.badge.share")
             }
 
+            /// Show @ prefix
+            public static var showAtSign: Swift.String {
+                return GGLocalization.shared.string("interface.badge.showAtSign")
+            }
+
+            /// Turn off to show only your text without @
+            public static var showAtSignInfo: Swift.String {
+                return GGLocalization.shared.string("interface.badge.showAtSignInfo")
+            }
+
             /// Badge Studio
             public static var studioTitle: Swift.String {
                 return GGLocalization.shared.string("interface.badge.studioTitle")
@@ -7640,6 +7755,31 @@ public enum GGStrings {
             /// Text
             public static var textPrompt: Swift.String {
                 return GGLocalization.shared.string("interface.badge.textPrompt")
+            }
+
+            /// Auto
+            public static var themeAuto: Swift.String {
+                return GGLocalization.shared.string("interface.badge.themeAuto")
+            }
+
+            /// Custom color
+            public static var themeCustom: Swift.String {
+                return GGLocalization.shared.string("interface.badge.themeCustom")
+            }
+
+            /// Dark
+            public static var themeDark: Swift.String {
+                return GGLocalization.shared.string("interface.badge.themeDark")
+            }
+
+            /// Light
+            public static var themeLight: Swift.String {
+                return GGLocalization.shared.string("interface.badge.themeLight")
+            }
+
+            /// Theme
+            public static var themeTitle: Swift.String {
+                return GGLocalization.shared.string("interface.badge.themeTitle")
             }
 
             /// Tint

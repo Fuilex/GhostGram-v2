@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 import PasscodeCore
 import TelegramUI
 import BuildConfig
@@ -9,6 +10,10 @@ import TelegramCore
 @objc(ShareRootController)
 class ShareRootController: UIViewController {
     private var impl: ShareRootControllerImpl?
+    private var isSideloadHandoff = false
+    private var didStartSideloadHandoff = false
+    private var handoffStatusLabel: UILabel?
+    private var handoffSpinner: UIActivityIndicatorView?
     
     override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
         super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
@@ -40,6 +45,10 @@ class ShareRootController: UIViewController {
             let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
             
             guard let appGroupUrl = maybeAppGroupUrl else {
+                // GHOST: Sideloaded personal/GBox cert has no App Group container.
+                // Hand off shared items to the main GhostGram v2 app via local-only pasteboard + URL scheme.
+                self.isSideloadHandoff = true
+                self.setupSideloadHandoffView()
                 return
             }
             
@@ -87,6 +96,14 @@ class ShareRootController: UIViewController {
         self.impl?.viewWillAppear()
     }
     
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if self.isSideloadHandoff && !self.didStartSideloadHandoff {
+            self.didStartSideloadHandoff = true
+            self.performSideloadHandoff()
+        }
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         self.impl?.viewWillDisappear()
@@ -116,5 +133,235 @@ class ShareRootController: UIViewController {
             responder = responder?.next
         }
         return false
+    }
+
+    // MARK: - Sideload Share Handoff
+
+    private struct SideloadShareManifestItem: Codable {
+        var index: Int
+        var kind: String
+        var fileName: String
+        var mimeType: String
+        var text: String?
+    }
+
+    private func setupSideloadHandoffView() {
+        self.view.backgroundColor = UIColor.systemBackground
+        let container = UIStackView()
+        container.axis = .vertical
+        container.alignment = .center
+        container.spacing = 14.0
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        let spinner = UIActivityIndicatorView(style: .large)
+        spinner.startAnimating()
+        self.handoffSpinner = spinner
+        container.addArrangedSubview(spinner)
+
+        let label = UILabel()
+        label.text = "GhostGram v2"
+        label.font = UIFont.systemFont(ofSize: 16.0, weight: .medium)
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.numberOfLines = 2
+        self.handoffStatusLabel = label
+        container.addArrangedSubview(label)
+
+        self.view.addSubview(container)
+        NSLayoutConstraint.activate([
+            container.centerXAnchor.constraint(equalTo: self.view.centerXAnchor),
+            container.centerYAnchor.constraint(equalTo: self.view.centerYAnchor),
+            container.leadingAnchor.constraint(greaterThanOrEqualTo: self.view.leadingAnchor, constant: 24.0),
+            container.trailingAnchor.constraint(lessThanOrEqualTo: self.view.trailingAnchor, constant: -24.0)
+        ])
+    }
+
+    private func performSideloadHandoff() {
+        let inputItems = (self.extensionContext?.inputItems as? [NSExtensionItem]) ?? []
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var collected: [(kind: String, fileName: String, mimeType: String, data: Data?, text: String?)] = []
+        let maxBytesPerItem = 45 * 1024 * 1024
+
+        func appendItem(kind: String, fileName: String, mimeType: String, data: Data?, text: String?) {
+            lock.lock()
+            collected.append((kind: kind, fileName: fileName, mimeType: mimeType, data: data, text: text))
+            lock.unlock()
+        }
+
+        func readFileURL(_ url: URL) -> (data: Data, fileName: String, mimeType: String, kind: String)? {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty, data.count <= maxBytesPerItem else {
+                return nil
+            }
+            let fileName = url.lastPathComponent.isEmpty ? "file.bin" : url.lastPathComponent
+            let ext = (fileName as NSString).pathExtension.lowercased()
+            let utType = UTType(filenameExtension: ext)
+            let mimeType = utType?.preferredMIMEType ?? "application/octet-stream"
+            let kind: String
+            if utType?.conforms(to: .image) == true && utType != .gif {
+                kind = "image"
+            } else if utType?.conforms(to: .movie) == true || utType?.conforms(to: .video) == true {
+                kind = "video"
+            } else {
+                kind = "file"
+            }
+            return (data, fileName, mimeType, kind)
+        }
+
+        var hadProviders = false
+        for extItem in inputItems {
+            let attachments = extItem.attachments ?? []
+            if attachments.isEmpty {
+                if let text = extItem.attributedContentText?.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    appendItem(kind: "text", fileName: "", mimeType: "text/plain", data: nil, text: text)
+                }
+                continue
+            }
+            for provider in attachments {
+                hadProviders = true
+                let registered = provider.registeredTypeIdentifiers
+                let suggestedBase = provider.suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    group.enter()
+                    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                        defer { group.leave() }
+                        var resolvedURL: URL?
+                        if let url = item as? URL {
+                            resolvedURL = url
+                        } else if let data = item as? Data, let str = String(data: data, encoding: .utf8) {
+                            resolvedURL = URL(string: str)
+                        } else if let str = item as? String {
+                            resolvedURL = URL(string: str)
+                        }
+                        if let url = resolvedURL, let loaded = readFileURL(url) {
+                            appendItem(kind: loaded.kind, fileName: loaded.fileName, mimeType: loaded.mimeType, data: loaded.data, text: nil)
+                        }
+                    }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+                    group.enter()
+                    provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
+                        defer { group.leave() }
+                        if let url, let loaded = readFileURL(url) {
+                            appendItem(kind: "video", fileName: loaded.fileName, mimeType: loaded.mimeType, data: loaded.data, text: nil)
+                        }
+                    }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                    group.enter()
+                    provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, _ in
+                        defer { group.leave() }
+                        if let url = item as? URL, let loaded = readFileURL(url) {
+                            appendItem(kind: "image", fileName: loaded.fileName, mimeType: loaded.mimeType, data: loaded.data, text: nil)
+                        } else if let data = item as? Data, !data.isEmpty, data.count <= maxBytesPerItem {
+                            let name = (suggestedBase?.isEmpty == false ? suggestedBase! : "image") + ".jpg"
+                            appendItem(kind: "image", fileName: name, mimeType: "image/jpeg", data: data, text: nil)
+                        } else if let image = item as? UIImage, let jpeg = image.jpegData(compressionQuality: 0.9), jpeg.count <= maxBytesPerItem {
+                            let name = (suggestedBase?.isEmpty == false ? suggestedBase! : "image") + ".jpg"
+                            appendItem(kind: "image", fileName: name, mimeType: "image/jpeg", data: jpeg, text: nil)
+                        }
+                    }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                    group.enter()
+                    provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
+                        defer { group.leave() }
+                        let url = (item as? URL) ?? (item as? String).flatMap(URL.init(string:))
+                        if let url {
+                            if url.isFileURL, let loaded = readFileURL(url) {
+                                appendItem(kind: loaded.kind, fileName: loaded.fileName, mimeType: loaded.mimeType, data: loaded.data, text: nil)
+                            } else {
+                                appendItem(kind: "text", fileName: "", mimeType: "text/plain", data: nil, text: url.absoluteString)
+                            }
+                        }
+                    }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                    group.enter()
+                    provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+                        defer { group.leave() }
+                        if let text = item as? String, !text.isEmpty {
+                            appendItem(kind: "text", fileName: "", mimeType: "text/plain", data: nil, text: text)
+                        }
+                    }
+                } else if let firstType = registered.first {
+                    group.enter()
+                    provider.loadFileRepresentation(forTypeIdentifier: firstType) { url, _ in
+                        if let url, let loaded = readFileURL(url) {
+                            appendItem(kind: loaded.kind, fileName: loaded.fileName, mimeType: loaded.mimeType, data: loaded.data, text: nil)
+                            group.leave()
+                        } else {
+                            provider.loadDataRepresentation(forTypeIdentifier: firstType) { data, _ in
+                                defer { group.leave() }
+                                if let data, !data.isEmpty, data.count <= maxBytesPerItem {
+                                    let utType = UTType(firstType)
+                                    let ext = utType?.preferredFilenameExtension ?? "bin"
+                                    let baseName = (suggestedBase?.isEmpty == false ? suggestedBase! : "file")
+                                    let fileName = baseName.contains(".") ? baseName : "\(baseName).\(ext)"
+                                    let mimeType = utType?.preferredMIMEType ?? "application/octet-stream"
+                                    appendItem(kind: "file", fileName: fileName, mimeType: mimeType, data: data, text: nil)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let finish: () -> Void = { [weak self] in
+            guard let self else {
+                return
+            }
+            lock.lock()
+            let items = collected
+            lock.unlock()
+
+            guard !items.isEmpty else {
+                self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+                return
+            }
+
+            var manifest: [SideloadShareManifestItem] = []
+            var pasteboardDict: [String: Any] = [:]
+            for (idx, entry) in items.enumerated() {
+                manifest.append(SideloadShareManifestItem(
+                    index: idx,
+                    kind: entry.kind,
+                    fileName: entry.fileName,
+                    mimeType: entry.mimeType,
+                    text: entry.text
+                ))
+                if let data = entry.data {
+                    pasteboardDict["org.ghostgram.share.blob.\(idx)"] = data
+                }
+            }
+            if let manifestData = try? JSONEncoder().encode(manifest) {
+                pasteboardDict["org.ghostgram.share.manifest"] = manifestData
+                UIPasteboard.general.setItems([pasteboardDict], options: [
+                    .localOnly: true,
+                    .expirationDate: Date().addingTimeInterval(120.0)
+                ])
+            }
+
+            var opened = false
+            if let primary = URL(string: "ghostgramv2://share-handoff") {
+                opened = self.openURL(primary)
+            }
+            if !opened, let fallback = URL(string: "tg://gg-share-handoff") {
+                let _ = self.openURL(fallback)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+            }
+        }
+
+        if hadProviders {
+            group.notify(queue: .main, execute: finish)
+        } else {
+            DispatchQueue.main.async(execute: finish)
+        }
     }
 }

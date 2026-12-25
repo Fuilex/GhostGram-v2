@@ -166,6 +166,60 @@ extension ChatControllerImpl {
             }
         })
     }
+
+    func enqueuePastedFiles(_ files: [(url: URL, fileName: String)]) {
+        guard !files.isEmpty else {
+            return
+        }
+        var messages: [EnqueueMessage] = []
+        for entry in files {
+            let randomId = Int64.random(in: Int64.min ... Int64.max)
+            let ext = (entry.fileName as NSString).pathExtension
+            let mimeType = guessMimeTypeByFileExtension(ext)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: entry.url.path)
+            let fileSize = (attrs?[.size] as? NSNumber)?.int64Value
+            let media = TelegramMediaFile(
+                fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId),
+                partialReference: nil,
+                resource: LocalFileReferenceMediaResource(localFilePath: entry.url.path, randomId: randomId),
+                previewRepresentations: [],
+                videoThumbnails: [],
+                immediateThumbnailData: nil,
+                mimeType: mimeType,
+                size: fileSize,
+                attributes: [.FileName(fileName: entry.fileName)],
+                alternativeRepresentations: []
+            )
+            messages.append(.message(
+                text: "",
+                attributes: [],
+                inlineStickers: [:],
+                mediaReference: .standalone(media: media),
+                threadId: self.chatLocation.threadId,
+                replyToMessageId: nil,
+                replyToStoryId: nil,
+                localGroupingKey: nil,
+                correlationId: nil,
+                bubbleUpEmojiOrStickersets: []
+            ))
+        }
+
+        self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+            guard let strongSelf = self else {
+                return
+            }
+            let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+            strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
+                if let strongSelf = self {
+                    strongSelf.chatDisplayNode.collapseInput()
+                    strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+                        $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
+                    })
+                }
+            }, nil)
+            strongSelf.sendMessages(messages.map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) }, postpone: postpone)
+        })
+    }
     
     func enqueueAnimatedStickerData(_ data: Data) {
         guard let animatedImage = UIImage.animatedImageFromData(data: data), let thumbnailImage = animatedImage.images.first else {

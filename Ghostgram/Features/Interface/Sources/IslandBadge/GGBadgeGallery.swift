@@ -103,6 +103,7 @@ enum GGBadgeGallery {
 
     private static func select(_ id: String) {
         InterfaceSettings.islandBadgeSelection.set(id)
+        InterfaceSettings.islandBadgeMode.set(GGBadgeStore.isValidId(id) ? "studio" : "ghostgram")
         InterfaceSettings.islandBadge.set(true)
     }
 

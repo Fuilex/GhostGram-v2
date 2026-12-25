@@ -155,6 +155,12 @@ public enum GGAppearanceSettings {
     public static let profileHideDescription = GGSetting<Bool>("appearance.profile.hideDescription", default: false)
     public static let profileHideShareButton = GGSetting<Bool>("appearance.profile.hideShareButton", default: false)
     public static let profileHideStarRating = GGSetting<Bool>("appearance.profile.hideStarRating", default: false)
+    /// "compact" (default Telegram strip) | "large" (full-width card with album cover art).
+    public static let profileMusicDisplay = GGSetting<String>("appearance.profile.musicDisplay", default: "compact")
+    /// "telegram" (themed card with paper-plane pattern) | "glass" (Liquid Glass).
+    public static let profileMusicCardStyle = GGSetting<String>("appearance.profile.musicCardStyle", default: "telegram")
+    /// Synced with Telegram Debug Settings `ExperimentalUISettings.playerV2`.
+    public static let playerV2 = GGSetting<Bool>("appearance.profile.playerV2", default: false)
 
     /// Touches every declaration so the registry knows them before export, search and migrations.
     public static func declare() {
@@ -229,6 +235,9 @@ public enum GGAppearanceSettings {
         let _ = GGAppearanceSettings.profileHideDescription
         let _ = GGAppearanceSettings.profileHideShareButton
         let _ = GGAppearanceSettings.profileHideStarRating
+        let _ = GGAppearanceSettings.profileMusicDisplay
+        let _ = GGAppearanceSettings.profileMusicCardStyle
+        let _ = GGAppearanceSettings.playerV2
     }
 }
 

@@ -10,7 +10,7 @@ on:
       build_number:
         description: 'Build number'
         required: true
-        default: '20003'
+        default: '20004'
       publish_release:
         description: 'Publish GhostGram-v2.ipa to GitHub Releases automatically'
         type: boolean
@@ -168,5 +168,5 @@ jobs:
           TAG="v2.0.0-build.${{ inputs.build_number }}"
           gh release create "$TAG" build-output/ipa/GhostGram-v2.ipa \
             --title "GhostGram v2 (build ${{ inputs.build_number }})" \
-            --notes "GhostGram v2 by Fuilex (build ${{ inputs.build_number }}). Sideload IPA with Background Keep-Alive, Web Push (token_type=10), VLESS VPN core, and sideload App Group + Files picker fixes." \
+            --notes "GhostGram v2 by Fuilex (build ${{ inputs.build_number }}): customizable Dynamic Island badge (disable, centered logo, @username, custom text, light/dark/custom bg + live preview), large profile track card with album cover (Telegram & Liquid Glass styles) + Player v2 toggle, iOS Share Sheet sideload handoff fix + PR #17 screenshot fix, clipboard file paste fix, Background Keep-Alive & Web Push, VLESS VPN core." \
             || gh release upload "$TAG" build-output/ipa/GhostGram-v2.ipa --clobber

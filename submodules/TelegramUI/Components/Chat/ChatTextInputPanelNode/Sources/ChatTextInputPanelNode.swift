@@ -116,6 +116,7 @@ public enum ChatTextInputPanelPasteData {
     case gif(Data)
     case sticker(UIImage, Bool)
     case animatedSticker(Data)
+    case files([(url: URL, fileName: String)])
 }
 
 final class ChatTextViewForOverlayContent: UIView, ChatInputPanelViewForOverlayContent {
@@ -6662,9 +6663,48 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     /// reading another app's clipboard without a paste gesture raises the system "Allow Paste"
     /// prompt, which also takes the keyboard down. `hasImages` and `contains(pasteboardTypes:)` do
     /// not. A false positive only offers Paste; the paste itself still decides from the contents.
+    private static func isPasteableFileTypeIdentifier(_ identifier: String) -> Bool {
+        if identifier == UTType.fileURL.identifier {
+            return true
+        }
+        let ignoredPrefixes = [
+            "public.plain-text",
+            "public.utf8-plain-text",
+            "public.utf16",
+            "public.text",
+            "public.rtf",
+            "public.html",
+            "public.url",
+            "public.url-name",
+            "public.xhtml",
+            "com.apple.uikit",
+            "com.apple.flat-rtfd",
+            "com.apple.webarchive",
+            "com.apple.pasteboard",
+            "com.apple.traditional-mac-plain-text",
+            "NeXT ",
+            "Apple ",
+            "org.ghostgram."
+        ]
+        for prefix in ignoredPrefixes {
+            if identifier.hasPrefix(prefix) {
+                return false
+            }
+        }
+        if let utType = UTType(identifier) {
+            if utType.conforms(to: .image) || utType.conforms(to: .text) || utType.conforms(to: .url) {
+                return false
+            }
+            if utType.conforms(to: .pdf) || utType.conforms(to: .archive) || utType.conforms(to: .audio) || utType.conforms(to: .movie) || utType.conforms(to: .spreadsheet) || utType.conforms(to: .presentation) || utType.conforms(to: .diskImage) || utType.conforms(to: .executable) || utType.conforms(to: .item) || utType.conforms(to: .data) {
+                return true
+            }
+        }
+        return false
+    }
+
     public static func pasteboardMayHoldMedia() -> Bool {
         let pasteboard = UIPasteboard.general
-        return pasteboard.hasImages || pasteboard.contains(pasteboardTypes: [
+        if pasteboard.hasImages || pasteboard.contains(pasteboardTypes: [
             "com.compuserve.gif",
             "public.mpeg-4",
             "public.heics",
@@ -6672,8 +6712,19 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             "com.apple.uikit.image",
             UTType.png.identifier,
             UTType.jpeg.identifier,
-            UTType.gif.identifier
-        ])
+            UTType.gif.identifier,
+            UTType.fileURL.identifier,
+            UTType.pdf.identifier,
+            UTType.zip.identifier,
+            UTType.archive.identifier,
+            UTType.audio.identifier,
+            UTType.movie.identifier
+        ]) {
+            return true
+        }
+        return pasteboard.itemProviders.contains { provider in
+            return provider.registeredTypeIdentifiers.contains(where: { Self.isPasteableFileTypeIdentifier($0) })
+        }
     }
 
     /// Detects pasteboard media (gif/video/animated-sticker/sticker/images) and, when `perform` is true,
@@ -6725,6 +6776,150 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                 // A photo copied in Photos decodes with its EXIF orientation in `imageOrientation` over unrotated
                 // pixels; the media editor reads `cgImage`, so hand it upright pixels (bugs.telegram.org c/67904).
                 if perform { self.paste(.images(images.map { $0.fixedOrientation() })) }
+                return true
+            }
+
+            // GHOST: Support pasting files copied from iOS Files / third-party apps.
+            let stagingRoot = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+                .appendingPathComponent("gg-pasted-files", isDirectory: true)
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+
+            var stagedFiles: [(url: URL, fileName: String)] = []
+            let providers = pasteboard.itemProviders
+            for (index, item) in pasteboard.items.enumerated() {
+                if let fileURLValue = item[UTType.fileURL.identifier] {
+                    var resolvedURL: URL?
+                    if let url = fileURLValue as? URL {
+                        resolvedURL = url
+                    } else if let data = fileURLValue as? Data, let str = String(data: data, encoding: .utf8) {
+                        resolvedURL = URL(string: str)
+                    } else if let str = fileURLValue as? String {
+                        resolvedURL = URL(string: str)
+                    }
+                    if let url = resolvedURL, url.isFileURL {
+                        if !perform {
+                            return true
+                        }
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer {
+                            if scoped {
+                                url.stopAccessingSecurityScopedResource()
+                            }
+                        }
+                        if let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty {
+                            let fileName = url.lastPathComponent.isEmpty ? "file.bin" : url.lastPathComponent
+                            try? FileManager.default.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
+                            let targetURL = stagingRoot.appendingPathComponent("\(index)-\(fileName)")
+                            if (try? data.write(to: targetURL, options: .atomic)) != nil {
+                                stagedFiles.append((url: targetURL, fileName: fileName))
+                            }
+                        }
+                        continue
+                    }
+                }
+
+                // Skip items that also carry plain text unless they explicitly carry a file type (PDF, archive, audio, video, etc.)
+                let hasPlainText = item[UTType.plainText.identifier] != nil || item[UTType.utf8PlainText.identifier] != nil
+                for (typeId, rawValue) in item {
+                    guard Self.isPasteableFileTypeIdentifier(typeId) else {
+                        continue
+                    }
+                    if hasPlainText, let ut = UTType(typeId), ut == .data || ut == .item {
+                        continue
+                    }
+                    guard let data = rawValue as? Data, !data.isEmpty else {
+                        continue
+                    }
+                    if !perform {
+                        return true
+                    }
+                    let suggestedName = index < providers.count ? providers[index].suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+                    let utType = UTType(typeId)
+                    let ext = utType?.preferredFilenameExtension ?? "bin"
+                    let baseName = (suggestedName?.isEmpty == false ? suggestedName! : "file")
+                    let fileName = baseName.contains(".") ? baseName : "\(baseName).\(ext)"
+                    try? FileManager.default.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
+                    let targetURL = stagingRoot.appendingPathComponent("\(index)-\(fileName)")
+                    if (try? data.write(to: targetURL, options: .atomic)) != nil {
+                        stagedFiles.append((url: targetURL, fileName: fileName))
+                        break
+                    }
+                }
+            }
+
+            if !stagedFiles.isEmpty {
+                if perform { self.paste(.files(stagedFiles)) }
+                return true
+            }
+
+            // Fallback: iOS Files app file-promise itemProviders (loaded via loadFileRepresentation).
+            let fileProviders: [(NSItemProvider, String)] = providers.compactMap { provider in
+                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    return (provider, UTType.fileURL.identifier)
+                }
+                if let match = provider.registeredTypeIdentifiers.first(where: { Self.isPasteableFileTypeIdentifier($0) }) {
+                    return (provider, match)
+                }
+                return nil
+            }
+            if !fileProviders.isEmpty {
+                if !perform {
+                    return true
+                }
+                let group = DispatchGroup()
+                let lock = NSLock()
+                var asyncFiles: [(url: URL, fileName: String)] = []
+                for (idx, pair) in fileProviders.enumerated() {
+                    let provider = pair.0
+                    let typeId = pair.1
+                    group.enter()
+                    provider.loadFileRepresentation(forTypeIdentifier: typeId) { url, _ in
+                        if let url {
+                            let scoped = url.startAccessingSecurityScopedResource()
+                            defer {
+                                if scoped {
+                                    url.stopAccessingSecurityScopedResource()
+                                }
+                            }
+                            if let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty {
+                                let fileName = url.lastPathComponent.isEmpty ? (provider.suggestedName ?? "file.bin") : url.lastPathComponent
+                                try? FileManager.default.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
+                                let targetURL = stagingRoot.appendingPathComponent("\(idx)-\(fileName)")
+                                if (try? data.write(to: targetURL, options: .atomic)) != nil {
+                                    lock.lock()
+                                    asyncFiles.append((url: targetURL, fileName: fileName))
+                                    lock.unlock()
+                                }
+                            }
+                            group.leave()
+                        } else {
+                            provider.loadDataRepresentation(forTypeIdentifier: typeId) { data, _ in
+                                defer { group.leave() }
+                                if let data, !data.isEmpty {
+                                    let suggestedName = provider.suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let ext = UTType(typeId)?.preferredFilenameExtension ?? "bin"
+                                    let baseName = (suggestedName?.isEmpty == false ? suggestedName! : "file")
+                                    let fileName = baseName.contains(".") ? baseName : "\(baseName).\(ext)"
+                                    try? FileManager.default.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
+                                    let targetURL = stagingRoot.appendingPathComponent("\(idx)-\(fileName)")
+                                    if (try? data.write(to: targetURL, options: .atomic)) != nil {
+                                        lock.lock()
+                                        asyncFiles.append((url: targetURL, fileName: fileName))
+                                        lock.unlock()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                group.notify(queue: .main) { [weak self] in
+                    lock.lock()
+                    let ready = asyncFiles
+                    lock.unlock()
+                    if !ready.isEmpty {
+                        self?.paste(.files(ready))
+                    }
+                }
                 return true
             }
         }

@@ -203,8 +203,18 @@ enum InterfaceSettings {
     /// On by default, as in the old client: the Ghostgram badge takes the place of Telegram's,
     /// which is never shown (`GGIslandBadge`).
     static let islandBadge = GGSetting<Bool>("interface.islandBadge.enabled", default: true)
-    /// "ghostgram" (bundled) or the id of a studio badge.
+    /// "ghostgram" (bundled), or the id of a studio badge.
     static let islandBadgeSelection = GGSetting<String>("interface.islandBadge.selection", default: "ghostgram")
+    /// "ghostgram" | "logoOnly" | "username" | "custom" | "studio".
+    static let islandBadgeMode = GGSetting<String>("interface.islandBadge.mode", default: "ghostgram")
+    /// User's custom text/nickname when `islandBadgeMode == "custom"`.
+    static let islandBadgeCustomText = GGSetting<String>("interface.islandBadge.customText", default: "")
+    /// Show `@` circle/prefix in `username` and `custom` modes.
+    static let islandBadgeShowAtSign = GGSetting<Bool>("interface.islandBadge.showAtSign", default: true)
+    /// "dark" | "light" | "auto" | "custom".
+    static let islandBadgeTheme = GGSetting<String>("interface.islandBadge.theme", default: "dark")
+    /// "RRGGBB" hex background color when `islandBadgeTheme == "custom"`.
+    static let islandBadgeBgColor = GGSetting<String>("interface.islandBadge.bgColor", default: "1C1C1E")
 
     // MARK: Telegram's Settings tab (settings_structure)
 
@@ -288,6 +298,11 @@ enum InterfaceSettings {
 
         let _ = InterfaceSettings.islandBadge
         let _ = InterfaceSettings.islandBadgeSelection
+        let _ = InterfaceSettings.islandBadgeMode
+        let _ = InterfaceSettings.islandBadgeCustomText
+        let _ = InterfaceSettings.islandBadgeShowAtSign
+        let _ = InterfaceSettings.islandBadgeTheme
+        let _ = InterfaceSettings.islandBadgeBgColor
 
         let _ = InterfaceSettings.hiddenSettingsItems
         let _ = InterfaceSettings.settingsItemsOrder

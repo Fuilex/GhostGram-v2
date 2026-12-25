@@ -1295,6 +1295,8 @@ extension ChatControllerImpl {
                 self?.enqueueStickerImage(image, isMemoji: isMemoji)
             case let .animatedSticker(data):
                 self?.enqueueAnimatedStickerData(data)
+            case let .files(files):
+                self?.enqueuePastedFiles(files)
             }
         }
         self.chatDisplayNode.updateTypingActivity = { [weak self] value in

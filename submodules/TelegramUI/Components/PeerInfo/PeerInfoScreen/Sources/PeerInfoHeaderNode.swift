@@ -43,6 +43,7 @@ import ProfileLevelInfoScreen
 import PlainButtonComponent
 import BundleIconComponent
 import MarqueeComponent
+import GGAppearanceSettings
 import EdgeEffect
 import GGHooks // GHOST: peer info points
 import GGNickBadgeSlot // GHOST: a tap on the nick badge
@@ -183,6 +184,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         if let view = self.music?.view {
             views.append(view)
         }
+        if let view = self.largeMusicCardView {
+            views.append(view)
+        }
         if let view = self.musicBackground {
             views.append(view)
         }
@@ -195,6 +199,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     var expansionPageViews: [UIView] {
         var views: [UIView] = [self.buttonsContainerNode.view]
         if let view = self.music?.view {
+            views.append(view)
+        }
+        if let view = self.largeMusicCardView {
             views.append(view)
         }
         return views
@@ -223,10 +230,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     var musicBackground: UIView?
     var music: ComponentView<Empty>?
+    var largeMusicCardView: GGProfileMusicCardView?
     var walletBalance: ComponentView<Empty>?
     private var walletBalanceCutoutIcon: (color: UIColor, image: UIImage)?
     var hasBottomStrip: Bool {
-        return self.music != nil
+        return self.music != nil || self.largeMusicCardView != nil
     }
 
     /// The track the music strip shows for `peer` and `screenData` (`peerInfoProfileMusic`): none on Settings and on the
@@ -700,7 +708,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         } else {
             currentWalletBalance = nil
         }
-        let musicHeight: CGFloat = hasBackground || self.isAvatarExpanded ? 24.0 : 16.0
+        let isLargeMusic = GGAppearanceSettings.profileMusicDisplay.value == "large"
+        let musicHeight: CGFloat = isLargeMusic ? 88.0 : (hasBackground || self.isAvatarExpanded ? 24.0 : 16.0)
         let bottomInset: CGFloat = currentSavedMusic != nil ? musicHeight : 0.0
         let balanceInset: CGFloat = currentWalletBalance != nil ? 32.0 : 0.0
         
@@ -2616,7 +2625,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         if !state.isEditing {
             if !isSettings && !isMyProfile {
                 if self.isAvatarExpanded {
-                    resolvedHeight -= currentSavedMusic != nil ? 20.0 : 21.0
+                    if currentSavedMusic != nil {
+                        resolvedHeight -= isLargeMusic ? 0.0 : 20.0
+                    } else {
+                        resolvedHeight -= 21.0
+                    }
                 } else {
                     resolvedHeight += 79.0
                     
@@ -2626,7 +2639,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 }
             } else {
                 if self.isAvatarExpanded {
-                    resolvedHeight -= currentSavedMusic != nil ? 20.0 : 21.0
+                    if currentSavedMusic != nil {
+                        resolvedHeight -= isLargeMusic ? 0.0 : 20.0
+                    } else {
+                        resolvedHeight -= 21.0
+                    }
                 }
             }
         }
@@ -2732,7 +2749,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
         if currentSavedMusic != nil {
             var musicTransition = transition
-            if hasBackground || self.isAvatarExpanded {
+            if !isLargeMusic && (hasBackground || self.isAvatarExpanded) {
                 if self.musicBackground == nil {
                     musicTransition = .immediate
                 }
@@ -2781,67 +2798,124 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     }
                 }
 
-                let music = self.music ?? {
-                    let componentView = ComponentView<Empty>()
-                    self.music = componentView
-                    return componentView
-                }()
-
-                let musicString = NSMutableAttributedString()
-                // Keep music inside the profile band, including when a side strip is visible.
-                musicString.append(NSAttributedString(string: track ?? "", font: Font.semibold(12.0), textColor: isOverlay ? .white : presentationData.theme.list.itemAccentColor))
-                let artistSeparatorIndex = musicString.length
-                musicString.append(NSAttributedString(string: " \(artist)", font: Font.regular(12.0), textColor: stripSecondaryColor))
-                musicString.addAttribute(.kern, value: CGFloat(2.0), range: NSRange(location: artistSeparatorIndex, length: 1))
-
-                let musicSize = music.update(
-                    transition: .immediate,
-                    component: AnyComponent(
-                        PlainButtonComponent(
-                            content: AnyComponent(
-                                HStack([
-                                    AnyComponentWithIdentity(
-                                        id: "icon",
-                                        component: AnyComponent(BundleIconComponent(name: "Media Editor/SmallAudio", tintColor: isOverlay ? .white : presentationData.theme.list.itemAccentColor))
-                                    ),
-                                    AnyComponentWithIdentity(
-                                        id: "label",
-                                        component: AnyComponent(MarqueeComponent(attributedText: musicString, maxWidth: max(1.0, musicBandWidth - 96.0)))
-                                    ),
-                                    AnyComponentWithIdentity(
-                                        id: "arrow",
-                                        component: AnyComponent(BundleIconComponent(name: "Item List/InlineTextRightArrow", tintColor: stripSecondaryColor))
-                                    )
-                                ], spacing: 4.0)
-                            ),
-                            minSize: CGSize(width: musicBandWidth, height: musicHeight),
-                            action: { [weak self] in
-                                self?.displaySavedMusic?()
-                            },
-                            // Its shown text; nothing while the track's title is still loading.
-                            accessibility: ComponentAccessibility(label: musicString.string.trimmingCharacters(in: .whitespacesAndNewlines), isHidden: musicString.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        )
-                    ),
-                    environment: {},
-                    containerSize: CGSize(width: musicBandWidth, height: musicHeight)
-                )
-                let musicFrame = CGRect(origin: CGPoint(x: stripLeft, y: (apparentBackgroundHeight - backgroundHeight) + backgroundHeight - musicHeight - (hasBackground || self.isAvatarExpanded ? 0.0 : 4.0) + 1.0 - UIScreenPixel), size: musicSize)
-                if let musicView = music.view {
-                    self.regularContentNode.accessibilityTrailingView = musicView
-                    if musicView.superview == nil {
-                        // A newly loaded strip item fades in at its final position.
-                        ContainedViewLayoutTransition.immediate.updateFrame(view: musicView, frame: musicFrame)
-                        self.regularContentNode.view.addSubview(musicView)
+                if isLargeMusic {
+                    if let music = self.music {
+                        self.music = nil
+                        music.view?.removeFromSuperview()
+                    }
+                    let cardView: GGProfileMusicCardView
+                    let isNewCard: Bool
+                    if let existing = self.largeMusicCardView {
+                        cardView = existing
+                        isNewCard = false
+                    } else {
+                        cardView = GGProfileMusicCardView(frame: .zero)
+                        cardView.onTap = { [weak self] in
+                            self?.displaySavedMusic?()
+                        }
+                        self.largeMusicCardView = cardView
+                        isNewCard = true
+                    }
+                    let cardHeight: CGFloat = 72.0
+                    let cardSideInset: CGFloat = 16.0
+                    let cardWidth = max(1.0, musicBandWidth - cardSideInset * 2.0)
+                    let cardStyle: GGProfileMusicCardView.Style = GGAppearanceSettings.profileMusicCardStyle.value == "glass" ? .glass : .telegram
+                    let cardFrame = CGRect(
+                        x: stripLeft + cardSideInset,
+                        y: (apparentBackgroundHeight - backgroundHeight) + backgroundHeight - musicHeight + 8.0,
+                        width: cardWidth,
+                        height: cardHeight
+                    )
+                    cardView.update(
+                        context: self.context,
+                        peer: peer,
+                        file: currentSavedMusic,
+                        title: track ?? presentationData.strings.MediaPlayer_UnknownTrack,
+                        artist: artist,
+                        style: cardStyle,
+                        theme: presentationData.theme,
+                        size: cardFrame.size
+                    )
+                    self.regularContentNode.accessibilityTrailingView = cardView
+                    if isNewCard || cardView.superview == nil {
+                        ContainedViewLayoutTransition.immediate.updateFrame(view: cardView, frame: cardFrame)
+                        self.regularContentNode.view.addSubview(cardView)
                         if transition.isAnimated {
-                            musicView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+                            cardView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
                         }
                     } else if additive {
-                        musicTransition.updateFrameAdditiveToCenter(view: musicView, frame: musicFrame)
+                        musicTransition.updateFrameAdditiveToCenter(view: cardView, frame: cardFrame)
                     } else {
-                        musicTransition.updateFrame(view: musicView, frame: musicFrame)
+                        musicTransition.updateFrame(view: cardView, frame: cardFrame)
                     }
+                    ContainedViewLayoutTransition.animated(duration: 0.2, curve: .easeInOut).updateAlpha(layer: cardView.layer, alpha: backgroundBannerAlpha)
+                } else {
+                    if let cardView = self.largeMusicCardView {
+                        self.largeMusicCardView = nil
+                        cardView.removeFromSuperview()
+                    }
+                    let music = self.music ?? {
+                        let componentView = ComponentView<Empty>()
+                        self.music = componentView
+                        return componentView
+                    }()
 
-                    ContainedViewLayoutTransition.animated(duration: 0.2, curve: .easeInOut).updateAlpha(layer: musicView.layer, alpha: backgroundBannerAlpha)
+                    let musicString = NSMutableAttributedString()
+                    // Keep music inside the profile band, including when a side strip is visible.
+                    musicString.append(NSAttributedString(string: track ?? "", font: Font.semibold(12.0), textColor: isOverlay ? .white : presentationData.theme.list.itemAccentColor))
+                    let artistSeparatorIndex = musicString.length
+                    musicString.append(NSAttributedString(string: " \(artist)", font: Font.regular(12.0), textColor: stripSecondaryColor))
+                    musicString.addAttribute(.kern, value: CGFloat(2.0), range: NSRange(location: artistSeparatorIndex, length: 1))
+
+                    let musicSize = music.update(
+                        transition: .immediate,
+                        component: AnyComponent(
+                            PlainButtonComponent(
+                                content: AnyComponent(
+                                    HStack([
+                                        AnyComponentWithIdentity(
+                                            id: "icon",
+                                            component: AnyComponent(BundleIconComponent(name: "Media Editor/SmallAudio", tintColor: isOverlay ? .white : presentationData.theme.list.itemAccentColor))
+                                        ),
+                                        AnyComponentWithIdentity(
+                                            id: "label",
+                                            component: AnyComponent(MarqueeComponent(attributedText: musicString, maxWidth: max(1.0, musicBandWidth - 96.0)))
+                                        ),
+                                        AnyComponentWithIdentity(
+                                            id: "arrow",
+                                            component: AnyComponent(BundleIconComponent(name: "Item List/InlineTextRightArrow", tintColor: stripSecondaryColor))
+                                        )
+                                    ], spacing: 4.0)
+                                ),
+                                minSize: CGSize(width: musicBandWidth, height: musicHeight),
+                                action: { [weak self] in
+                                    self?.displaySavedMusic?()
+                                },
+                                // Its shown text; nothing while the track's title is still loading.
+                                accessibility: ComponentAccessibility(label: musicString.string.trimmingCharacters(in: .whitespacesAndNewlines), isHidden: musicString.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            )
+                        ),
+                        environment: {},
+                        containerSize: CGSize(width: musicBandWidth, height: musicHeight)
+                    )
+                    let musicFrame = CGRect(origin: CGPoint(x: stripLeft, y: (apparentBackgroundHeight - backgroundHeight) + backgroundHeight - musicHeight - (hasBackground || self.isAvatarExpanded ? 0.0 : 4.0) + 1.0 - UIScreenPixel), size: musicSize)
+                    if let musicView = music.view {
+                        self.regularContentNode.accessibilityTrailingView = musicView
+                        if musicView.superview == nil {
+                            // A newly loaded strip item fades in at its final position.
+                            ContainedViewLayoutTransition.immediate.updateFrame(view: musicView, frame: musicFrame)
+                            self.regularContentNode.view.addSubview(musicView)
+                            if transition.isAnimated {
+                                musicView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+                            }
+                        } else if additive {
+                            musicTransition.updateFrameAdditiveToCenter(view: musicView, frame: musicFrame)
+                        } else {
+                            musicTransition.updateFrame(view: musicView, frame: musicFrame)
+                        }
+
+                        ContainedViewLayoutTransition.animated(duration: 0.2, curve: .easeInOut).updateAlpha(layer: musicView.layer, alpha: backgroundBannerAlpha)
+                    }
                 }
             }
         } else {
@@ -2866,6 +2940,17 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     })
                 } else {
                     music.view?.removeFromSuperview()
+                }
+            }
+            if let cardView = self.largeMusicCardView {
+                self.largeMusicCardView = nil
+                cardView.isUserInteractionEnabled = false
+                if transition.isAnimated {
+                    cardView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { _ in
+                        cardView.removeFromSuperview()
+                    })
+                } else {
+                    cardView.removeFromSuperview()
                 }
             }
         }

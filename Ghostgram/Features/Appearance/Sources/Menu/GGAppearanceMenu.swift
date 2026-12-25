@@ -37,6 +37,7 @@ enum GGAppearanceMenu {
     static let themeSnow = GGMenuSectionID("appearance.themeBackground.snow")
     // Sections of «Профиль и Настройки» (the «Настройки» part belongs to the interface feature).
     static let profileInfo = GGMenuSectionID("appearance.profileSettings.profile")
+    static let profileMusic = GGMenuSectionID("appearance.profileSettings.profileMusic")
     static let profileBackground = GGMenuSectionID("appearance.profileSettings.profileBackground")
     // The font tab.
     static let fontTab = GGMenuTabID("appearance.font")
@@ -589,6 +590,17 @@ enum GGAppearanceMenu {
             GGMenuRegistry.register(GGMenuRow(id: id, section: GGAppearanceMenu.profileInfo, order: order, title: title, subtitle: subtitle, kind: .toggle(.global(setting))))
             order += 100
         }
+
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileMusic, screen: .tab(tab), order: 350, header: { GGStrings.Appearance.Profile.musicHeader }, footer: { _ in GGStrings.Appearance.Profile.musicFooter }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicDisplay", section: GGAppearanceMenu.profileMusic, order: 100, title: { GGStrings.Appearance.Profile.musicDisplay }, kind: .choice(.global(GGAppearanceSettings.profileMusicDisplay), options: [
+            GGMenuChoiceOption(value: "compact", title: { GGStrings.Appearance.Profile.musicDisplayCompact }),
+            GGMenuChoiceOption(value: "large", title: { GGStrings.Appearance.Profile.musicDisplayLarge })
+        ]), searchKeywords: { [GGStrings.Appearance.Profile.musicKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicCardStyle", section: GGAppearanceMenu.profileMusic, order: 200, title: { GGStrings.Appearance.Profile.musicCardStyle }, kind: .choice(.global(GGAppearanceSettings.profileMusicCardStyle), options: [
+            GGMenuChoiceOption(value: "telegram", title: { GGStrings.Appearance.Profile.musicCardStyleTelegram }),
+            GGMenuChoiceOption(value: "glass", title: { GGStrings.Appearance.Profile.musicCardStyleGlass })
+        ]), isVisible: { _ in GGAppearanceSettings.profileMusicDisplay.value == "large" }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.playerV2", section: GGAppearanceMenu.profileMusic, order: 300, title: { GGStrings.Appearance.Profile.playerV2 }, subtitle: { GGStrings.Appearance.Profile.playerV2Info }, kind: .toggle(.global(GGAppearanceSettings.playerV2)), searchKeywords: { [GGStrings.Appearance.Profile.playerV2Keywords] }))
 
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileBackground, screen: .tab(tab), order: 400, header: { GGStrings.Appearance.Background.profileHeader }, footer: { _ in GGStrings.Appearance.Background.profileFooter }))
         GGAppearanceMenu.registerBackgroundRows(kind: .profile, section: GGAppearanceMenu.profileBackground, idPrefix: "appearance.profileBackground")

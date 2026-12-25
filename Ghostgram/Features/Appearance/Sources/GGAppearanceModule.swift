@@ -23,6 +23,7 @@ public enum GGAppearanceModule {
         GGChatDecor.register()
         GGChatListDecor.register()
         GGProfileDecor.register()
+        GGAppearancePlayerV2.register()
         GGAppearancePendingPoints.register()
 
         GGAppearanceMenu.register()

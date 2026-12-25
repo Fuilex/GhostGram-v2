@@ -284,10 +284,70 @@ enum InterfaceMenu {
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: InterfaceMenu.iconsBadge, screen: .tab(tab), order: 300, header: { GGStrings.Interface.Menu.badgeHeader }, footer: { _ in
             return GGIslandBadgeGeometry.isSupported ? GGStrings.Interface.Menu.badgeFooter : GGStrings.Interface.Menu.badgeUnsupported
         }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.preview", section: InterfaceMenu.iconsBadge, order: 50, title: { "" }, kind: .preview(.custom(height: 88.0, make: { _ in
+            return GGIslandBadgePreviewView(frame: CGRect())
+        }))))
+        let badgeOn: (GGMenuContext) -> Bool = { _ in InterfaceSettings.islandBadge.value }
+        let badgeIsCustom: (GGMenuContext) -> Bool = { _ in InterfaceSettings.islandBadge.value && InterfaceSettings.islandBadgeMode.value == "custom" }
+        let badgeShowsAtOption: (GGMenuContext) -> Bool = { _ in
+            let mode = InterfaceSettings.islandBadgeMode.value
+            return InterfaceSettings.islandBadge.value && (mode == "username" || mode == "custom")
+        }
+        let badgeAllowsTheme: (GGMenuContext) -> Bool = { _ in
+            return InterfaceSettings.islandBadge.value && InterfaceSettings.islandBadgeMode.value != "studio"
+        }
+        let badgeUsesCustomColor: (GGMenuContext) -> Bool = { _ in
+            return InterfaceSettings.islandBadge.value && InterfaceSettings.islandBadgeMode.value != "studio" && InterfaceSettings.islandBadgeTheme.value == "custom"
+        }
         GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.enabled", section: InterfaceMenu.iconsBadge, order: 100, title: { GGStrings.Interface.Menu.islandBadge }, kind: .toggle(.global(InterfaceSettings.islandBadge)), searchKeywords: { [GGStrings.Interface.Menu.badgeKeywords] }))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.selection", section: InterfaceMenu.iconsBadge, order: 200, title: { GGStrings.Interface.Badge.galleryTitle }, kind: .action({ menu in
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.mode", section: InterfaceMenu.iconsBadge, order: 140, title: { GGStrings.Interface.Badge.modeTitle }, kind: .choice(.global(InterfaceSettings.islandBadgeMode), options: [
+            GGMenuChoiceOption(value: "ghostgram", title: { GGStrings.Interface.Badge.modeGhostgram }),
+            GGMenuChoiceOption(value: "logoOnly", title: { GGStrings.Interface.Badge.modeLogoOnly }),
+            GGMenuChoiceOption(value: "username", title: { GGStrings.Interface.Badge.modeUsername }),
+            GGMenuChoiceOption(value: "custom", title: { GGStrings.Interface.Badge.modeCustom }),
+            GGMenuChoiceOption(value: "studio", title: { GGStrings.Interface.Badge.modeStudio })
+        ]), isVisible: badgeOn))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.customText", section: InterfaceMenu.iconsBadge, order: 170, title: { GGStrings.Interface.Badge.customTextTitle }, kind: .action({ menu in
+            let alert = UIAlertController(title: GGStrings.Interface.Badge.customTextTitle, message: GGStrings.Interface.Badge.customTextMessage, preferredStyle: .alert)
+            alert.addTextField { field in
+                field.text = InterfaceSettings.islandBadgeCustomText.value
+                field.placeholder = "GhostGram"
+                field.clearButtonMode = .whileEditing
+            }
+            alert.addAction(UIAlertAction(title: menu.presentationData.strings.Common_Cancel, style: .cancel, handler: nil))
+            alert.addAction(UIAlertAction(title: menu.presentationData.strings.Common_Done, style: .default, handler: { _ in
+                let raw = alert.textFields?.first?.text ?? ""
+                let trimmed = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(28))
+                InterfaceSettings.islandBadgeCustomText.set(trimmed)
+            }))
+            menu.presentNative(alert)
+        }), isVisible: badgeIsCustom, label: { _ in
+            let value = InterfaceSettings.islandBadgeCustomText.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? "GhostGram" : value
+        }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.showAtSign", section: InterfaceMenu.iconsBadge, order: 200, title: { GGStrings.Interface.Badge.showAtSign }, subtitle: { GGStrings.Interface.Badge.showAtSignInfo }, kind: .toggle(.global(InterfaceSettings.islandBadgeShowAtSign)), isVisible: badgeShowsAtOption))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.theme", section: InterfaceMenu.iconsBadge, order: 230, title: { GGStrings.Interface.Badge.themeTitle }, kind: .choice(.global(InterfaceSettings.islandBadgeTheme), options: [
+            GGMenuChoiceOption(value: "dark", title: { GGStrings.Interface.Badge.themeDark }),
+            GGMenuChoiceOption(value: "light", title: { GGStrings.Interface.Badge.themeLight }),
+            GGMenuChoiceOption(value: "auto", title: { GGStrings.Interface.Badge.themeAuto }),
+            GGMenuChoiceOption(value: "custom", title: { GGStrings.Interface.Badge.themeCustom })
+        ]), isVisible: badgeAllowsTheme))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.bgColor", section: InterfaceMenu.iconsBadge, order: 260, title: { GGStrings.Interface.Badge.backgroundColor }, kind: .action({ menu in
+            let picker = UIColorPickerViewController()
+            picker.supportsAlpha = false
+            let rgb = GGIslandBadgeRenderer.parseHex(InterfaceSettings.islandBadgeBgColor.value) ?? 0x1C1C1E
+            picker.selectedColor = UIColor(rgb: rgb)
+            let delegate = GGIslandBadgeBgColorDelegate()
+            picker.delegate = delegate
+            objc_setAssociatedObject(picker, &ggIslandBadgeBgColorKey, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            menu.presentNative(picker)
+        }), isVisible: badgeUsesCustomColor, label: { _ in
+            let hex = InterfaceSettings.islandBadgeBgColor.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return hex.isEmpty ? "#1C1C1E" : "#\(hex.uppercased())"
+        }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.selection", section: InterfaceMenu.iconsBadge, order: 300, title: { GGStrings.Interface.Badge.galleryTitle }, kind: .action({ menu in
             menu.push(GGBadgeGallery.makeScreen(context: menu.context))
-        }), label: { _ in
+        }), isVisible: badgeOn, label: { _ in
             let selection = InterfaceSettings.islandBadgeSelection.value
             return GGBadgeStore.isValidId(selection) ? GGStrings.Interface.Menu.ownBadgeLabel : GGStrings.Interface.Badge.bundledName
         }))

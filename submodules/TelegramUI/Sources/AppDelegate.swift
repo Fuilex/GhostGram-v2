@@ -2851,6 +2851,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 authContext.rootController.applyConfirmationCode(confirmationCode)
             } else if let context = context {
                 // GHOST: ghostgram:// and gg:// links, features first (GGLifecycleHooks.openURL)
+                if GGShareHandoff.handleURL(url, context: context.context, navigationController: context.rootController) { return }
                 if GGLifecycleHooks.handleURL(url, context: context.context, navigationController: context.rootController) { return }
                 if (WalletContext.isTonConnectUrl(url.absoluteString) || url.scheme?.lowercased() == "ton"), !WalletConfiguration.with(appConfiguration: context.context.currentAppConfiguration.with { $0 }).isAvailable {
                     self.presentWalletUnavailable(in: context)

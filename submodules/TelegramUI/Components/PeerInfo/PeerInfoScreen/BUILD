@@ -19,6 +19,8 @@ swift_library(
         "//Ghostgram/GGSettingsUI:GGSettingsUI",
         # GHOST: Swiftgram-parity settings (W5-SG)
         "//Ghostgram/Features/Shared:GGFeaturesShared",
+        # GHOST: profile music card style setting
+        "//Ghostgram/Features/Appearance:GGAppearanceSettings",
         # GHOST: a tap on the nick badge (GGNickBadgeSlot.tappableBadgeView)
         "//Ghostgram/Features/ProfileExport:GGNickBadgeSlot",
         "//submodules/UrlWhitelist",
@@ -83,6 +85,7 @@ swift_library(
         "//submodules/MapResourceToAvatarSizes",
         "//submodules/Markdown",
         "//submodules/MediaResources",
+        "//submodules/MusicAlbumArtResources",
         "//submodules/MergeLists",
         "//submodules/TelegramUI/Components/MultiAnimationRenderer",
         "//submodules/TelegramUI/Components/NotificationExceptionsScreen",
