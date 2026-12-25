@@ -1197,8 +1197,9 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         self.applyGGSpringProgress(CGFloat(initialPos))
 
         var elapsed: Double = 0.0
-        self.ggSpringLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
+        self.ggSpringLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] rawDt in
             guard let self, var spring = self.ggSpring else { return }
+            let dt = Double(rawDt)
             elapsed += min(dt, 0.05)
             spring.step(dt: dt)
             self.ggSpring = spring
@@ -1212,6 +1213,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
                 if opening {
                     self.contentNode.layer.transform = CATransform3DIdentity
                     self.contentNode.layer.cornerRadius = 0.0
+                    self.contentNode.layer.masksToBounds = false
                     self.contentNode.alpha = 1.0
                     self.dimNode.alpha = 1.0
                 }
@@ -1224,7 +1226,8 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
 
     private func applyGGSpringProgress(_ rawP: CGFloat) {
         let p = max(0.0, min(1.08, rawP))
-        let height = max(1.0, self.bounds.size.height)
+        let fallbackHeight = self.validLayout?.size.height ?? UIScreen.main.bounds.height
+        let height = self.bounds.size.height > 10.0 ? self.bounds.size.height : max(1.0, fallbackHeight)
         let travelY = (1.0 - p) * (height * 0.78)
         let scale = 0.90 + 0.10 * min(1.02, max(0.0, p))
 

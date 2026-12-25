@@ -1583,7 +1583,7 @@ final class ProfileScreenComponent: Component {
                 }, isDark: theme.overallDarkAppearance, strings: environment.strings, size: buttonsBand.size, transition: transition)
                 // The header's colours over a standard page: down to a blurred edge behind the first card (the leading
                 // cards come first, then the info card; without either, where the section stack's first card goes).
-                let firstCardMinY = layout.leadingCardFrames.first?.minY ?? layout.cardFrame?.minY ?? layout.buttonFrames.first.map { $0.minY + ProfileHeaderMetrics.cardBelowButtonsTop } ?? layout.contentBottom
+                let firstCardMinY = layout.musicCardFrame?.minY ?? layout.leadingCardFrames.first?.minY ?? layout.cardFrame?.minY ?? layout.buttonFrames.first.map { $0.minY + ProfileHeaderMetrics.cardBelowButtonsTop } ?? layout.contentBottom
                 let headerColorFade = ProfileHeaderColorFade(firstCardMinY: firstCardMinY)
                 if View.colorExtent == .header, case .colorful = snapshot.look, !snapshot.isMediaOnly {
                     self.headerColorEdgeMiddleY = headerColorFade.middleY
@@ -1632,6 +1632,8 @@ final class ProfileScreenComponent: Component {
                         firstCardMinY = cardFrame.maxY + ProfileScreenComponent.cardSpacing
                     } else if let lastLeadingFrame = layout.leadingCardFrames.last {
                         firstCardMinY = lastLeadingFrame.maxY + ProfileScreenComponent.cardSpacing
+                    } else if let musicCardFrame = layout.musicCardFrame {
+                        firstCardMinY = musicCardFrame.maxY + ProfileScreenComponent.cardSpacing
                     } else {
                         firstCardMinY = (layout.buttonFrames.first?.minY ?? layout.contentBottom) + ProfileHeaderMetrics.cardBelowButtonsTop
                     }

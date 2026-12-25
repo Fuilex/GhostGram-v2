@@ -252,7 +252,6 @@ class ShareRootController: UIViewController {
                 if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                     group.enter()
                     provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                        defer { group.leave() }
                         var resolvedURL: URL?
                         if let url = item as? URL {
                             resolvedURL = url
@@ -263,6 +262,15 @@ class ShareRootController: UIViewController {
                         }
                         if let url = resolvedURL, let loaded = readFileURL(url) {
                             appendItem(kind: loaded.kind, fileName: loaded.fileName, mimeType: loaded.mimeType, data: loaded.data, text: nil)
+                            group.leave()
+                        } else {
+                            let fallbackType = registered.first(where: { $0 != UTType.fileURL.identifier }) ?? UTType.item.identifier
+                            provider.loadFileRepresentation(forTypeIdentifier: fallbackType) { copyUrl, _ in
+                                defer { group.leave() }
+                                if let copyUrl, let loaded = readFileURL(copyUrl) {
+                                    appendItem(kind: loaded.kind, fileName: loaded.fileName, mimeType: loaded.mimeType, data: loaded.data, text: nil)
+                                }
+                            }
                         }
                     }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
@@ -341,7 +349,10 @@ class ShareRootController: UIViewController {
             lock.unlock()
 
             guard !items.isEmpty else {
-                self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+                self.handoffSpinner?.stopAnimating()
+                self.handoffSpinner?.isHidden = true
+                self.handoffStatusLabel?.text = "Could not load file (over 45 MB or unsupported)"
+                self.handoffCancelButton?.isHidden = false
                 return
             }
 

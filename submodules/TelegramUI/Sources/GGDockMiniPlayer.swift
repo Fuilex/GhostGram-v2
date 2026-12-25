@@ -332,8 +332,12 @@ final class GGDockMiniPlayerOverlay: UIView {
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] enabled in
             guard let self else { return }
+            let changed = self.isEnabled != enabled
             self.isEnabled = enabled
             self.updateVisibility(animated: true)
+            if changed {
+                self.rootController?.chatListController?.requestLayout(transition: .animated(duration: 0.25, curve: .spring))
+            }
         })
 
         self.mediaStateDisposable = (self.context.sharedContext.mediaManager.globalMediaPlayerState
@@ -463,7 +467,7 @@ final class GGDockMiniPlayerOverlay: UIView {
     private func startDisplayLinkIfNeeded() {
         guard self.displayLink == nil else { return }
         self.displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
-            self?.tick(dt)
+            self?.tick(Double(dt))
         })
     }
 
@@ -564,9 +568,26 @@ final class GGDockMiniPlayerOverlay: UIView {
 
     private func layoutPill() {
         guard let layout = self.containerLayout else { return }
+        if let superview = self.superview, superview.subviews.last !== self {
+            superview.bringSubviewToFront(self)
+        }
         let safeBottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
-        let tabBarHeight: CGFloat = safeBottom > 0.0 ? 64.0 : 54.0
-        let expandedBottomGap: CGFloat = safeBottom + tabBarHeight + 8.0
+        var detectedDockTop: CGFloat?
+        if let superview = self.superview {
+            for sub in superview.subviews where sub !== self && !sub.isHidden && sub.alpha > 0.05 {
+                let f = sub.frame
+                if f.height >= 36.0 && f.height <= 115.0 && f.minY > layout.size.height * 0.65 && f.maxY <= layout.size.height + 2.0 {
+                    detectedDockTop = min(detectedDockTop ?? f.minY, f.minY)
+                }
+            }
+        }
+        let expandedBottomGap: CGFloat
+        if let dockTop = detectedDockTop {
+            expandedBottomGap = max(safeBottom + 8.0, (layout.size.height - dockTop) + 8.0)
+        } else {
+            let tabBarHeight: CGFloat = safeBottom > 0.0 ? 64.0 : 54.0
+            expandedBottomGap = safeBottom + tabBarHeight + 8.0
+        }
 
         let squeeze = CGFloat(max(0.0, min(1.0, self.currentPose.squeeze)))
         let drop = CGFloat(max(0.0, min(1.0, self.currentPose.drop)))

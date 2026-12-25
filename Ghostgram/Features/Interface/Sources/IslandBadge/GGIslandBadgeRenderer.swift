@@ -9,8 +9,8 @@ import GGSettingsUI
 
 /// Programmatic pill renderer + live settings preview for «Бейдж под островом».
 enum GGIslandBadgeRenderer {
-    /// Physical Dynamic Island capsule size on iPhone 14 Pro / 15 / 16 / 17 (inset 2 pt inside 126×37).
-    static let exactIslandSize = CGSize(width: 122.0, height: 34.0)
+    /// Physical Dynamic Island capsule size on iPhone 14 Pro / 15 / 16 / 17 (inset 3 pt inside 126×37.33).
+    static let exactIslandSize = CGSize(width: 120.0, height: 33.0)
 
     struct Configuration: Equatable {
         var enabled: Bool
@@ -149,7 +149,7 @@ enum GGIslandBadgeRenderer {
         let scaleFactor = CGFloat(max(0.75, min(1.65, config.scale / 100.0)))
         let logoFactor = CGFloat(max(0.7, min(1.65, config.logoScale / 100.0)))
 
-        if config.mode == "studio" || (config.mode == "ghostgram" && GGBadgeStore.isValidId(config.selection)) {
+        if config.mode == "studio" {
             if let image = GGBadgeStore.shared.image(selection: config.selection) {
                 let targetSize: CGSize
                 if config.fitIsland {
@@ -181,12 +181,10 @@ enum GGIslandBadgeRenderer {
             let width: CGFloat = config.fitIsland ? GGIslandBadgeRenderer.exactIslandSize.width : round(54.0 * scaleFactor)
             let size = CGSize(width: width, height: baseHeight)
             let iconSide = min(size.height - 6.0, round(15.0 * logoFactor * (config.fitIsland ? 1.2 : scaleFactor)))
-            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect, ctx in
+            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect in
                 if let ghost = UIImage(bundleImageName: "GGSettingsUI/Ghost"), let tinted = generateTintedImage(image: ghost, color: colors.foreground) {
                     let target = CGRect(x: floor((rect.width - iconSide) * 0.5), y: floor((rect.height - iconSide) * 0.5), width: iconSide, height: iconSide)
-                    UIGraphicsPushContext(ctx)
                     tinted.draw(in: target)
-                    UIGraphicsPopContext()
                 }
             }) else {
                 return nil
@@ -236,18 +234,16 @@ enum GGIslandBadgeRenderer {
             }
             let size = CGSize(width: pillWidth, height: baseHeight)
 
-            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect, ctx in
+            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect in
                 let maxTextWidth = max(12.0, rect.width - horizontalPadding * 2.0)
                 let textHeight = ceil(font.lineHeight)
                 let textRect = CGRect(
                     x: floor((rect.width - maxTextWidth) * 0.5),
-                    y: floor((rect.height - textHeight) * 0.5),
+                    y: round((rect.height - textHeight) * 0.5),
                     width: maxTextWidth,
                     height: textHeight
                 )
-                UIGraphicsPushContext(ctx)
                 attributed.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-                UIGraphicsPopContext()
             }) else {
                 return nil
             }
@@ -275,25 +271,26 @@ enum GGIslandBadgeRenderer {
             }
             let size = CGSize(width: pillWidth, height: baseHeight)
 
-            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect, ctx in
+            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect in
                 let availableContent = rect.width - horizontalPadding * 2.0
                 let drawTextWidth = min(ceil(textSize.width), max(12.0, availableContent - iconSide - gap))
                 let totalWidth = iconSide + gap + drawTextWidth
-                let startX = floor((rect.width - totalWidth) * 0.5)
+                let startX = round((rect.width - totalWidth) * 0.5)
 
-                UIGraphicsPushContext(ctx)
                 if let ghost = UIImage(bundleImageName: "GGSettingsUI/Ghost"), let tinted = generateTintedImage(image: ghost, color: colors.foreground) {
-                    tinted.draw(in: CGRect(x: startX, y: floor((rect.height - iconSide) * 0.5), width: iconSide, height: iconSide))
+                    tinted.draw(in: CGRect(x: startX, y: round((rect.height - iconSide) * 0.5), width: iconSide, height: iconSide))
                 }
                 let textHeight = ceil(font.lineHeight)
+                // Optically center ALL-CAPS glyphs against the Ghost logo by capHeight middle rather than lineHeight.
+                let opticalCapMidFromTop = font.ascender - font.capHeight * 0.5
+                let textY = round(rect.height * 0.5 - opticalCapMidFromTop)
                 let textRect = CGRect(
                     x: startX + iconSide + gap,
-                    y: floor((rect.height - textHeight) * 0.5),
+                    y: textY,
                     width: drawTextWidth,
                     height: textHeight
                 )
                 title.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-                UIGraphicsPopContext()
             }) else {
                 return nil
             }
@@ -301,7 +298,7 @@ enum GGIslandBadgeRenderer {
         }
     }
 
-    private static func drawPill(size: CGSize, background: UIColor, borderColor: UIColor?, drawContent: (CGRect, CGContext) -> Void) -> UIImage? {
+    private static func drawPill(size: CGSize, background: UIColor, borderColor: UIColor?, drawContent: (CGRect) -> Void) -> UIImage? {
         let rendererFormat = UIGraphicsImageRendererFormat()
         rendererFormat.scale = 3.0
         rendererFormat.opaque = false
@@ -313,7 +310,7 @@ enum GGIslandBadgeRenderer {
             path.fill()
             context.cgContext.saveGState()
             path.addClip()
-            drawContent(rect, context.cgContext)
+            drawContent(rect)
             context.cgContext.restoreGState()
             if let borderColor {
                 let insetRect = rect.insetBy(dx: 0.5, dy: 0.5)

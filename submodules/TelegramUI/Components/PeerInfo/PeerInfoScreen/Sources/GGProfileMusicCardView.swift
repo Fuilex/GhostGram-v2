@@ -453,6 +453,7 @@ final class GGProfileMusicCardView: UIView {
                 anim.duration = durations[i]
                 anim.autoreverses = true
                 anim.repeatCount = .infinity
+                anim.isRemovedOnCompletion = false
                 anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 bar.layer.add(anim, forKey: "ggEq")
             }
@@ -463,6 +464,7 @@ final class GGProfileMusicCardView: UIView {
             anim.duration = 0.72
             anim.autoreverses = true
             anim.repeatCount = .infinity
+            anim.isRemovedOnCompletion = false
             anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             self.artworkContainer.layer.add(anim, forKey: "ggPulse")
         case "vinyl":
@@ -472,6 +474,7 @@ final class GGProfileMusicCardView: UIView {
             rot.toValue = CGFloat.pi * 2.0
             rot.duration = 3.2
             rot.repeatCount = .infinity
+            rot.isRemovedOnCompletion = false
             self.vinylDiscView.layer.add(rot, forKey: "ggVinyl")
         case "wave":
             self.waveLayer.isHidden = false
@@ -481,6 +484,7 @@ final class GGProfileMusicCardView: UIView {
             slide.toValue = width * 1.5
             slide.duration = 2.2
             slide.repeatCount = .infinity
+            slide.isRemovedOnCompletion = false
             slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             self.waveLayer.add(slide, forKey: "ggWave")
         default:
@@ -521,21 +525,19 @@ final class GGProfileMusicCardView: UIView {
                     let alpha = max(0.0, min(0.65, baseAlpha * progress * opacityMultiplier))
                     cg.saveGState()
                     cg.translateBy(x: x, y: y)
-                    cg.rotate(by: -0.18)
-                    UIGraphicsPushContext(cg)
+                    cg.rotate(by: -0.12)
                     if usePremium, let emojiImg = premiumEmojiImage {
                         let tint = isDarkText ? UIColor.black : UIColor.white
                         let tinted = generateTintedImage(image: emojiImg, color: tint) ?? emojiImg
-                        tinted.draw(in: CGRect(x: -9.0, y: -9.0, width: 18.0, height: 18.0), blendMode: .normal, alpha: alpha * 1.45)
+                        tinted.draw(in: CGRect(x: -9.0, y: -9.0, width: 18.0, height: 18.0), blendMode: .normal, alpha: min(1.0, alpha * 1.45))
                     } else if useCustomText {
-                        cg.setAlpha(alpha * 2.2)
+                        cg.setAlpha(min(1.0, alpha * 2.2))
                         let attr: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15.0)]
                         (customEmoji as NSString).draw(in: CGRect(x: -9.0, y: -9.0, width: 20.0, height: 20.0), withAttributes: attr)
                     } else if let plane = planeImage {
                         let color = (isDarkText ? UIColor.black : UIColor.white).withAlphaComponent(alpha)
                         plane.withTintColor(color, renderingMode: .alwaysOriginal).draw(in: CGRect(x: -8.0, y: -8.0, width: 16.0, height: 16.0))
                     }
-                    UIGraphicsPopContext()
                     cg.restoreGState()
                     x += stepX
                 }

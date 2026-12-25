@@ -326,7 +326,7 @@ final class SettingsScreenComponent: Component {
                     core.hiddenScroll = header.hiddenScroll
                     // The header's colours over the standard page, down to a blurred edge behind the first card; from the
                     // profile's own colours in either look (once the header has turned standard they only scroll away).
-                    let firstCardMinY = header.layout.leadingCardFrames.first?.minY ?? header.layout.contentBottom
+                    let firstCardMinY = header.layout.musicCardFrame?.minY ?? header.layout.leadingCardFrames.first?.minY ?? header.layout.contentBottom
                     let headerColorFade = ProfileHeaderColorFade(firstCardMinY: firstCardMinY)
                     var ownGradient: ProfileGradient?
                     if case let .colorful(colors) = snapshot.look {
@@ -344,6 +344,7 @@ final class SettingsScreenComponent: Component {
                     } else {
                         self.sectionStackView.isHidden = true
                     }
+                    core.largeMusicCardView?.isHidden = self.isEditing
                     let contentBottom = header.layout.contentBottom + environment.safeInsets.bottom
                     contentHeight = profileContentHeight(contentBottom: contentBottom, panesMaxY: nil, viewportHeight: availableSize.height, collapsedScroll: header.collapsedScroll, hiddenScroll: header.hiddenScroll)
                     // Edit mode: the avatar at rest, the photo button and the fields at the name's place, the edit cards

@@ -246,16 +246,11 @@ private final class GGIslandBadgeHostView: UIView {
         }
         self.imageView.isHidden = false
         let badgeSize = self.badgeSize
-        let top: CGFloat
-        if self.fitIsland && safeTop >= 59.0 {
-            // Physical Dynamic Island starts ~11 pt from screen top (height ~37 pt); center 34 pt pill inside it.
-            let scaleFactor = UIScreen.main.scale / max(1.0, UIScreen.main.nativeScale)
-            top = floorToScreenPixels(12.5 * scaleFactor)
-        } else {
-            // Keep vertical center aligned with the original 22 pt pill center even when scaled larger.
-            let originalCenterY = baseTop + GGBadgeDocument.canvasSize.height * 0.5
-            top = max(2.0, floorToScreenPixels(originalCenterY - badgeSize.height * 0.5))
-        }
+        // `baseTop + 11 * scaleFactor` is the exact calibrated vertical center of the Dynamic Island / notch
+        // across all iPhone models (both 59 pt and 62 pt safeTop devices).
+        let scaleFactor = UIScreen.main.scale / max(1.0, UIScreen.main.nativeScale)
+        let originalCenterY = baseTop + (GGBadgeDocument.canvasSize.height * 0.5) * scaleFactor
+        let top = max(2.0, floorToScreenPixels(originalCenterY - badgeSize.height * 0.5))
         self.imageView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - badgeSize.width) / 2.0), y: top), size: badgeSize)
     }
 }

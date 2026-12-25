@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import ComponentFlow
+import TelegramCore
 import TelegramPresentationData
 import GlassBackgroundComponent
 import WallpaperBackgroundNode
@@ -35,6 +36,8 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
 
     private var patternCacheKey: String?
     private var currentAnimationMode: String = ""
+    private var lastAnimatedWidth: CGFloat = 0.0
+    private var lastContext: GGMenuContext?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -109,6 +112,21 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
     }
 
     func update(context: GGMenuContext) {
+        self.lastContext = context
+        self.applyLayout(context: context)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let context = self.lastContext {
+            self.applyLayout(context: context)
+        }
+    }
+
+    private func applyLayout(context: GGMenuContext) {
+        guard self.bounds.width > 10.0, self.bounds.height > 10.0 else {
+            return
+        }
         let presentationData = context.presentationData
         let theme = presentationData.theme
         let isDark = theme.overallDarkAppearance
@@ -288,11 +306,12 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
     }
 
     private func applyPreviewAnimation(mode: String, cardWidth: CGFloat) {
-        if self.currentAnimationMode == mode {
+        if self.currentAnimationMode == mode && abs(self.lastAnimatedWidth - cardWidth) < 1.0 {
             return
         }
         self.stopAnimations()
         self.currentAnimationMode = mode
+        self.lastAnimatedWidth = cardWidth
 
         switch mode {
         case "equalizer":
@@ -305,6 +324,7 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
                 anim.duration = durations[i]
                 anim.autoreverses = true
                 anim.repeatCount = .infinity
+                anim.isRemovedOnCompletion = false
                 anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 bar.layer.add(anim, forKey: "ggEq")
             }
@@ -315,6 +335,7 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
             anim.duration = 0.72
             anim.autoreverses = true
             anim.repeatCount = .infinity
+            anim.isRemovedOnCompletion = false
             anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             self.artworkView.layer.add(anim, forKey: "ggPulse")
         case "vinyl":
@@ -324,6 +345,7 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
             rot.toValue = CGFloat.pi * 2.0
             rot.duration = 3.2
             rot.repeatCount = .infinity
+            rot.isRemovedOnCompletion = false
             self.vinylDisc.layer.add(rot, forKey: "ggVinyl")
         case "wave":
             self.waveLayer.isHidden = false
@@ -332,11 +354,16 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
             slide.toValue = cardWidth * 1.5
             slide.duration = 2.2
             slide.repeatCount = .infinity
-            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            animFix(slide)
             self.waveLayer.add(slide, forKey: "ggWave")
         default:
             break
         }
+    }
+
+    private func animFix(_ anim: CABasicAnimation) {
+        anim.isRemovedOnCompletion = false
+        anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
     }
 
     private static func renderPattern(size: CGSize, isDarkText: Bool, mode: String, customEmoji: String, opacityMultiplier: CGFloat) -> UIImage? {
@@ -364,19 +391,17 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
                     let alpha = max(0.0, min(0.65, baseAlpha * progress * opacityMultiplier))
                     cg.saveGState()
                     cg.translateBy(x: x, y: y)
-                    cg.rotate(by: -0.18)
-                    UIGraphicsPushContext(cg)
+                    cg.rotate(by: -0.12)
                     if useEmoji {
                         let attr: [NSAttributedString.Key: Any] = [
                             .font: UIFont.systemFont(ofSize: 15.0)
                         ]
-                        cg.setAlpha(alpha * 2.2)
+                        cg.setAlpha(min(1.0, alpha * 2.2))
                         (customEmoji as NSString).draw(in: CGRect(x: -9.0, y: -9.0, width: 20.0, height: 20.0), withAttributes: attr)
                     } else if let plane = planeImage {
                         let color = (isDarkText ? UIColor.black : UIColor.white).withAlphaComponent(alpha)
                         plane.withTintColor(color, renderingMode: .alwaysOriginal).draw(in: CGRect(x: -8.0, y: -8.0, width: 16.0, height: 16.0))
                     }
-                    UIGraphicsPopContext()
                     cg.restoreGState()
                     x += stepX
                 }

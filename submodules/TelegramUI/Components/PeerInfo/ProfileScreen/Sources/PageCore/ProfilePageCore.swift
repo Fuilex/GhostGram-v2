@@ -12,6 +12,7 @@ import PeerInfoPaneNode
 import ProfileModel
 import ProfileMotion
 import TelegramPresentationData
+import GGAppearanceSettings
 
 /// The page every profile-like screen shares (ProfileScreen/CLAUDE.md, "The page core"; Settings v2 spec §4.2): the page
 /// on CoreList's engine with its pull and release, the header and its per-frame pass baked on the page's motion, the
@@ -178,6 +179,7 @@ final class ProfilePageCore {
     var musicIslandView: ProfileMusicIslandView?
     /// GHOST: Large customizable music card when `profileMusicDisplay == "large"`.
     var largeMusicCardView: GGProfileV2MusicCardView?
+    private var ggMusicSettingsDisposable: Disposable?
     /// The wallet's balance in the music island's row, the page's (`updateBalancePill`).
     var balancePillView: ProfileHeaderPillView?
     /// The island fading out after its music left (0.2 s), until it is removed or comes back.
@@ -218,10 +220,32 @@ final class ProfilePageCore {
             return UIAccessibility.isReduceMotionEnabled
         })
         self.motionDriver = ProfileMotionDriver(motion: self.motion)
+
+        var isInitialEmission = true
+        let musicSettingsSignal = combineLatest(
+            GGAppearanceSettings.profileMusicDisplay.signal,
+            GGAppearanceSettings.profileMusicCardStyle.signal,
+            GGAppearanceSettings.profileMusicPattern.signal,
+            GGAppearanceSettings.profileMusicCustomEmoji.signal,
+            GGAppearanceSettings.profileMusicPatternOpacity.signal,
+            GGAppearanceSettings.profileMusicCornerRadius.signal,
+            GGAppearanceSettings.profileMusicGradientColor1.signal,
+            GGAppearanceSettings.profileMusicGradientColor2.signal,
+            GGAppearanceSettings.profileMusicAnimation.signal
+        )
+        self.ggMusicSettingsDisposable = (musicSettingsSignal
+        |> deliverOnMainQueue).start(next: { [weak self] _, _, _, _, _, _, _, _, _ in
+            if isInitialEmission {
+                isInitialEmission = false
+                return
+            }
+            self?.controller?.musicHandler?.onUpdate?()
+        })
     }
 
     deinit {
         self.storyListDisposable?.dispose()
+        self.ggMusicSettingsDisposable?.dispose()
     }
 
     /// Adds the core's views to `view` in the page's order: the backdrop behind the page, then the page; in the page's
