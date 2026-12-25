@@ -10,7 +10,7 @@ on:
       build_number:
         description: 'Build number'
         required: true
-        default: '20004'
+        default: '20005'
       publish_release:
         description: 'Publish GhostGram-v2.ipa to GitHub Releases automatically'
         type: boolean
@@ -168,5 +168,5 @@ jobs:
           TAG="v2.0.0-build.${{ inputs.build_number }}"
           gh release create "$TAG" build-output/ipa/GhostGram-v2.ipa \
             --title "GhostGram v2 (build ${{ inputs.build_number }})" \
-            --notes "GhostGram v2 by Fuilex (build ${{ inputs.build_number }}): customizable Dynamic Island badge (disable, centered logo, @username, custom text, light/dark/custom bg + live preview), large profile track card with album cover (Telegram & Liquid Glass styles) + Player v2 toggle, iOS Share Sheet sideload handoff fix + PR #17 screenshot fix, clipboard file paste fix, Background Keep-Alive & Web Push, VLESS VPN core." \
+            --notes "GhostGram v2 by Fuilex (build ${{ inputs.build_number }}): Profile v2 + Classic large music card (Telegram/Glass/Blur/Gradient, upright planes + auto Premium profile custom icons, custom emoji, opacity, corner radius, equalizer/pulse/vinyl/wave playback animations, live preview), dedicated Dynamic Island Badge tab (sizes, fit-to-island mode, clean @ prefix, border, text color), universal in-process color picker (fixed across Appearance, Island Badge & Badge Studio), iOS Share Sheet handoff fix (ghostgramv2:// + pasteboard fallback), clipboard paste confirmation sheet, developer contact link (@frayserboy1), and Beta Qiwi-style dock mini-player with 120Hz spring player animation." \
             || gh release upload "$TAG" build-output/ipa/GhostGram-v2.ipa --clobber

@@ -105,12 +105,19 @@ final class GGBadgeStudioController: ViewController {
     }
 
     private func pickColor(_ color: UIColor, completion: @escaping (UIColor) -> Void) {
-        let picker = UIColorPickerViewController()
-        picker.selectedColor = color
-        picker.supportsAlpha = false
-        let delegate = GGBadgeColorPickerDelegate(completion: completion)
-        picker.delegate = delegate
-        objc_setAssociatedObject(picker, &ggBadgeColorDelegateKey, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let picker = GGColorPickerSheet.makeController(
+            initialColor: color,
+            theme: self.presentationData.theme,
+            strings: self.presentationData.strings,
+            onApply: { picked in
+                if let comps = GGColorPickerSheet.srgbComponents(of: picked) {
+                    let srgb = UIColor(red: CGFloat(comps.r) / 255.0, green: CGFloat(comps.g) / 255.0, blue: CGFloat(comps.b) / 255.0, alpha: 1.0)
+                    completion(srgb)
+                } else {
+                    completion(picked)
+                }
+            }
+        )
         ggPresentNative(picker, from: self)
     }
 
@@ -153,29 +160,6 @@ final class GGBadgeStudioController: ViewController {
 }
 
 private var ggBadgePhotoDelegateKey: UInt8 = 0
-private var ggBadgeColorDelegateKey: UInt8 = 0
-
-/// The color is applied when the picker closes, and only if a color was picked in it: opening and
-/// closing it changes nothing (an empty tint used to become white).
-private final class GGBadgeColorPickerDelegate: NSObject, UIColorPickerViewControllerDelegate {
-    private let completion: (UIColor) -> Void
-    private var didPick = false
-
-    init(completion: @escaping (UIColor) -> Void) {
-        self.completion = completion
-        super.init()
-    }
-
-    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
-        self.didPick = true
-    }
-
-    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
-        if self.didPick {
-            self.completion(viewController.selectedColor)
-        }
-    }
-}
 
 /// Canvas + controls. Plain UIKit; theme colors from the PresentationTheme it was made with.
 private final class GGBadgeStudioView: UIView, UIGestureRecognizerDelegate {

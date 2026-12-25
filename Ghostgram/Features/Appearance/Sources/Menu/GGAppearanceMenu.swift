@@ -37,8 +37,11 @@ enum GGAppearanceMenu {
     static let themeSnow = GGMenuSectionID("appearance.themeBackground.snow")
     // Sections of «Профиль и Настройки» (the «Настройки» part belongs to the interface feature).
     static let profileInfo = GGMenuSectionID("appearance.profileSettings.profile")
-    static let profileMusic = GGMenuSectionID("appearance.profileSettings.profileMusic")
     static let profileBackground = GGMenuSectionID("appearance.profileSettings.profileBackground")
+    // Sections of «Плеер в профиле» (dedicated tab).
+    static let profileMusicPattern = GGMenuSectionID("appearance.profileMusic.pattern")
+    static let profileMusicAnim = GGMenuSectionID("appearance.profileMusic.animation")
+    static let profileMusicBeta = GGMenuSectionID("appearance.profileMusic.beta")
     // The font tab.
     static let fontTab = GGMenuTabID("appearance.font")
     static let fontSystem = GGMenuSectionID("appearance.font.systemDesigns")
@@ -52,6 +55,7 @@ enum GGAppearanceMenu {
         GGAppearanceMenu.registerFont()
         GGAppearanceMenu.registerTheme()
         GGAppearanceMenu.registerProfile()
+        GGAppearanceMenu.registerProfileMusic()
     }
 
     // MARK: Formats
@@ -591,18 +595,98 @@ enum GGAppearanceMenu {
             order += 100
         }
 
-        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileMusic, screen: .tab(tab), order: 350, header: { GGStrings.Appearance.Profile.musicHeader }, footer: { _ in GGStrings.Appearance.Profile.musicFooter }))
-        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicDisplay", section: GGAppearanceMenu.profileMusic, order: 100, title: { GGStrings.Appearance.Profile.musicDisplay }, kind: .choice(.global(GGAppearanceSettings.profileMusicDisplay), options: [
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileBackground, screen: .tab(tab), order: 400, header: { GGStrings.Appearance.Background.profileHeader }, footer: { _ in GGStrings.Appearance.Background.profileFooter }))
+        GGAppearanceMenu.registerBackgroundRows(kind: .profile, section: GGAppearanceMenu.profileBackground, idPrefix: "appearance.profileBackground")
+    }
+
+    // MARK: «Плеер в профиле» (dedicated tab with live preview)
+
+    private static func registerProfileMusic() {
+        let tab = GGMenuTabID.appearanceProfileMusic
+        let main = GGMenuSectionID.main(of: tab)
+
+        GGMenuRegistry.register(GGMenuRow(
+            id: "appearance.profileMusic.preview",
+            section: .preview(of: tab),
+            order: 100,
+            title: { "" },
+            kind: .preview(.custom(height: 124.0, make: { _ in
+                return GGProfileMusicPreviewView(frame: CGRect())
+            }))
+        ))
+
+        let isLarge: (GGMenuContext) -> Bool = { _ in GGAppearanceSettings.profileMusicDisplay.value == "large" }
+        let isGradient: (GGMenuContext) -> Bool = { _ in
+            GGAppearanceSettings.profileMusicDisplay.value == "large" && GGAppearanceSettings.profileMusicCardStyle.value == "gradient"
+        }
+
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicDisplay", section: main, order: 100, title: { GGStrings.Appearance.Profile.musicDisplay }, kind: .choice(.global(GGAppearanceSettings.profileMusicDisplay), options: [
             GGMenuChoiceOption(value: "compact", title: { GGStrings.Appearance.Profile.musicDisplayCompact }),
             GGMenuChoiceOption(value: "large", title: { GGStrings.Appearance.Profile.musicDisplayLarge })
         ]), searchKeywords: { [GGStrings.Appearance.Profile.musicKeywords] }))
-        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicCardStyle", section: GGAppearanceMenu.profileMusic, order: 200, title: { GGStrings.Appearance.Profile.musicCardStyle }, kind: .choice(.global(GGAppearanceSettings.profileMusicCardStyle), options: [
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicCardStyle", section: main, order: 200, title: { GGStrings.Appearance.Profile.musicCardStyle }, kind: .choice(.global(GGAppearanceSettings.profileMusicCardStyle), options: [
             GGMenuChoiceOption(value: "telegram", title: { GGStrings.Appearance.Profile.musicCardStyleTelegram }),
-            GGMenuChoiceOption(value: "glass", title: { GGStrings.Appearance.Profile.musicCardStyleGlass })
-        ]), isVisible: { _ in GGAppearanceSettings.profileMusicDisplay.value == "large" }))
-        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.playerV2", section: GGAppearanceMenu.profileMusic, order: 300, title: { GGStrings.Appearance.Profile.playerV2 }, subtitle: { GGStrings.Appearance.Profile.playerV2Info }, kind: .toggle(.global(GGAppearanceSettings.playerV2)), searchKeywords: { [GGStrings.Appearance.Profile.playerV2Keywords] }))
+            GGMenuChoiceOption(value: "glass", title: { GGStrings.Appearance.Profile.musicCardStyleGlass }),
+            GGMenuChoiceOption(value: "blur", title: { GGStrings.Appearance.Profile.musicCardStyleBlur }),
+            GGMenuChoiceOption(value: "gradient", title: { GGStrings.Appearance.Profile.musicCardStyleGradient })
+        ]), isVisible: isLarge))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicGradientColor1", section: main, order: 250, title: { GGStrings.Appearance.Profile.musicGradientColor1 }, kind: .action({ context in
+            GGColorPicker.present(context: context, setting: GGAppearanceSettings.profileMusicGradientColor1, fallback: context.presentationData.theme.list.itemAccentColor)
+        }), isVisible: isGradient, label: { _ in GGAppearanceMenu.colorLabel(GGAppearanceSettings.profileMusicGradientColor1) }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicGradientColor2", section: main, order: 260, title: { GGStrings.Appearance.Profile.musicGradientColor2 }, kind: .action({ context in
+            GGColorPicker.present(context: context, setting: GGAppearanceSettings.profileMusicGradientColor2, fallback: UIColor(rgb: 0x1A1B26))
+        }), isVisible: isGradient, label: { _ in GGAppearanceMenu.colorLabel(GGAppearanceSettings.profileMusicGradientColor2) }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicGradientReset", section: main, order: 270, title: { GGStrings.Appearance.Profile.musicGradientReset }, kind: .action({ _ in
+            GGAppearanceSettings.profileMusicGradientColor1.reset()
+            GGAppearanceSettings.profileMusicGradientColor2.reset()
+        }), isVisible: { ctx in
+            isGradient(ctx) && (!GGAppearanceSettings.profileMusicGradientColor1.value.isEmpty || !GGAppearanceSettings.profileMusicGradientColor2.value.isEmpty)
+        }, isDestructive: true))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicCornerRadius", section: main, order: 300, title: { GGStrings.Appearance.Profile.musicCornerRadius }, kind: .slider(.global(GGAppearanceSettings.profileMusicCornerRadius), range: 8.0 ... 28.0, step: 2.0, format: GGAppearanceMenu.points), isVisible: isLarge))
 
-        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileBackground, screen: .tab(tab), order: 400, header: { GGStrings.Appearance.Background.profileHeader }, footer: { _ in GGStrings.Appearance.Background.profileFooter }))
-        GGAppearanceMenu.registerBackgroundRows(kind: .profile, section: GGAppearanceMenu.profileBackground, idPrefix: "appearance.profileBackground")
+        // Pattern & Emoji section
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileMusicPattern, screen: .tab(tab), order: 300, header: { GGStrings.Appearance.Profile.musicPatternHeader }, footer: { _ in GGStrings.Appearance.Profile.musicPatternFooter }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicPattern", section: GGAppearanceMenu.profileMusicPattern, order: 100, title: { GGStrings.Appearance.Profile.musicPattern }, kind: .choice(.global(GGAppearanceSettings.profileMusicPattern), options: [
+            GGMenuChoiceOption(value: "auto", title: { GGStrings.Appearance.Profile.musicPatternAuto }),
+            GGMenuChoiceOption(value: "planes", title: { GGStrings.Appearance.Profile.musicPatternPlanes }),
+            GGMenuChoiceOption(value: "custom", title: { GGStrings.Appearance.Profile.musicPatternCustom }),
+            GGMenuChoiceOption(value: "none", title: { GGStrings.Appearance.Profile.musicPatternNone })
+        ]), isVisible: isLarge))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicCustomEmoji", section: GGAppearanceMenu.profileMusicPattern, order: 200, title: { GGStrings.Appearance.Profile.musicCustomEmoji }, kind: .action({ context in
+            let alert = UIAlertController(title: GGStrings.Appearance.Profile.musicCustomEmoji, message: GGStrings.Appearance.Profile.musicCustomEmojiHint, preferredStyle: .alert)
+            alert.addTextField { field in
+                field.text = GGAppearanceSettings.profileMusicCustomEmoji.value
+                field.placeholder = "🎵"
+                field.clearButtonMode = .whileEditing
+            }
+            alert.addAction(UIAlertAction(title: context.presentationData.strings.Common_Cancel, style: .cancel, handler: nil))
+            alert.addAction(UIAlertAction(title: context.presentationData.strings.Common_Done, style: .default, handler: { _ in
+                let raw = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                GGAppearanceSettings.profileMusicCustomEmoji.set(raw.isEmpty ? "🎵" : String(raw.prefix(4)))
+            }))
+            context.presentNative(alert)
+        }), isVisible: { _ in
+            GGAppearanceSettings.profileMusicDisplay.value == "large" && GGAppearanceSettings.profileMusicPattern.value == "custom"
+        }, label: { _ in
+            let v = GGAppearanceSettings.profileMusicCustomEmoji.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? "🎵" : v
+        }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicPatternOpacity", section: GGAppearanceMenu.profileMusicPattern, order: 300, title: { GGStrings.Appearance.Profile.musicPatternOpacity }, kind: .slider(.global(GGAppearanceSettings.profileMusicPatternOpacity), range: 20.0 ... 150.0, step: 10.0, format: GGAppearanceMenu.percent), isVisible: { _ in
+            GGAppearanceSettings.profileMusicDisplay.value == "large" && GGAppearanceSettings.profileMusicPattern.value != "none"
+        }))
+
+        // Playing Animations section
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileMusicAnim, screen: .tab(tab), order: 400, header: { GGStrings.Appearance.Profile.musicAnimHeader }, footer: { _ in GGStrings.Appearance.Profile.musicFooter }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicAnimation", section: GGAppearanceMenu.profileMusicAnim, order: 100, title: { GGStrings.Appearance.Profile.musicAnimation }, kind: .choice(.global(GGAppearanceSettings.profileMusicAnimation), options: [
+            GGMenuChoiceOption(value: "none", title: { GGStrings.Appearance.Profile.musicAnimNone }),
+            GGMenuChoiceOption(value: "equalizer", title: { GGStrings.Appearance.Profile.musicAnimEqualizer }),
+            GGMenuChoiceOption(value: "pulse", title: { GGStrings.Appearance.Profile.musicAnimPulse }),
+            GGMenuChoiceOption(value: "vinyl", title: { GGStrings.Appearance.Profile.musicAnimVinyl }),
+            GGMenuChoiceOption(value: "wave", title: { GGStrings.Appearance.Profile.musicAnimWave })
+        ]), isVisible: isLarge))
+
+        // Beta: Qiwi Dock Mini-Player + Spring Player Open
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileMusicBeta, screen: .tab(tab), order: 500, header: { GGStrings.Appearance.Profile.betaDockHeader }, footer: { _ in GGStrings.Appearance.Profile.betaDockFooter }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.beta.dockMiniPlayer", section: GGAppearanceMenu.profileMusicBeta, order: 100, title: { GGStrings.Appearance.Profile.betaDockToggle }, subtitle: { GGStrings.Appearance.Profile.betaDockInfo }, kind: .toggle(.global(GGAppearanceSettings.dockMiniPlayerBeta)), searchKeywords: { [GGStrings.Appearance.Profile.betaDockKeywords] }))
     }
 }

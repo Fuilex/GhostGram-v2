@@ -18,6 +18,7 @@ import MultilineTextComponent
 import GlassControls
 import PhotoResources
 import InstantPageUI
+import GGAppearanceSettings
 
 final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestureRecognizerDelegate {
     let ready = Promise<Bool>()
@@ -57,6 +58,9 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     private let title = ComponentView<Empty>()
     
     private var floatingHeaderOffset: CGFloat?
+    private var ggSpringLink: SharedDisplayLinkDriver.Link?
+    private var ggSpring: GGSpring1D?
+    private var ggSpringCompletion: (() -> Void)?
     private var historyContentOffset: CGFloat = 0.0
     private var hasAnyHistoryMessages: Bool?
     private var historyNode: ChatHistoryListNodeImpl
@@ -620,6 +624,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     }
     
     deinit {
+        self.ggSpringLink?.invalidate()
         self.presentationDataDisposable?.dispose()
         self.replacementHistoryNodeReadyDisposable.dispose()
         self.dataDisposable?.dispose()
@@ -1155,6 +1160,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     }
     
     func animateIn() {
+        if GGAppearanceSettings.dockMiniPlayerBeta.value {
+            self.startGGSpringTransition(opening: true, completion: nil)
+            return
+        }
         self.layer.animateBoundsOriginYAdditive(from: -self.bounds.size.height, to: 0.0, duration: 0.3, timingFunction: kCAMediaTimingFunctionSpring)
         self.dimNode.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
         self.dimNode.layer.animatePosition(from: CGPoint(x: 0.0, y: -self.bounds.size.height), to: CGPoint(), duration: 0.3, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: true, additive: true)
@@ -1162,12 +1171,74 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     
     func animateOut(completion: (() -> Void)?) {
         self.dismissAllTooltips()
+        if GGAppearanceSettings.dockMiniPlayerBeta.value {
+            self.startGGSpringTransition(opening: false, completion: completion)
+            return
+        }
         
         self.layer.animateBoundsOriginYAdditive(from: self.bounds.origin.y, to: -self.bounds.size.height, duration: 0.3, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: false, completion: { _ in
             completion?()
         })
         self.dimNode.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false)
         self.dimNode.layer.animatePosition(from: CGPoint(), to: CGPoint(x: 0.0, y: -self.bounds.size.height), duration: 0.3, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: false, additive: true)
+    }
+
+    /// Qiwi Spotify exact closed-form 1D damped spring player open/close animation (120 Hz ProMotion).
+    private func startGGSpringTransition(opening: Bool, completion: (() -> Void)?) {
+        self.ggSpringLink?.invalidate()
+        self.ggSpringLink = nil
+        self.ggSpringCompletion = completion
+
+        let initialPos: Double = opening ? 0.0 : 1.0
+        let targetPos: Double = opening ? 1.0 : 0.0
+        let response = opening ? GGSpring1D.openResponse : GGSpring1D.closeResponse
+        let damping = opening ? GGSpring1D.openDamping : GGSpring1D.closeDamping
+        self.ggSpring = GGSpring1D(position: initialPos, velocity: opening ? 0.65 : -0.4, target: targetPos, response: response, damping: damping)
+        self.applyGGSpringProgress(CGFloat(initialPos))
+
+        var elapsed: Double = 0.0
+        self.ggSpringLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
+            guard let self, var spring = self.ggSpring else { return }
+            elapsed += min(dt, 0.05)
+            spring.step(dt: dt)
+            self.ggSpring = spring
+            self.applyGGSpringProgress(CGFloat(spring.position))
+
+            if spring.isSettled || elapsed >= 1.25 {
+                self.ggSpringLink?.invalidate()
+                self.ggSpringLink = nil
+                self.ggSpring = nil
+                self.applyGGSpringProgress(CGFloat(targetPos))
+                if opening {
+                    self.contentNode.layer.transform = CATransform3DIdentity
+                    self.contentNode.layer.cornerRadius = 0.0
+                    self.contentNode.alpha = 1.0
+                    self.dimNode.alpha = 1.0
+                }
+                let done = self.ggSpringCompletion
+                self.ggSpringCompletion = nil
+                done?()
+            }
+        })
+    }
+
+    private func applyGGSpringProgress(_ rawP: CGFloat) {
+        let p = max(0.0, min(1.08, rawP))
+        let height = max(1.0, self.bounds.size.height)
+        let travelY = (1.0 - p) * (height * 0.78)
+        let scale = 0.90 + 0.10 * min(1.02, max(0.0, p))
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, 0.0, travelY, 0.0)
+        t = CATransform3DScale(t, scale, scale, 1.0)
+        self.contentNode.layer.transform = t
+        self.contentNode.layer.cornerRadius = (1.0 - min(1.0, max(0.0, p))) * 28.0
+        self.contentNode.layer.masksToBounds = p < 0.995
+        self.contentNode.alpha = GGSpring1D.smoothstep(0.02, 0.34, p)
+        self.dimNode.alpha = GGSpring1D.smoothstep(0.0, 0.58, p)
+        CATransaction.commit()
     }
     
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

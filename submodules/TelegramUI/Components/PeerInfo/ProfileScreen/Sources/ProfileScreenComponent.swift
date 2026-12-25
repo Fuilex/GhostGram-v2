@@ -3209,6 +3209,7 @@ final class ProfileScreenComponent: Component {
             } else {
                 self.musicIslandView?.isHidden = false
             }
+            self.core.largeMusicCardView?.isHidden = isEditing
             if isEditing, let balancePill = self.balancePillView {
                 balancePill.isHidden = !self.isFadingOut(balancePill)
             } else {
@@ -4912,6 +4913,9 @@ final class ProfileScreenComponent: Component {
             // The music island rides the page as today's strip did (P §3.1), and the balance under it with it.
             if let island = self.musicIslandView, !island.isHidden {
                 pageViews.append(island)
+            }
+            if let card = self.core.largeMusicCardView, !card.isHidden {
+                pageViews.append(card)
             }
             if let balancePill = self.balancePillView, !balancePill.isHidden {
                 pageViews.append(balancePill)

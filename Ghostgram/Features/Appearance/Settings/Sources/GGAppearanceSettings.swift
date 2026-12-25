@@ -157,10 +157,23 @@ public enum GGAppearanceSettings {
     public static let profileHideStarRating = GGSetting<Bool>("appearance.profile.hideStarRating", default: false)
     /// "compact" (default Telegram strip) | "large" (full-width card with album cover art).
     public static let profileMusicDisplay = GGSetting<String>("appearance.profile.musicDisplay", default: "compact")
-    /// "telegram" (themed card with paper-plane pattern) | "glass" (Liquid Glass).
+    /// "telegram" | "glass" | "blur" | "gradient".
     public static let profileMusicCardStyle = GGSetting<String>("appearance.profile.musicCardStyle", default: "telegram")
-    /// Synced with Telegram Debug Settings `ExperimentalUISettings.playerV2`.
-    public static let playerV2 = GGSetting<Bool>("appearance.profile.playerV2", default: false)
+    /// "auto" (upright Telegram planes for standard users, profile background custom emoji for Premium) | "planes" | "custom" | "none".
+    public static let profileMusicPattern = GGSetting<String>("appearance.profile.musicPattern", default: "auto")
+    /// Custom emoji string when `profileMusicPattern == "custom"`.
+    public static let profileMusicCustomEmoji = GGSetting<String>("appearance.profile.musicCustomEmoji", default: "🎵")
+    /// Pattern intensity %, 20…150.
+    public static let profileMusicPatternOpacity = GGSetting<Double>("appearance.profile.musicPatternOpacity", default: 100.0)
+    /// Card corner radius, 8…28 pt.
+    public static let profileMusicCornerRadius = GGSetting<Double>("appearance.profile.musicCornerRadius", default: 20.0)
+    /// Gradient start/end colors ("RRGGBB", "" = auto).
+    public static let profileMusicGradientColor1 = GGSetting<String>("appearance.profile.musicGradientColor1", default: "")
+    public static let profileMusicGradientColor2 = GGSetting<String>("appearance.profile.musicGradientColor2", default: "")
+    /// Playing animation: "none" | "equalizer" | "pulse" | "vinyl" | "wave".
+    public static let profileMusicAnimation = GGSetting<String>("appearance.profile.musicAnimation", default: "equalizer")
+    /// Beta: Qiwi Spotify-style dock bar mini-player + spring player open animation.
+    public static let dockMiniPlayerBeta = GGSetting<Bool>("appearance.beta.dockMiniPlayer", default: false)
 
     /// Touches every declaration so the registry knows them before export, search and migrations.
     public static func declare() {
@@ -237,7 +250,14 @@ public enum GGAppearanceSettings {
         let _ = GGAppearanceSettings.profileHideStarRating
         let _ = GGAppearanceSettings.profileMusicDisplay
         let _ = GGAppearanceSettings.profileMusicCardStyle
-        let _ = GGAppearanceSettings.playerV2
+        let _ = GGAppearanceSettings.profileMusicPattern
+        let _ = GGAppearanceSettings.profileMusicCustomEmoji
+        let _ = GGAppearanceSettings.profileMusicPatternOpacity
+        let _ = GGAppearanceSettings.profileMusicCornerRadius
+        let _ = GGAppearanceSettings.profileMusicGradientColor1
+        let _ = GGAppearanceSettings.profileMusicGradientColor2
+        let _ = GGAppearanceSettings.profileMusicAnimation
+        let _ = GGAppearanceSettings.dockMiniPlayerBeta
     }
 }
 

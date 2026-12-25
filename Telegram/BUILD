@@ -447,6 +447,7 @@ plist_fragment(
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>ghostgram</string>
+                <string>ghostgramv2</string>
                 <string>gg</string>
             </array>
         </dict>

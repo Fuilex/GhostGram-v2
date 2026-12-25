@@ -3,6 +3,7 @@ import UIKit
 import Display
 import SwiftSignalKit
 import TelegramCore
+import TelegramPresentationData
 import TelegramUIPreferences
 import AccountContext
 import MediaPickerUI
@@ -60,84 +61,93 @@ extension ChatControllerImpl {
     }
     
     func enqueueGifData(_ data: Data) {
-        self.enqueueMediaMessageDisposable.set((legacyEnqueueGifMessage(account: self.context.account, data: data) |> deliverOnMainQueue).startStrict(next: { [weak self] message in
-            if let strongSelf = self {
-                strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
-                    guard let strongSelf = self else {
-                        return
-                    }
-                    let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
-                    strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
-                        if let strongSelf = self {
-                            strongSelf.chatDisplayNode.collapseInput()
-                            
-                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
-                                $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
-                            })
+        self.confirmPastedSend(title: "GIF (\(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)))") { [weak self] in
+            guard let self else { return }
+            self.enqueueMediaMessageDisposable.set((legacyEnqueueGifMessage(account: self.context.account, data: data) |> deliverOnMainQueue).startStrict(next: { [weak self] message in
+                if let strongSelf = self {
+                    strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+                        guard let strongSelf = self else {
+                            return
                         }
-                    }, nil)
-                    strongSelf.sendMessages([message].map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) })
-                })
-            }
-        }))
+                        let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+                        strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
+                            if let strongSelf = self {
+                                strongSelf.chatDisplayNode.collapseInput()
+                                
+                                strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+                                    $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
+                                })
+                            }
+                        }, nil)
+                        strongSelf.sendMessages([message].map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) })
+                    })
+                }
+            }))
+        }
     }
     
     func enqueueVideoData(_ data: Data) {
-        self.enqueueMediaMessageDisposable.set((legacyEnqueueGifMessage(account: self.context.account, data: data) |> deliverOnMainQueue).startStrict(next: { [weak self] message in
-            if let strongSelf = self {
-                strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
-                    guard let strongSelf = self else {
-                        return
-                    }
-                    let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
-                    strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
-                        if let strongSelf = self {
-                            strongSelf.chatDisplayNode.collapseInput()
-                            
-                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
-                                $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
-                            })
+        self.confirmPastedSend(title: "Video (\(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)))") { [weak self] in
+            guard let self else { return }
+            self.enqueueMediaMessageDisposable.set((legacyEnqueueGifMessage(account: self.context.account, data: data) |> deliverOnMainQueue).startStrict(next: { [weak self] message in
+                if let strongSelf = self {
+                    strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+                        guard let strongSelf = self else {
+                            return
                         }
-                    }, nil)
-                    strongSelf.sendMessages([message].map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) })
-                })
-            }
-        }))
+                        let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+                        strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
+                            if let strongSelf = self {
+                                strongSelf.chatDisplayNode.collapseInput()
+                                
+                                strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+                                    $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
+                                })
+                            }
+                        }, nil)
+                        strongSelf.sendMessages([message].map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) })
+                    })
+                }
+            }))
+        }
     }
     
     func enqueueStickerImage(_ image: UIImage, isMemoji: Bool) {
-        let size = image.size.aspectFitted(CGSize(width: 512.0, height: 512.0))
-        self.enqueueMediaMessageDisposable.set((convertToWebP(image: image, targetSize: size, targetBoundingSize: size, quality: 0.9) |> deliverOnMainQueue).startStrict(next: { [weak self] data in
-            if let strongSelf = self, !data.isEmpty {
-                let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
-                strongSelf.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data)
-                
-                var fileAttributes: [TelegramMediaFileAttribute] = []
-                fileAttributes.append(.FileName(fileName: "sticker.webp"))
-                fileAttributes.append(.Sticker(displayText: "", packReference: nil, maskData: nil))
-                fileAttributes.append(.ImageSize(size: PixelDimensions(size)))
-                
-                let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: "image/webp", size: Int64(data.count), attributes: fileAttributes, alternativeRepresentations: [])
-                let message = EnqueueMessage.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: media), threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
-                
-                strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
-                    guard let strongSelf = self else {
-                        return
-                    }
-                    let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
-                    strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
-                        if let strongSelf = self {
-                            strongSelf.chatDisplayNode.collapseInput()
-                            
-                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
-                                $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
-                            })
+        self.confirmPastedSend(title: "Sticker") { [weak self] in
+            guard let self else { return }
+            let size = image.size.aspectFitted(CGSize(width: 512.0, height: 512.0))
+            self.enqueueMediaMessageDisposable.set((convertToWebP(image: image, targetSize: size, targetBoundingSize: size, quality: 0.9) |> deliverOnMainQueue).startStrict(next: { [weak self] data in
+                if let strongSelf = self, !data.isEmpty {
+                    let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+                    strongSelf.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data)
+                    
+                    var fileAttributes: [TelegramMediaFileAttribute] = []
+                    fileAttributes.append(.FileName(fileName: "sticker.webp"))
+                    fileAttributes.append(.Sticker(displayText: "", packReference: nil, maskData: nil))
+                    fileAttributes.append(.ImageSize(size: PixelDimensions(size)))
+                    
+                    let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: "image/webp", size: Int64(data.count), attributes: fileAttributes, alternativeRepresentations: [])
+                    let message = EnqueueMessage.message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: media), threadId: strongSelf.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+                    
+                    strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+                        guard let strongSelf = self else {
+                            return
                         }
-                    }, nil)
-                    strongSelf.sendMessages([message].map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) }, postpone: postpone)
-                })
-            }
-        }))
+                        let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+                        strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
+                            if let strongSelf = self {
+                                strongSelf.chatDisplayNode.collapseInput()
+                                
+                                strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+                                    $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
+                                })
+                            }
+                        }, nil)
+                        strongSelf.sendMessages([message].map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) }, postpone: postpone)
+                    })
+                }
+            }))
+        }
     }
     
     func enqueueStickerFile(_ file: TelegramMediaFile) {
@@ -167,58 +177,97 @@ extension ChatControllerImpl {
         })
     }
 
+    private func confirmPastedSend(title: String, onSend: @escaping () -> Void) {
+        self.chatDisplayNode.dismissInput()
+        let presentationData = self.presentationData
+        let actionSheet = ActionSheetController(presentationData: presentationData)
+        actionSheet.setItemGroups([
+            ActionSheetItemGroup(items: [
+                ActionSheetTextItem(title: title),
+                ActionSheetButtonItem(title: presentationData.strings.MediaPicker_Send, color: .accent, action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                    onSend()
+                })
+            ]),
+            ActionSheetItemGroup(items: [
+                ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
+                    actionSheet?.dismissAnimated()
+                })
+            ])
+        ])
+        self.present(actionSheet, in: .window(.root))
+    }
+
     func enqueuePastedFiles(_ files: [(url: URL, fileName: String)]) {
         guard !files.isEmpty else {
             return
         }
-        var messages: [EnqueueMessage] = []
+        var totalSize: Int64 = 0
         for entry in files {
-            let randomId = Int64.random(in: Int64.min ... Int64.max)
-            let ext = (entry.fileName as NSString).pathExtension
-            let mimeType = guessMimeTypeByFileExtension(ext)
             let attrs = try? FileManager.default.attributesOfItem(atPath: entry.url.path)
-            let fileSize = (attrs?[.size] as? NSNumber)?.int64Value
-            let media = TelegramMediaFile(
-                fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId),
-                partialReference: nil,
-                resource: LocalFileReferenceMediaResource(localFilePath: entry.url.path, randomId: randomId),
-                previewRepresentations: [],
-                videoThumbnails: [],
-                immediateThumbnailData: nil,
-                mimeType: mimeType,
-                size: fileSize,
-                attributes: [.FileName(fileName: entry.fileName)],
-                alternativeRepresentations: []
-            )
-            messages.append(.message(
-                text: "",
-                attributes: [],
-                inlineStickers: [:],
-                mediaReference: .standalone(media: media),
-                threadId: self.chatLocation.threadId,
-                replyToMessageId: nil,
-                replyToStoryId: nil,
-                localGroupingKey: nil,
-                correlationId: nil,
-                bubbleUpEmojiOrStickersets: []
-            ))
+            totalSize += (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        }
+        let sizeText = totalSize > 0 ? " (\(ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file)))" : ""
+        let summaryTitle: String
+        if files.count == 1 {
+            summaryTitle = "\(files[0].fileName)\(sizeText)"
+        } else {
+            summaryTitle = "\(files[0].fileName) +\(files.count - 1)\(sizeText)"
         }
 
-        self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
-            guard let strongSelf = self else {
+        self.confirmPastedSend(title: summaryTitle) { [weak self] in
+            guard let self else {
                 return
             }
-            let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
-            strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
-                if let strongSelf = self {
-                    strongSelf.chatDisplayNode.collapseInput()
-                    strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
-                        $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
-                    })
+            var messages: [EnqueueMessage] = []
+            for entry in files {
+                let randomId = Int64.random(in: Int64.min ... Int64.max)
+                let ext = (entry.fileName as NSString).pathExtension
+                let mimeType = guessMimeTypeByFileExtension(ext)
+                let attrs = try? FileManager.default.attributesOfItem(atPath: entry.url.path)
+                let fileSize = (attrs?[.size] as? NSNumber)?.int64Value
+                let media = TelegramMediaFile(
+                    fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId),
+                    partialReference: nil,
+                    resource: LocalFileReferenceMediaResource(localFilePath: entry.url.path, randomId: randomId),
+                    previewRepresentations: [],
+                    videoThumbnails: [],
+                    immediateThumbnailData: nil,
+                    mimeType: mimeType,
+                    size: fileSize,
+                    attributes: [.FileName(fileName: entry.fileName)],
+                    alternativeRepresentations: []
+                )
+                messages.append(.message(
+                    text: "",
+                    attributes: [],
+                    inlineStickers: [:],
+                    mediaReference: .standalone(media: media),
+                    threadId: self.chatLocation.threadId,
+                    replyToMessageId: nil,
+                    replyToStoryId: nil,
+                    localGroupingKey: nil,
+                    correlationId: nil,
+                    bubbleUpEmojiOrStickersets: []
+                ))
+            }
+
+            self.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+                guard let strongSelf = self else {
+                    return
                 }
-            }, nil)
-            strongSelf.sendMessages(messages.map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) }, postpone: postpone)
-        })
+                let replyMessageSubject = strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject
+                strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
+                    if let strongSelf = self {
+                        strongSelf.chatDisplayNode.collapseInput()
+                        strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+                            $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
+                        })
+                    }
+                }, nil)
+                strongSelf.sendMessages(messages.map { $0.withUpdatedReplyToMessageId(replyMessageSubject?.subjectModel) }, postpone: postpone)
+            })
+        }
     }
     
     func enqueueAnimatedStickerData(_ data: Data) {

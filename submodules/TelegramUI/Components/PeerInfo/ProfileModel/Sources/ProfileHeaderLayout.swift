@@ -26,6 +26,8 @@ public struct ProfileHeaderLayoutInput: Equatable {
     public var reservesButtonsBand: Bool = true
     /// The music island's measured width (slice 8b, F §2.7); 0 for none.
     public var musicIslandWidth: CGFloat = 0.0
+    /// GHOST: Large profile music card height placed above the info cards; 0 for compact/none.
+    public var musicCardHeight: CGFloat = 0.0
 
     public init(width: CGFloat, rowCenterY: CGFloat, sideInsetLeft: CGFloat, sideInsetRight: CGFloat, nameLineCount: Int, hasLevel: Bool, buttonCount: Int, cardRowHeights: [CGFloat], statusWidth: CGFloat = 0.0) {
         self.width = width
@@ -62,6 +64,8 @@ public struct ProfileHeaderLayout: Equatable {
     public let balancePillFrame: CGRect?
     /// The music island, centred under the status; nil without it.
     public let musicIslandFrame: CGRect?
+    /// GHOST: Large profile music card frame above the info cards; nil when compact/none.
+    public let musicCardFrame: CGRect?
     /// The leading cards' frames, in `leadingCardHeights`' order.
     public let leadingCardFrames: [CGRect]
     /// nil when there are no rows.
@@ -216,6 +220,13 @@ public func profileHeaderLayout(_ input: ProfileHeaderLayoutInput) -> ProfileHea
     let bandRemoval: CGFloat = input.reservesButtonsBand ? 0.0 : M.buttonsBand
     var cardTop = buttonsTop + M.cardBelowButtonsTop - bandRemoval
     var lastCardBottom: CGFloat?
+    var musicCardFrame: CGRect?
+    if input.musicCardHeight > 0.0 {
+        let frame = CGRect(x: cardX, y: cardTop, width: cardWidth, height: input.musicCardHeight)
+        musicCardFrame = frame
+        lastCardBottom = frame.maxY
+        cardTop = frame.maxY + M.cardSpacing
+    }
     var leadingCardFrames: [CGRect] = []
     for height in input.leadingCardHeights {
         let frame = CGRect(x: cardX, y: cardTop, width: cardWidth, height: height)
@@ -250,6 +261,7 @@ public func profileHeaderLayout(_ input: ProfileHeaderLayoutInput) -> ProfileHea
         statusBadgeFrame: statusBadgeFrame,
         balancePillFrame: balancePillFrame,
         musicIslandFrame: musicIslandFrame,
+        musicCardFrame: musicCardFrame,
         leadingCardFrames: leadingCardFrames,
         cardFrame: cardFrame,
         contentBottom: contentBottom

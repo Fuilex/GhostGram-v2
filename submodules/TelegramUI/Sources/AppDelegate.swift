@@ -2260,6 +2260,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isActivePromise.set(true)
         self.chatReadHold.didBecomeActive()
 
+        if UIPasteboard.general.contains(pasteboardTypes: ["org.ghostgram.share.manifest"]) {
+            let _ = (self.context.get()
+            |> filter { $0 != nil }
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { context in
+                if let context {
+                    GGShareHandoff.handlePendingPasteboardIfPresent(context: context.context, navigationController: context.rootController)
+                }
+            })
+        }
+
         self.resetBadge()
         
         self.maybeCheckForUpdates()

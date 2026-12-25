@@ -82,7 +82,9 @@ extension GGMenuTabID {
     public static let appearancePanels = GGMenuTabID("appearance.panels")
     public static let appearanceThemeBackground = GGMenuTabID("appearance.themeBackground")
     public static let appearanceIcons = GGMenuTabID("appearance.icons")
+    public static let appearanceIslandBadge = GGMenuTabID("appearance.islandBadge")
     public static let appearanceProfileSettings = GGMenuTabID("appearance.profileSettings")
+    public static let appearanceProfileMusic = GGMenuTabID("appearance.profileMusic")
     // Security
     public static let securityChatProtection = GGMenuTabID("security.chatProtection")
     public static let securityPasscode = GGMenuTabID("security.passcode")
@@ -160,7 +162,9 @@ private func ggSkeletonTabs() -> [GGSkeletonTab] {
         GGSkeletonTab(id: .appearancePanels, section: .appearanceTabs, order: 300, title: { GGStrings.Menu.Tab.Appearance.panels }, info: { GGStrings.Menu.Tab.Appearance.panelsInfo }, icon: .bundle("Chat/Context Menu/AlignBottom"), emoji: "🧩"),
         GGSkeletonTab(id: .appearanceThemeBackground, section: .appearanceTabs, order: 400, title: { GGStrings.Menu.Tab.Appearance.themeBackground }, info: { GGStrings.Menu.Tab.Appearance.themeBackgroundInfo }, icon: .bundle("Chat/Context Menu/ApplyTheme"), emoji: "🎨"),
         GGSkeletonTab(id: .appearanceIcons, section: .appearanceTabs, order: 500, title: { GGStrings.Menu.Tab.Appearance.icons }, info: { GGStrings.Menu.Tab.Appearance.iconsInfo }, icon: .bundle("Chat/Context Menu/Apps"), emoji: "🖼"),
+        GGSkeletonTab(id: .appearanceIslandBadge, section: .appearanceTabs, order: 550, title: { GGStrings.Menu.Tab.Appearance.islandBadge }, info: { GGStrings.Menu.Tab.Appearance.islandBadgeInfo }, icon: .ghost, emoji: "👻"),
         GGSkeletonTab(id: .appearanceProfileSettings, section: .appearanceTabs, order: 600, title: { GGStrings.Menu.Tab.Appearance.profileSettings }, info: { GGStrings.Menu.Tab.Appearance.profileSettingsInfo }, icon: .bundle("Chat/Context Menu/User"), emoji: "🪪"),
+        GGSkeletonTab(id: .appearanceProfileMusic, section: .appearanceTabs, order: 650, title: { GGStrings.Menu.Tab.Appearance.profileMusic }, info: { GGStrings.Menu.Tab.Appearance.profileMusicInfo }, icon: .system("music.note"), emoji: "🎵"),
 
         GGSkeletonTab(id: .securityChatProtection, section: .securityTabs, order: 100, title: { GGStrings.Menu.Tab.Security.chatProtection }, info: { GGStrings.Menu.Tab.Security.chatProtectionInfo }, icon: .bundle("Chat/Context Menu/Lock"), emoji: "🔐"),
         GGSkeletonTab(id: .securityPasscode, section: .securityTabs, order: 300, title: { GGStrings.Menu.Tab.Security.passcode }, info: { GGStrings.Menu.Tab.Security.passcodeInfo }, icon: .bundle("Chat/Context Menu/FaceId"), emoji: "🔢"),

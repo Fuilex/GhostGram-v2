@@ -176,6 +176,8 @@ final class ProfilePageCore {
     /// A contact's avatar upload (slice 3b, `ProfileAvatarSetup`): it outlives edit mode (Decision 4).
     var avatarUpload: (image: UIImage, mode: ProfileAvatarEditMode, progress: ProfileAvatarUploadProgress?)?
     var musicIslandView: ProfileMusicIslandView?
+    /// GHOST: Large customizable music card when `profileMusicDisplay == "large"`.
+    var largeMusicCardView: GGProfileV2MusicCardView?
     /// The wallet's balance in the music island's row, the page's (`updateBalancePill`).
     var balancePillView: ProfileHeaderPillView?
     /// The island fading out after its music left (0.2 s), until it is removed or comes back.

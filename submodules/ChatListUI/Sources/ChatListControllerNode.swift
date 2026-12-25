@@ -31,6 +31,7 @@ import ChatListFilterTabContainerNode
 import GlassControls
 import SideColumnLayout
 import GGHooks // GHOST: chat list chrome points
+import GGAppearanceSettings // GHOST: Beta dock mini-player setting
 import ChatListTitleView // GHOST: folder strip and header style (GGChatListStyleHooks)
 
 public enum ChatListContainerNodeFilter: Equatable {
@@ -1672,7 +1673,15 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             )
         }
         if let mediaPlayback = self.controller?.globalControlPanelsContextState?.mediaPlayback {
-            if let playlistLocation = mediaPlayback.playlistLocation as? PeerMessagesPlaylistLocation, case let .custom(_, _, _, _, hidePanel) = playlistLocation, hidePanel {
+            let hiddenByDockBeta: Bool
+            if case .music = mediaPlayback.kind, GGAppearanceSettings.dockMiniPlayerBeta.value {
+                hiddenByDockBeta = true
+            } else {
+                hiddenByDockBeta = false
+            }
+            if hiddenByDockBeta {
+
+            } else if let playlistLocation = mediaPlayback.playlistLocation as? PeerMessagesPlaylistLocation, case let .custom(_, _, _, _, hidePanel) = playlistLocation, hidePanel {
                 
             } else {
                 panels.append(HeaderPanelContainerComponent.Panel(

@@ -15,6 +15,7 @@ import ChatListV2Model
 import ChatListV2ListHost
 import ChatListHeaderNoticeComponent
 import MediaPlaybackHeaderPanelComponent
+import GGAppearanceSettings
 import LiveLocationHeaderPanelComponent
 import GlobalControlPanelsContext
 
@@ -190,7 +191,15 @@ extension ChatListV2Screen {
             )
         }
         if let mediaPlayback = self.globalControlPanelsContextState?.mediaPlayback {
-            if let playlistLocation = mediaPlayback.playlistLocation as? PeerMessagesPlaylistLocation, case let .custom(_, _, _, _, hidePanel) = playlistLocation, hidePanel {
+            let hiddenByDockBeta: Bool
+            if case .music = mediaPlayback.kind, GGAppearanceSettings.dockMiniPlayerBeta.value {
+                hiddenByDockBeta = true
+            } else {
+                hiddenByDockBeta = false
+            }
+            if hiddenByDockBeta {
+
+            } else if let playlistLocation = mediaPlayback.playlistLocation as? PeerMessagesPlaylistLocation, case let .custom(_, _, _, _, hidePanel) = playlistLocation, hidePanel {
 
             } else {
                 panels.append(HeaderPanelContainerComponent.Panel(

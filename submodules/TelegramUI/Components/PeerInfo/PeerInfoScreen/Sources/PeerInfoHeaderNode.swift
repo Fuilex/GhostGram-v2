@@ -2819,7 +2819,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     let cardHeight: CGFloat = 72.0
                     let cardSideInset: CGFloat = 16.0
                     let cardWidth = max(1.0, musicBandWidth - cardSideInset * 2.0)
-                    let cardStyle: GGProfileMusicCardView.Style = GGAppearanceSettings.profileMusicCardStyle.value == "glass" ? .glass : .telegram
+                    let cardStyle = GGProfileMusicCardView.Style.fromSetting(GGAppearanceSettings.profileMusicCardStyle.value)
                     let cardFrame = CGRect(
                         x: stripLeft + cardSideInset,
                         y: (apparentBackgroundHeight - backgroundHeight) + backgroundHeight - musicHeight + 8.0,

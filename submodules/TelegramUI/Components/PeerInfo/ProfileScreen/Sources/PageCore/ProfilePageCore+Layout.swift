@@ -9,6 +9,7 @@ import AccountContext
 import CoreList
 import ProfileModel
 import ProfileMotion
+import GGAppearanceSettings
 
 /// The header's layout input: what `layOutPage` computed before its header steps (the band, the snapshot, the look) and
 /// what only the host knows (its cards' heights, the title row's keys).
@@ -113,12 +114,19 @@ extension ProfilePageCore {
             input.balancePillSize = ProfileHeaderPillView.measure(ProfileHeaderView.balanceContent(title: balanceTitle, amount: amount, decimalSeparator: dateTimeFormat.decimalSeparator, color: .white, iconColor: .white), style: ProfileHeaderPillView.balanceStyle)
         }
 
-        // The music island (slice 8b): the profile's track, measured for the header's band. None on a media-only page.
+        // The music island (slice 8b) or GhostGram large music card: none on a media-only page.
+        let useLargeMusicCard = GGAppearanceSettings.profileMusicDisplay.value == "large"
         var musicContent: ProfileMusicIslandView.Content?
+        var musicTrackFile: TelegramMediaFile?
         if !snapshot.isMediaOnly, self.controller?.musicHandler?.track != nil, let track = self.controller?.musicHandler?.displayTrack {
             let content = ProfilePageCore.musicContent(track, strings: strings)
             musicContent = content
-            input.musicIslandWidth = ProfileMusicIslandView.measure(content)
+            musicTrackFile = track
+            if useLargeMusicCard {
+                input.musicCardHeight = 72.0
+            } else {
+                input.musicIslandWidth = ProfileMusicIslandView.measure(content)
+            }
         }
 
         let nameLines = ProfileHeaderView.nameLines(snapshot: snapshot, maxWidth: profileHeaderLayout(input).nameMaxWidth)
@@ -216,7 +224,8 @@ extension ProfilePageCore {
         self.collapsedScroll = collapsedScroll
         self.hiddenScroll = hiddenScroll
 
-        self.updateMusicIsland(frame: layout.musicIslandFrame, content: musicContent, gradient: gradient, ink: ink, theme: theme, strings: strings, transition: transition)
+        self.updateMusicIsland(frame: useLargeMusicCard ? nil : layout.musicIslandFrame, content: useLargeMusicCard ? nil : musicContent, gradient: gradient, ink: ink, theme: theme, strings: strings, transition: transition)
+        self.updateLargeMusicCard(frame: useLargeMusicCard ? layout.musicCardFrame : nil, track: useLargeMusicCard ? musicTrackFile : nil, content: useLargeMusicCard ? musicContent : nil, peer: page.headerPeer ?? self.peer, theme: theme, transition: transition)
         self.updateBalancePill(frame: layout.balancePillFrame, balance: balance, gradient: gradient, isDark: theme.overallDarkAppearance, transition: transition)
         return ProfilePageHeaderResult(layout: layout, colors: colors, ink: ink, restGeometry: restGeometry, collapsedScroll: collapsedScroll, hiddenScroll: hiddenScroll)
     }

@@ -96,6 +96,8 @@ swift_library(
         "//submodules/ManagedAnimationNode",
         "//submodules/MediaPickerUI",
         "//submodules/MediaResources",
+        "//submodules/MusicAlbumArtResources",
+        "//Ghostgram/Features/Appearance:GGAppearanceSettings",
         "//submodules/MetalEngine",
         "//submodules/OpenInExternalAppUI",
         "//submodules/OverlayStatusController",

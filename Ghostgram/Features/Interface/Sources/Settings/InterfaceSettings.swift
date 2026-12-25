@@ -215,6 +215,18 @@ enum InterfaceSettings {
     static let islandBadgeTheme = GGSetting<String>("interface.islandBadge.theme", default: "dark")
     /// "RRGGBB" hex background color when `islandBadgeTheme == "custom"`.
     static let islandBadgeBgColor = GGSetting<String>("interface.islandBadge.bgColor", default: "1C1C1E")
+    /// "RRGGBB" hex text/icon color; "" = automatic contrast.
+    static let islandBadgeTextColor = GGSetting<String>("interface.islandBadge.textColor", default: "")
+    /// Match the exact physical Dynamic Island dimensions (hidden in normal use, visible on screenshots).
+    static let islandBadgeFitIsland = GGSetting<Bool>("interface.islandBadge.fitIsland", default: false)
+    /// Badge size scale %, 80…160.
+    static let islandBadgeScale = GGSetting<Double>("interface.islandBadge.scale", default: 115.0)
+    /// Ghost logo icon scale %, 70…160.
+    static let islandBadgeLogoScale = GGSetting<Double>("interface.islandBadge.logoScale", default: 115.0)
+    /// Text font size, 9…15 pt.
+    static let islandBadgeFontSize = GGSetting<Double>("interface.islandBadge.fontSize", default: 11.5)
+    /// Subtle pill outline border.
+    static let islandBadgeBorder = GGSetting<Bool>("interface.islandBadge.border", default: false)
 
     // MARK: Telegram's Settings tab (settings_structure)
 
@@ -303,6 +315,12 @@ enum InterfaceSettings {
         let _ = InterfaceSettings.islandBadgeShowAtSign
         let _ = InterfaceSettings.islandBadgeTheme
         let _ = InterfaceSettings.islandBadgeBgColor
+        let _ = InterfaceSettings.islandBadgeTextColor
+        let _ = InterfaceSettings.islandBadgeFitIsland
+        let _ = InterfaceSettings.islandBadgeScale
+        let _ = InterfaceSettings.islandBadgeLogoScale
+        let _ = InterfaceSettings.islandBadgeFontSize
+        let _ = InterfaceSettings.islandBadgeBorder
 
         let _ = InterfaceSettings.hiddenSettingsItems
         let _ = InterfaceSettings.settingsItemsOrder

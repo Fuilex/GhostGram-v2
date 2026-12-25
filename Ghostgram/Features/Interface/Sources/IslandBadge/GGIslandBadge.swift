@@ -99,10 +99,16 @@ final class GGIslandBadge {
             InterfaceSettings.islandBadgeCustomText.signal,
             InterfaceSettings.islandBadgeShowAtSign.signal,
             InterfaceSettings.islandBadgeTheme.signal,
-            InterfaceSettings.islandBadgeBgColor.signal
+            InterfaceSettings.islandBadgeBgColor.signal,
+            InterfaceSettings.islandBadgeTextColor.signal,
+            InterfaceSettings.islandBadgeFitIsland.signal,
+            InterfaceSettings.islandBadgeScale.signal,
+            InterfaceSettings.islandBadgeLogoScale.signal,
+            InterfaceSettings.islandBadgeFontSize.signal,
+            InterfaceSettings.islandBadgeBorder.signal
         )
         self.settingsDisposable = (badgeSignal
-        |> deliverOnMainQueue).start(next: { [weak self] _, _, _, _, _, _, _ in
+        |> deliverOnMainQueue).start(next: { [weak self] _, _, _, _, _, _, _, _, _, _, _, _, _ in
             self?.applyCurrent()
         })
     }
@@ -129,6 +135,7 @@ final class GGIslandBadge {
             self.hostView = hostView
         }
         if let rendered = GGIslandBadgeRenderer.render(config) {
+            hostView.fitIsland = config.fitIsland
             hostView.badgeSize = rendered.size
             hostView.image = rendered.image
         } else {
@@ -198,6 +205,7 @@ private final class GGIslandBadgeHostView: UIView {
     private let imageView = UIImageView()
 
     var badgeSize: CGSize = GGBadgeDocument.canvasSize
+    var fitIsland = false
 
     var image: UIImage? {
         didSet {
@@ -231,12 +239,23 @@ private final class GGIslandBadgeHostView: UIView {
         super.layoutSubviews()
         let size = self.bounds.size
         let isPortrait = size.width < size.height
-        guard isPortrait, self.isAppActive, self.image != nil, let top = GGIslandBadgeGeometry.topOffset(safeTop: self.window?.safeAreaInsets.top ?? GGIslandBadgeGeometry.systemSafeTop) else {
+        let safeTop = self.window?.safeAreaInsets.top ?? GGIslandBadgeGeometry.systemSafeTop
+        guard isPortrait, self.isAppActive, self.image != nil, let baseTop = GGIslandBadgeGeometry.topOffset(safeTop: safeTop) else {
             self.imageView.isHidden = true
             return
         }
         self.imageView.isHidden = false
         let badgeSize = self.badgeSize
+        let top: CGFloat
+        if self.fitIsland && safeTop >= 59.0 {
+            // Physical Dynamic Island starts ~11 pt from screen top (height ~37 pt); center 34 pt pill inside it.
+            let scaleFactor = UIScreen.main.scale / max(1.0, UIScreen.main.nativeScale)
+            top = floorToScreenPixels(12.5 * scaleFactor)
+        } else {
+            // Keep vertical center aligned with the original 22 pt pill center even when scaled larger.
+            let originalCenterY = baseTop + GGBadgeDocument.canvasSize.height * 0.5
+            top = max(2.0, floorToScreenPixels(originalCenterY - badgeSize.height * 0.5))
+        }
         self.imageView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - badgeSize.width) / 2.0), y: top), size: badgeSize)
     }
 }

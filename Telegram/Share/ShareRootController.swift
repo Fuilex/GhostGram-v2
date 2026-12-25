@@ -14,6 +14,9 @@ class ShareRootController: UIViewController {
     private var didStartSideloadHandoff = false
     private var handoffStatusLabel: UILabel?
     private var handoffSpinner: UIActivityIndicatorView?
+    private var handoffOpenButton: UIButton?
+    private var handoffCancelButton: UIButton?
+    private var handoffReady = false
     
     override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
         super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
@@ -166,6 +169,24 @@ class ShareRootController: UIViewController {
         label.numberOfLines = 2
         self.handoffStatusLabel = label
         container.addArrangedSubview(label)
+
+        var openConfig = UIButton.Configuration.filled()
+        openConfig.title = "Open GhostGram v2"
+        openConfig.cornerStyle = .capsule
+        openConfig.contentInsets = NSDirectionalEdgeInsets(top: 12.0, leading: 24.0, bottom: 12.0, trailing: 24.0)
+        let openButton = UIButton(configuration: openConfig)
+        openButton.isHidden = true
+        openButton.addTarget(self, action: #selector(self.openHandoffAppTapped), for: .touchUpInside)
+        self.handoffOpenButton = openButton
+        container.addArrangedSubview(openButton)
+
+        var cancelConfig = UIButton.Configuration.plain()
+        cancelConfig.title = "Cancel"
+        let cancelButton = UIButton(configuration: cancelConfig)
+        cancelButton.isHidden = true
+        cancelButton.addTarget(self, action: #selector(self.cancelHandoffTapped), for: .touchUpInside)
+        self.handoffCancelButton = cancelButton
+        container.addArrangedSubview(cancelButton)
 
         self.view.addSubview(container)
         NSLayoutConstraint.activate([
@@ -342,20 +363,17 @@ class ShareRootController: UIViewController {
                 pasteboardDict["org.ghostgram.share.manifest"] = manifestData
                 UIPasteboard.general.setItems([pasteboardDict], options: [
                     .localOnly: true,
-                    .expirationDate: Date().addingTimeInterval(120.0)
+                    .expirationDate: Date().addingTimeInterval(180.0)
                 ])
             }
 
-            var opened = false
-            if let primary = URL(string: "ghostgramv2://share-handoff") {
-                opened = self.openURL(primary)
-            }
-            if !opened, let fallback = URL(string: "tg://gg-share-handoff") {
-                let _ = self.openURL(fallback)
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
-            }
+            self.handoffReady = true
+            self.launchHandoffURLs(candidates: [
+                "ghostgramv2://share-handoff",
+                "ghostgram://share-handoff",
+                "gg://share-handoff",
+                "tg://gg-share-handoff"
+            ], index: 0)
         }
 
         if hadProviders {
@@ -363,5 +381,80 @@ class ShareRootController: UIViewController {
         } else {
             DispatchQueue.main.async(execute: finish)
         }
+    }
+
+    private func launchHandoffURLs(candidates: [String], index: Int) {
+        guard index < candidates.count else {
+            self.handoffSpinner?.stopAnimating()
+            self.handoffSpinner?.isHidden = true
+            self.handoffStatusLabel?.text = "Tap to open GhostGram v2"
+            self.handoffOpenButton?.isHidden = false
+            self.handoffCancelButton?.isHidden = false
+            return
+        }
+        guard let url = URL(string: candidates[index]) else {
+            self.launchHandoffURLs(candidates: candidates, index: index + 1)
+            return
+        }
+        self.openHandoffURLAsync(url) { [weak self] success in
+            guard let self else {
+                return
+            }
+            if success {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+                    self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+                }
+            } else {
+                self.launchHandoffURLs(candidates: candidates, index: index + 1)
+            }
+        }
+    }
+
+    private func openHandoffURLAsync(_ url: URL, completion: @escaping (Bool) -> Void) {
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let application = current as? UIApplication {
+                if #available(iOS 18.0, *) {
+                    application.open(url, options: [:]) { success in
+                        DispatchQueue.main.async {
+                            completion(success)
+                        }
+                    }
+                    return
+                } else {
+                    let opened = application.perform(#selector(openURL(_:)), with: url) != nil
+                    DispatchQueue.main.async {
+                        completion(opened)
+                    }
+                    return
+                }
+            }
+            responder = current.next
+        }
+        if let extContext = self.extensionContext {
+            extContext.open(url) { success in
+                DispatchQueue.main.async {
+                    completion(success)
+                }
+            }
+        } else {
+            completion(false)
+        }
+    }
+
+    @objc private func openHandoffAppTapped() {
+        guard self.handoffReady else {
+            return
+        }
+        self.launchHandoffURLs(candidates: [
+            "ghostgramv2://share-handoff",
+            "ghostgram://share-handoff",
+            "gg://share-handoff",
+            "tg://gg-share-handoff"
+        ], index: 0)
+    }
+
+    @objc private func cancelHandoffTapped() {
+        self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 }

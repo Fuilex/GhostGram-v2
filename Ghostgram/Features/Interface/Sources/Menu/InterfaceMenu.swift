@@ -23,13 +23,16 @@ enum InterfaceMenu {
     private static let panelsTyping = GGMenuSectionID("appearance.panels.typing")
     private static let panelsButtons = GGMenuSectionID("appearance.panels.buttons")
     private static let panelsReactions = GGMenuSectionID("appearance.panels.reactions")
-    private static let iconsBadge = GGMenuSectionID("appearance.icons.badge")
+    private static let badgeSize = GGMenuSectionID("appearance.islandBadge.size")
+    private static let badgeStyle = GGMenuSectionID("appearance.islandBadge.style")
+    private static let badgeStudio = GGMenuSectionID("appearance.islandBadge.studio")
     private static let settingsTab = GGMenuSectionID("appearance.profileSettings.settingsTab")
 
     static func register() {
         InterfaceMenu.registerChatList()
         InterfaceMenu.registerPanels()
         InterfaceMenu.registerIcons()
+        InterfaceMenu.registerIslandBadge()
         InterfaceMenu.registerSettingsTab()
     }
 
@@ -280,34 +283,48 @@ enum InterfaceMenu {
             let count = InterfaceSettings.iconPacks.value.count
             return count == 0 ? GGStrings.Interface.Menu.offLabel : "\(count)"
         }))
+    }
 
-        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: InterfaceMenu.iconsBadge, screen: .tab(tab), order: 300, header: { GGStrings.Interface.Menu.badgeHeader }, footer: { _ in
-            return GGIslandBadgeGeometry.isSupported ? GGStrings.Interface.Menu.badgeFooter : GGStrings.Interface.Menu.badgeUnsupported
-        }))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.preview", section: InterfaceMenu.iconsBadge, order: 50, title: { "" }, kind: .preview(.custom(height: 88.0, make: { _ in
+    // MARK: Бейдж под островом (dedicated tab)
+
+    private static func registerIslandBadge() {
+        let tab = GGMenuTabID.appearanceIslandBadge
+        let main = GGMenuSectionID.main(of: tab)
+
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.preview", section: .preview(of: tab), order: 100, title: { "" }, kind: .preview(.custom(height: 108.0, make: { _ in
             return GGIslandBadgePreviewView(frame: CGRect())
         }))))
+
         let badgeOn: (GGMenuContext) -> Bool = { _ in InterfaceSettings.islandBadge.value }
         let badgeIsCustom: (GGMenuContext) -> Bool = { _ in InterfaceSettings.islandBadge.value && InterfaceSettings.islandBadgeMode.value == "custom" }
         let badgeShowsAtOption: (GGMenuContext) -> Bool = { _ in
             let mode = InterfaceSettings.islandBadgeMode.value
             return InterfaceSettings.islandBadge.value && (mode == "username" || mode == "custom")
         }
-        let badgeAllowsTheme: (GGMenuContext) -> Bool = { _ in
+        let badgeAllowsStyle: (GGMenuContext) -> Bool = { _ in
             return InterfaceSettings.islandBadge.value && InterfaceSettings.islandBadgeMode.value != "studio"
         }
-        let badgeUsesCustomColor: (GGMenuContext) -> Bool = { _ in
+        let badgeUsesCustomBg: (GGMenuContext) -> Bool = { _ in
             return InterfaceSettings.islandBadge.value && InterfaceSettings.islandBadgeMode.value != "studio" && InterfaceSettings.islandBadgeTheme.value == "custom"
         }
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.enabled", section: InterfaceMenu.iconsBadge, order: 100, title: { GGStrings.Interface.Menu.islandBadge }, kind: .toggle(.global(InterfaceSettings.islandBadge)), searchKeywords: { [GGStrings.Interface.Menu.badgeKeywords] }))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.mode", section: InterfaceMenu.iconsBadge, order: 140, title: { GGStrings.Interface.Badge.modeTitle }, kind: .choice(.global(InterfaceSettings.islandBadgeMode), options: [
+        let badgeShowsLogoScale: (GGMenuContext) -> Bool = { _ in
+            let mode = InterfaceSettings.islandBadgeMode.value
+            return InterfaceSettings.islandBadge.value && (mode == "ghostgram" || mode == "logoOnly")
+        }
+        let badgeShowsFontSize: (GGMenuContext) -> Bool = { _ in
+            let mode = InterfaceSettings.islandBadgeMode.value
+            return InterfaceSettings.islandBadge.value && (mode == "ghostgram" || mode == "username" || mode == "custom")
+        }
+
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.enabled", section: main, order: 100, title: { GGStrings.Interface.Menu.islandBadge }, kind: .toggle(.global(InterfaceSettings.islandBadge)), searchKeywords: { [GGStrings.Interface.Menu.badgeKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.mode", section: main, order: 200, title: { GGStrings.Interface.Badge.modeTitle }, kind: .choice(.global(InterfaceSettings.islandBadgeMode), options: [
             GGMenuChoiceOption(value: "ghostgram", title: { GGStrings.Interface.Badge.modeGhostgram }),
             GGMenuChoiceOption(value: "logoOnly", title: { GGStrings.Interface.Badge.modeLogoOnly }),
             GGMenuChoiceOption(value: "username", title: { GGStrings.Interface.Badge.modeUsername }),
             GGMenuChoiceOption(value: "custom", title: { GGStrings.Interface.Badge.modeCustom }),
             GGMenuChoiceOption(value: "studio", title: { GGStrings.Interface.Badge.modeStudio })
         ]), isVisible: badgeOn))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.customText", section: InterfaceMenu.iconsBadge, order: 170, title: { GGStrings.Interface.Badge.customTextTitle }, kind: .action({ menu in
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.customText", section: main, order: 300, title: { GGStrings.Interface.Badge.customTextTitle }, kind: .action({ menu in
             let alert = UIAlertController(title: GGStrings.Interface.Badge.customTextTitle, message: GGStrings.Interface.Badge.customTextMessage, preferredStyle: .alert)
             alert.addTextField { field in
                 field.text = InterfaceSettings.islandBadgeCustomText.value
@@ -325,32 +342,71 @@ enum InterfaceMenu {
             let value = InterfaceSettings.islandBadgeCustomText.value.trimmingCharacters(in: .whitespacesAndNewlines)
             return value.isEmpty ? "GhostGram" : value
         }))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.showAtSign", section: InterfaceMenu.iconsBadge, order: 200, title: { GGStrings.Interface.Badge.showAtSign }, subtitle: { GGStrings.Interface.Badge.showAtSignInfo }, kind: .toggle(.global(InterfaceSettings.islandBadgeShowAtSign)), isVisible: badgeShowsAtOption))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.theme", section: InterfaceMenu.iconsBadge, order: 230, title: { GGStrings.Interface.Badge.themeTitle }, kind: .choice(.global(InterfaceSettings.islandBadgeTheme), options: [
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.showAtSign", section: main, order: 400, title: { GGStrings.Interface.Badge.showAtSign }, subtitle: { GGStrings.Interface.Badge.showAtSignInfo }, kind: .toggle(.global(InterfaceSettings.islandBadgeShowAtSign)), isVisible: badgeShowsAtOption))
+
+        // Size & Proportions
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: InterfaceMenu.badgeSize, screen: .tab(tab), order: 300, header: { GGStrings.Interface.Badge.sizeHeader }, footer: { _ in GGStrings.Interface.Badge.fitIslandFooter }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.fitIsland", section: InterfaceMenu.badgeSize, order: 100, title: { GGStrings.Interface.Badge.fitIsland }, subtitle: { GGStrings.Interface.Badge.fitIslandInfo }, kind: .toggle(.global(InterfaceSettings.islandBadgeFitIsland)), isVisible: badgeOn))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.scale", section: InterfaceMenu.badgeSize, order: 200, title: { GGStrings.Interface.Badge.badgeSize }, kind: .slider(.global(InterfaceSettings.islandBadgeScale), range: 80.0 ... 160.0, step: 5.0, format: { "\(Int($0.rounded()))%" }), isVisible: { _ in InterfaceSettings.islandBadge.value && !InterfaceSettings.islandBadgeFitIsland.value }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.logoScale", section: InterfaceMenu.badgeSize, order: 300, title: { GGStrings.Interface.Badge.logoSize }, kind: .slider(.global(InterfaceSettings.islandBadgeLogoScale), range: 70.0 ... 160.0, step: 5.0, format: { "\(Int($0.rounded()))%" }), isVisible: badgeShowsLogoScale))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.fontSize", section: InterfaceMenu.badgeSize, order: 400, title: { GGStrings.Interface.Badge.fontSize }, kind: .slider(.global(InterfaceSettings.islandBadgeFontSize), range: 9.0 ... 15.0, step: 0.5, format: { String(format: "%.1f pt", $0) }), isVisible: badgeShowsFontSize))
+
+        // Theme & Colors
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: InterfaceMenu.badgeStyle, screen: .tab(tab), order: 400, header: { GGStrings.Interface.Badge.styleHeader }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.theme", section: InterfaceMenu.badgeStyle, order: 100, title: { GGStrings.Interface.Badge.themeTitle }, kind: .choice(.global(InterfaceSettings.islandBadgeTheme), options: [
             GGMenuChoiceOption(value: "dark", title: { GGStrings.Interface.Badge.themeDark }),
             GGMenuChoiceOption(value: "light", title: { GGStrings.Interface.Badge.themeLight }),
             GGMenuChoiceOption(value: "auto", title: { GGStrings.Interface.Badge.themeAuto }),
             GGMenuChoiceOption(value: "custom", title: { GGStrings.Interface.Badge.themeCustom })
-        ]), isVisible: badgeAllowsTheme))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.bgColor", section: InterfaceMenu.iconsBadge, order: 260, title: { GGStrings.Interface.Badge.backgroundColor }, kind: .action({ menu in
-            let picker = UIColorPickerViewController()
-            picker.supportsAlpha = false
-            let rgb = GGIslandBadgeRenderer.parseHex(InterfaceSettings.islandBadgeBgColor.value) ?? 0x1C1C1E
-            picker.selectedColor = UIColor(rgb: rgb)
-            let delegate = GGIslandBadgeBgColorDelegate()
-            picker.delegate = delegate
-            objc_setAssociatedObject(picker, &ggIslandBadgeBgColorKey, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            menu.presentNative(picker)
-        }), isVisible: badgeUsesCustomColor, label: { _ in
+        ]), isVisible: badgeAllowsStyle))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.bgColor", section: InterfaceMenu.badgeStyle, order: 200, title: { GGStrings.Interface.Badge.backgroundColor }, kind: .action({ menu in
+            InterfaceMenu.presentBadgeColorPicker(menu: menu, setting: InterfaceSettings.islandBadgeBgColor, fallback: UIColor(rgb: 0x1C1C1E))
+        }), isVisible: badgeUsesCustomBg, label: { _ in
             let hex = InterfaceSettings.islandBadgeBgColor.value.trimmingCharacters(in: .whitespacesAndNewlines)
             return hex.isEmpty ? "#1C1C1E" : "#\(hex.uppercased())"
         }))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.selection", section: InterfaceMenu.iconsBadge, order: 300, title: { GGStrings.Interface.Badge.galleryTitle }, kind: .action({ menu in
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.textColor", section: InterfaceMenu.badgeStyle, order: 300, title: { GGStrings.Interface.Badge.textColor }, kind: .action({ menu in
+            InterfaceMenu.presentBadgeColorPicker(menu: menu, setting: InterfaceSettings.islandBadgeTextColor, fallback: .white)
+        }), isVisible: badgeAllowsStyle, label: { _ in
+            let hex = InterfaceSettings.islandBadgeTextColor.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return hex.isEmpty ? GGStrings.Interface.Badge.themeAuto : "#\(hex.uppercased())"
+        }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.resetTextColor", section: InterfaceMenu.badgeStyle, order: 350, title: { GGStrings.Interface.Badge.resetTextColor }, kind: .action({ _ in
+            InterfaceSettings.islandBadgeTextColor.reset()
+        }), isVisible: { _ in InterfaceSettings.islandBadge.value && InterfaceSettings.islandBadgeMode.value != "studio" && !InterfaceSettings.islandBadgeTextColor.value.isEmpty }, isDestructive: true))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.border", section: InterfaceMenu.badgeStyle, order: 400, title: { GGStrings.Interface.Badge.border }, kind: .toggle(.global(InterfaceSettings.islandBadgeBorder)), isVisible: badgeAllowsStyle))
+
+        // Studio Gallery
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: InterfaceMenu.badgeStudio, screen: .tab(tab), order: 500, header: { GGStrings.Interface.Menu.badgeHeader }, footer: { _ in
+            return GGIslandBadgeGeometry.isSupported ? GGStrings.Interface.Menu.badgeFooter : GGStrings.Interface.Menu.badgeUnsupported
+        }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.islandBadge.selection", section: InterfaceMenu.badgeStudio, order: 100, title: { GGStrings.Interface.Badge.galleryTitle }, kind: .action({ menu in
             menu.push(GGBadgeGallery.makeScreen(context: menu.context))
         }), isVisible: badgeOn, label: { _ in
             let selection = InterfaceSettings.islandBadgeSelection.value
             return GGBadgeStore.isValidId(selection) ? GGStrings.Interface.Menu.ownBadgeLabel : GGStrings.Interface.Badge.bundledName
         }))
+    }
+
+    private static func presentBadgeColorPicker(menu: GGMenuContext, setting: GGSetting<String>, fallback: UIColor) {
+        let initialColor: UIColor
+        if let rgb = GGIslandBadgeRenderer.parseHex(setting.value) {
+            initialColor = UIColor(rgb: rgb)
+        } else {
+            initialColor = fallback
+        }
+        let picker = GGColorPickerSheet.makeController(
+            initialColor: initialColor,
+            theme: menu.presentationData.theme,
+            strings: menu.presentationData.strings,
+            onApply: { picked in
+                let hex = GGIslandBadgeRenderer.hexString(from: picked)
+                if setting.value != hex {
+                    setting.set(hex)
+                }
+            }
+        )
+        menu.presentNative(picker)
     }
 
     // MARK: Вкладка «Настройки»

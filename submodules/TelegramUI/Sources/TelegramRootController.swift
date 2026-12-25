@@ -79,6 +79,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     private let context: AccountContext
     
     public var rootTabController: TabBarController?
+    private var ggDockMiniPlayer: GGDockMiniPlayerOverlay?
     
     public var contactsController: ContactsController?
     private weak var pushedContactsController: ContactsController?
@@ -202,6 +203,10 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
     
         super.containerLayoutUpdated(layout, transition: transition)
+        if let overlay = self.ggDockMiniPlayer {
+            overlay.superview?.bringSubviewToFront(overlay)
+            overlay.updateContainerLayout(layout)
+        }
     }
     
     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
@@ -282,6 +287,13 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.accountSettingsController = accountSettingsController
         self.rootTabController = tabBarController
         self.pushViewController(tabBarController, animated: false)
+        // GHOST: Beta Qiwi-style dock mini-player overlay mounted directly on the root TabBarController view
+        // so it moves seamlessly with the bottom dock bar on pushes and interactive swipe-back gestures.
+        if self.ggDockMiniPlayer == nil {
+            let overlay = GGDockMiniPlayerOverlay(context: self.context, rootController: self)
+            tabBarController.view.addSubview(overlay)
+            self.ggDockMiniPlayer = overlay
+        }
         // GHOST: per-account UI machinery of features starts here (GGLifecycleHooks.rootControllersDidLoad)
         GGLifecycleHooks.notifyRootControllersDidLoad(context: self.context, navigationController: self)
     }

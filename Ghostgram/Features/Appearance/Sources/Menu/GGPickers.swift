@@ -8,57 +8,30 @@ import GGCore
 import GGSettingsUI
 import GGAppearanceSettings
 
-/// The system color picker for one color setting. The value is written once, when the picker
-/// closes — not on every move of the finger (the old picker posted a settings notification per
-/// frame, each rebuilding every chat cell) — and only if a color was picked in it: the picker
-/// starts on the current or the theme's color, and closing it untouched must leave «Automatic» as it
-/// is.
+/// In-process color picker for one color setting (`GGColorPickerSheet`).
 enum GGColorPicker {
-    private static var key: UInt8 = 0
-
     static func present(context: GGMenuContext, setting: GGSetting<String>, fallback: UIColor) {
-        let picker = UIColorPickerViewController()
-        picker.supportsAlpha = false
+        let initialColor: UIColor
         if let rgb = ggAppearanceParseColor(setting.value) {
-            picker.selectedColor = UIColor(rgb: rgb)
+            initialColor = UIColor(rgb: rgb)
         } else {
-            picker.selectedColor = fallback
+            initialColor = fallback
         }
-        let delegate = GGColorPickerDelegate(setting: setting)
-        picker.delegate = delegate
-        objc_setAssociatedObject(picker, &GGColorPicker.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let picker = GGColorPickerSheet.makeController(
+            initialColor: initialColor,
+            theme: context.presentationData.theme,
+            strings: context.presentationData.strings,
+            onApply: { picked in
+                guard let comps = GGColorPickerSheet.srgbComponents(of: picked) else {
+                    return
+                }
+                let hex = ggAppearanceColorString((comps.r << 16) | (comps.g << 8) | comps.b)
+                if setting.value != hex {
+                    setting.set(hex)
+                }
+            }
+        )
         context.presentNative(picker)
-    }
-}
-
-private final class GGColorPickerDelegate: NSObject, UIColorPickerViewControllerDelegate {
-    private let setting: GGSetting<String>
-    private var didPick = false
-
-    init(setting: GGSetting<String>) {
-        self.setting = setting
-        super.init()
-    }
-
-    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
-        self.didPick = true
-    }
-
-    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
-        if !self.didPick {
-            return
-        }
-        var red: CGFloat = 0.0
-        var green: CGFloat = 0.0
-        var blue: CGFloat = 0.0
-        var alpha: CGFloat = 0.0
-        guard viewController.selectedColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
-            return
-        }
-        let r = UInt32(max(0.0, min(1.0, red)) * 255.0)
-        let g = UInt32(max(0.0, min(1.0, green)) * 255.0)
-        let b = UInt32(max(0.0, min(1.0, blue)) * 255.0)
-        self.setting.set(ggAppearanceColorString((r << 16) | (g << 8) | b))
     }
 }
 

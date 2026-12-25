@@ -9,6 +9,9 @@ import GGSettingsUI
 
 /// Programmatic pill renderer + live settings preview for «Бейдж под островом».
 enum GGIslandBadgeRenderer {
+    /// Physical Dynamic Island capsule size on iPhone 14 Pro / 15 / 16 / 17 (inset 2 pt inside 126×37).
+    static let exactIslandSize = CGSize(width: 122.0, height: 34.0)
+
     struct Configuration: Equatable {
         var enabled: Bool
         var mode: String
@@ -17,11 +20,20 @@ enum GGIslandBadgeRenderer {
         var showAtSign: Bool
         var themeMode: String
         var bgColorHex: String
+        var textColorHex: String
+        var fitIsland: Bool
+        var scale: Double
+        var logoScale: Double
+        var fontSize: Double
+        var border: Bool
         var accountUsername: String?
         var accountDisplayName: String?
         var appIsDark: Bool
 
-        static func current(accountPeer: EnginePeer?, appIsDark: Bool) -> Configuration {
+        static func current(accountPeer: EnginePeer?, appIsDark: Bool, menuContext: GGMenuContext? = nil) -> Configuration {
+            let scale = menuContext?.draftValue(forKey: InterfaceSettings.islandBadgeScale.key) ?? InterfaceSettings.islandBadgeScale.value
+            let logoScale = menuContext?.draftValue(forKey: InterfaceSettings.islandBadgeLogoScale.key) ?? InterfaceSettings.islandBadgeLogoScale.value
+            let fontSize = menuContext?.draftValue(forKey: InterfaceSettings.islandBadgeFontSize.key) ?? InterfaceSettings.islandBadgeFontSize.value
             return Configuration(
                 enabled: InterfaceSettings.islandBadge.value,
                 mode: InterfaceSettings.islandBadgeMode.value,
@@ -30,6 +42,12 @@ enum GGIslandBadgeRenderer {
                 showAtSign: InterfaceSettings.islandBadgeShowAtSign.value,
                 themeMode: InterfaceSettings.islandBadgeTheme.value,
                 bgColorHex: InterfaceSettings.islandBadgeBgColor.value,
+                textColorHex: InterfaceSettings.islandBadgeTextColor.value,
+                fitIsland: InterfaceSettings.islandBadgeFitIsland.value,
+                scale: scale,
+                logoScale: logoScale,
+                fontSize: fontSize,
+                border: InterfaceSettings.islandBadgeBorder.value,
                 accountUsername: accountPeer?.addressName,
                 accountDisplayName: accountPeer?.compactDisplayTitle,
                 appIsDark: appIsDark
@@ -49,6 +67,14 @@ enum GGIslandBadgeRenderer {
     }
 
     static func hexString(from color: UIColor) -> String {
+        if let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+           let converted = color.cgColor.converted(to: srgb, intent: .defaultIntent, options: nil),
+           let comps = converted.components, comps.count >= 3 {
+            let ri = max(0, min(255, Int(round(max(0.0, min(1.0, comps[0])) * 255.0))))
+            let gi = max(0, min(255, Int(round(max(0.0, min(1.0, comps[1])) * 255.0))))
+            let bi = max(0, min(255, Int(round(max(0.0, min(1.0, comps[2])) * 255.0))))
+            return String(format: "%02X%02X%02X", ri, gi, bi)
+        }
         var r: CGFloat = 0.0
         var g: CGFloat = 0.0
         var b: CGFloat = 0.0
@@ -60,13 +86,19 @@ enum GGIslandBadgeRenderer {
             g = w
             b = w
         }
-        let ri = max(0, min(255, Int(round(r * 255.0))))
-        let gi = max(0, min(255, Int(round(g * 255.0))))
-        let bi = max(0, min(255, Int(round(b * 255.0))))
+        let ri = max(0, min(255, Int(round(max(0.0, min(1.0, r)) * 255.0))))
+        let gi = max(0, min(255, Int(round(max(0.0, min(1.0, g)) * 255.0))))
+        let bi = max(0, min(255, Int(round(max(0.0, min(1.0, b)) * 255.0))))
         return String(format: "%02X%02X%02X", ri, gi, bi)
     }
 
     private static func isLightColor(_ color: UIColor) -> Bool {
+        if let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+           let converted = color.cgColor.converted(to: srgb, intent: .defaultIntent, options: nil),
+           let comps = converted.components, comps.count >= 3 {
+            let lum = 0.2126 * comps[0] + 0.7152 * comps[1] + 0.0722 * comps[2]
+            return lum > 0.52
+        }
         var r: CGFloat = 0.0
         var g: CGFloat = 0.0
         var b: CGFloat = 0.0
@@ -78,48 +110,80 @@ enum GGIslandBadgeRenderer {
             g = w
             b = w
         }
-        let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        return luminance > 0.52
+        return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.52
     }
 
-    private static func resolveColors(themeMode: String, bgColorHex: String, appIsDark: Bool) -> (background: UIColor, foreground: UIColor) {
+    private static func resolveColors(themeMode: String, bgColorHex: String, textColorHex: String, appIsDark: Bool) -> (background: UIColor, foreground: UIColor, isLightBg: Bool) {
+        let bg: UIColor
+        let autoFg: UIColor
         switch themeMode {
         case "light":
-            return (.white, UIColor(rgb: 0x111113))
+            bg = .white
+            autoFg = UIColor(rgb: 0x111113)
         case "auto":
             if appIsDark {
-                return (.black, .white)
+                bg = .black
+                autoFg = .white
             } else {
-                return (.white, UIColor(rgb: 0x111113))
+                bg = .white
+                autoFg = UIColor(rgb: 0x111113)
             }
         case "custom":
             let rgb = GGIslandBadgeRenderer.parseHex(bgColorHex) ?? 0x1C1C1E
-            let bg = UIColor(rgb: rgb)
-            let fg: UIColor = GGIslandBadgeRenderer.isLightColor(bg) ? UIColor(rgb: 0x111113) : .white
-            return (bg, fg)
+            bg = UIColor(rgb: rgb)
+            autoFg = GGIslandBadgeRenderer.isLightColor(bg) ? UIColor(rgb: 0x111113) : .white
         default:
-            return (.black, .white)
+            bg = .black
+            autoFg = .white
         }
+        let fg: UIColor
+        if let customTextRGB = GGIslandBadgeRenderer.parseHex(textColorHex) {
+            fg = UIColor(rgb: customTextRGB)
+        } else {
+            fg = autoFg
+        }
+        return (bg, fg, GGIslandBadgeRenderer.isLightColor(bg))
     }
 
     static func render(_ config: Configuration) -> (image: UIImage, size: CGSize)? {
+        let scaleFactor = CGFloat(max(0.75, min(1.65, config.scale / 100.0)))
+        let logoFactor = CGFloat(max(0.7, min(1.65, config.logoScale / 100.0)))
+
         if config.mode == "studio" || (config.mode == "ghostgram" && GGBadgeStore.isValidId(config.selection)) {
             if let image = GGBadgeStore.shared.image(selection: config.selection) {
-                return (image, GGBadgeDocument.canvasSize)
+                let targetSize: CGSize
+                if config.fitIsland {
+                    targetSize = GGIslandBadgeRenderer.exactIslandSize
+                } else {
+                    targetSize = CGSize(
+                        width: round(GGBadgeDocument.canvasSize.width * scaleFactor),
+                        height: round(GGBadgeDocument.canvasSize.height * scaleFactor)
+                    )
+                }
+                return (image, targetSize)
             }
             return nil
         }
 
-        let colors = GGIslandBadgeRenderer.resolveColors(themeMode: config.themeMode, bgColorHex: config.bgColorHex, appIsDark: config.appIsDark)
-        let height: CGFloat = 22.0
+        let colors = GGIslandBadgeRenderer.resolveColors(
+            themeMode: config.themeMode,
+            bgColorHex: config.bgColorHex,
+            textColorHex: config.textColorHex,
+            appIsDark: config.appIsDark
+        )
+        let baseHeight: CGFloat = config.fitIsland ? GGIslandBadgeRenderer.exactIslandSize.height : round(24.0 * scaleFactor)
+        let borderColor: UIColor? = config.border
+            ? (colors.isLightBg ? UIColor(white: 0.0, alpha: 0.16) : UIColor(white: 1.0, alpha: 0.24))
+            : nil
 
         switch config.mode {
         case "logoOnly":
-            let size = CGSize(width: 54.0, height: height)
-            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, drawContent: { rect, ctx in
+            let width: CGFloat = config.fitIsland ? GGIslandBadgeRenderer.exactIslandSize.width : round(54.0 * scaleFactor)
+            let size = CGSize(width: width, height: baseHeight)
+            let iconSide = min(size.height - 6.0, round(15.0 * logoFactor * (config.fitIsland ? 1.2 : scaleFactor)))
+            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect, ctx in
                 if let ghost = UIImage(bundleImageName: "GGSettingsUI/Ghost"), let tinted = generateTintedImage(image: ghost, color: colors.foreground) {
-                    let side: CGFloat = 14.0
-                    let target = CGRect(x: floor((rect.width - side) * 0.5), y: floor((rect.height - side) * 0.5), width: side, height: side)
+                    let target = CGRect(x: floor((rect.width - iconSide) * 0.5), y: floor((rect.height - iconSide) * 0.5), width: iconSide, height: iconSide)
                     UIGraphicsPushContext(ctx)
                     tinted.draw(in: target)
                     UIGraphicsPopContext()
@@ -144,48 +208,44 @@ enum GGIslandBadgeRenderer {
                 rawText = trimmed.isEmpty ? "GhostGram" : trimmed
             }
 
-            let font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+            let displayString = config.showAtSign ? "@\(rawText)" : rawText
+            let effectiveFontSize = CGFloat(max(8.5, min(16.0, config.fontSize))) * (config.fitIsland ? 1.05 : min(1.3, max(0.9, scaleFactor)))
+            let font = UIFont.systemFont(ofSize: effectiveFontSize, weight: .semibold)
             let paragraphStyle = NSMutableParagraphStyle()
             paragraphStyle.lineBreakMode = .byTruncatingTail
-            paragraphStyle.alignment = .left
-            let attributes: [NSAttributedString.Key: Any] = [
+            paragraphStyle.alignment = .center
+
+            let attributed = NSMutableAttributedString(string: displayString, attributes: [
                 .font: font,
                 .foregroundColor: colors.foreground,
                 .paragraphStyle: paragraphStyle
-            ]
-            let attributed = NSAttributedString(string: rawText, attributes: attributes)
-            let measuredText = attributed.boundingRect(with: CGSize(width: 200.0, height: height), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).size
+            ])
+            if config.showAtSign && displayString.hasPrefix("@") {
+                attributed.addAttribute(.foregroundColor, value: colors.foreground.withAlphaComponent(0.72), range: NSRange(location: 0, length: 1))
+                attributed.addAttribute(.kern, value: CGFloat(0.6), range: NSRange(location: 0, length: 1))
+            }
 
-            let iconSide: CGFloat = config.showAtSign ? 13.0 : 0.0
-            let iconGap: CGFloat = config.showAtSign ? 4.0 : 0.0
-            let horizontalPadding: CGFloat = 9.0
-            let idealWidth = horizontalPadding * 2.0 + iconSide + iconGap + ceil(measuredText.width)
-            let pillWidth = max(62.0, min(124.0, idealWidth))
-            let size = CGSize(width: pillWidth, height: height)
+            let measuredText = attributed.boundingRect(with: CGSize(width: 240.0, height: baseHeight), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).size
+            let horizontalPadding: CGFloat = config.fitIsland ? 12.0 : round(11.0 * scaleFactor)
+            let pillWidth: CGFloat
+            if config.fitIsland {
+                pillWidth = GGIslandBadgeRenderer.exactIslandSize.width
+            } else {
+                let idealWidth = horizontalPadding * 2.0 + ceil(measuredText.width)
+                pillWidth = max(round(68.0 * scaleFactor), min(168.0, idealWidth))
+            }
+            let size = CGSize(width: pillWidth, height: baseHeight)
 
-            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, drawContent: { rect, ctx in
-                let maxTextWidth = max(12.0, rect.width - horizontalPadding * 2.0 - iconSide - iconGap)
-                let drawTextWidth = min(ceil(measuredText.width), maxTextWidth)
-                let totalContentWidth = iconSide + iconGap + drawTextWidth
-                var x = floor((rect.width - totalContentWidth) * 0.5)
-
-                UIGraphicsPushContext(ctx)
-                if config.showAtSign {
-                    let circleRect = CGRect(x: x, y: floor((rect.height - iconSide) * 0.5), width: iconSide, height: iconSide)
-                    let symbolConfig = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
-                    if let atSymbol = UIImage(systemName: "at.circle", withConfiguration: symbolConfig)?.withTintColor(colors.foreground, renderingMode: .alwaysOriginal) {
-                        atSymbol.draw(in: circleRect)
-                    } else {
-                        let atAttr: [NSAttributedString.Key: Any] = [
-                            .font: UIFont.systemFont(ofSize: 10.5, weight: .bold),
-                            .foregroundColor: colors.foreground
-                        ]
-                        ("@" as NSString).draw(in: circleRect, withAttributes: atAttr)
-                    }
-                    x += iconSide + iconGap
-                }
+            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect, ctx in
+                let maxTextWidth = max(12.0, rect.width - horizontalPadding * 2.0)
                 let textHeight = ceil(font.lineHeight)
-                let textRect = CGRect(x: x, y: floor((rect.height - textHeight) * 0.5), width: drawTextWidth, height: textHeight)
+                let textRect = CGRect(
+                    x: floor((rect.width - maxTextWidth) * 0.5),
+                    y: floor((rect.height - textHeight) * 0.5),
+                    width: maxTextWidth,
+                    height: textHeight
+                )
+                UIGraphicsPushContext(ctx)
                 attributed.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
                 UIGraphicsPopContext()
             }) else {
@@ -194,19 +254,31 @@ enum GGIslandBadgeRenderer {
             return (image, size)
 
         default:
-            // "ghostgram" mode: Ghost silhouette + "GHOSTGRAM"
-            let size = GGBadgeDocument.canvasSize
-            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, drawContent: { rect, ctx in
-                let font = UIFont.systemFont(ofSize: 9.0, weight: .bold)
-                let title = NSAttributedString(string: "GHOSTGRAM", attributes: [
-                    .font: font,
-                    .foregroundColor: colors.foreground,
-                    .kern: CGFloat(0.25)
-                ])
-                let textSize = title.size()
-                let iconSide: CGFloat = 13.0
-                let gap: CGFloat = 4.0
-                let totalWidth = iconSide + gap + ceil(textSize.width)
+            // "ghostgram" mode: proportional Ghost icon + balanced "GHOSTGRAM" label
+            let effectiveFontSize = CGFloat(max(8.5, min(14.5, config.fontSize * 0.92))) * (config.fitIsland ? 1.0 : min(1.25, max(0.88, scaleFactor)))
+            let font = UIFont.systemFont(ofSize: effectiveFontSize, weight: .bold)
+            let title = NSAttributedString(string: "GHOSTGRAM", attributes: [
+                .font: font,
+                .foregroundColor: colors.foreground,
+                .kern: CGFloat(0.45)
+            ])
+            let textSize = title.size()
+            let iconSide = min(baseHeight - 6.0, round(max(14.0, font.capHeight * 1.48) * logoFactor))
+            let gap: CGFloat = round(5.0 * min(1.3, max(0.9, scaleFactor)))
+            let horizontalPadding: CGFloat = config.fitIsland ? 10.0 : round(10.0 * scaleFactor)
+            let contentWidth = iconSide + gap + ceil(textSize.width)
+            let pillWidth: CGFloat
+            if config.fitIsland {
+                pillWidth = GGIslandBadgeRenderer.exactIslandSize.width
+            } else {
+                pillWidth = max(round(108.0 * scaleFactor), min(176.0, contentWidth + horizontalPadding * 2.0))
+            }
+            let size = CGSize(width: pillWidth, height: baseHeight)
+
+            guard let image = GGIslandBadgeRenderer.drawPill(size: size, background: colors.background, borderColor: borderColor, drawContent: { rect, ctx in
+                let availableContent = rect.width - horizontalPadding * 2.0
+                let drawTextWidth = min(ceil(textSize.width), max(12.0, availableContent - iconSide - gap))
+                let totalWidth = iconSide + gap + drawTextWidth
                 let startX = floor((rect.width - totalWidth) * 0.5)
 
                 UIGraphicsPushContext(ctx)
@@ -214,7 +286,13 @@ enum GGIslandBadgeRenderer {
                     tinted.draw(in: CGRect(x: startX, y: floor((rect.height - iconSide) * 0.5), width: iconSide, height: iconSide))
                 }
                 let textHeight = ceil(font.lineHeight)
-                title.draw(in: CGRect(x: startX + iconSide + gap, y: floor((rect.height - textHeight) * 0.5), width: ceil(textSize.width), height: textHeight))
+                let textRect = CGRect(
+                    x: startX + iconSide + gap,
+                    y: floor((rect.height - textHeight) * 0.5),
+                    width: drawTextWidth,
+                    height: textHeight
+                )
+                title.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
                 UIGraphicsPopContext()
             }) else {
                 return nil
@@ -223,7 +301,7 @@ enum GGIslandBadgeRenderer {
         }
     }
 
-    private static func drawPill(size: CGSize, background: UIColor, drawContent: (CGRect, CGContext) -> Void) -> UIImage? {
+    private static func drawPill(size: CGSize, background: UIColor, borderColor: UIColor?, drawContent: (CGRect, CGContext) -> Void) -> UIImage? {
         let rendererFormat = UIGraphicsImageRendererFormat()
         rendererFormat.scale = 3.0
         rendererFormat.opaque = false
@@ -237,15 +315,23 @@ enum GGIslandBadgeRenderer {
             path.addClip()
             drawContent(rect, context.cgContext)
             context.cgContext.restoreGState()
+            if let borderColor {
+                let insetRect = rect.insetBy(dx: 0.5, dy: 0.5)
+                let borderPath = UIBezierPath(roundedRect: insetRect, cornerRadius: insetRect.height * 0.5)
+                borderColor.setStroke()
+                borderPath.lineWidth = 1.0
+                borderPath.stroke()
+            }
         }
     }
 }
 
-/// Live preview of the Dynamic Island badge inside Settings -> Оформление -> Иконки.
+/// Live preview of the Dynamic Island badge inside the dedicated «Бейдж под островом» screen.
 final class GGIslandBadgePreviewView: UIView, GGMenuPreviewView {
     private let cardView = UIView()
     private let timeLabel = UILabel()
     private let statusIconsView = UIImageView()
+    private let islandOutlineLayer = CAShapeLayer()
     private let badgeImageView = UIImageView()
     private let hiddenLabel = UILabel()
     private var lastConfig: GGIslandBadgeRenderer.Configuration?
@@ -267,14 +353,19 @@ final class GGIslandBadgePreviewView: UIView, GGMenuPreviewView {
         self.statusIconsView.contentMode = .scaleAspectFit
         self.cardView.addSubview(self.statusIconsView)
 
+        self.islandOutlineLayer.fillColor = UIColor.clear.cgColor
+        self.islandOutlineLayer.lineWidth = 1.0
+        self.islandOutlineLayer.lineDashPattern = [3, 3]
+        self.cardView.layer.addSublayer(self.islandOutlineLayer)
+
         self.badgeImageView.contentMode = .scaleAspectFit
         self.badgeImageView.layer.shadowColor = UIColor.black.cgColor
-        self.badgeImageView.layer.shadowOpacity = 0.14
+        self.badgeImageView.layer.shadowOpacity = 0.16
         self.badgeImageView.layer.shadowRadius = 4.0
         self.badgeImageView.layer.shadowOffset = CGSize(width: 0.0, height: 1.0)
         self.cardView.addSubview(self.badgeImageView)
 
-        self.hiddenLabel.font = UIFont.systemFont(ofSize: 11.0, weight: .medium)
+        self.hiddenLabel.font = UIFont.systemFont(ofSize: 12.0, weight: .medium)
         self.hiddenLabel.textAlignment = .center
         self.cardView.addSubview(self.hiddenLabel)
     }
@@ -294,11 +385,13 @@ final class GGIslandBadgePreviewView: UIView, GGMenuPreviewView {
         self.timeLabel.textColor = statusTint
         self.hiddenLabel.textColor = theme.list.itemSecondaryTextColor
         self.hiddenLabel.text = GGStrings.Interface.Badge.previewHidden
+        self.islandOutlineLayer.strokeColor = (isDark ? UIColor(white: 1.0, alpha: 0.28) : UIColor(white: 0.0, alpha: 0.22)).cgColor
 
         let symbolConfig = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
         self.statusIconsView.image = UIImage(systemName: "wifi", withConfiguration: symbolConfig)?.withTintColor(statusTint, renderingMode: .alwaysOriginal)
 
-        let config = GGIslandBadgeRenderer.Configuration.current(accountPeer: context.accountPeer, appIsDark: isDark)
+        let config = GGIslandBadgeRenderer.Configuration.current(accountPeer: context.accountPeer, appIsDark: isDark, menuContext: context)
+        self.islandOutlineLayer.isHidden = !config.enabled || !config.fitIsland
         if config != self.lastConfig {
             self.lastConfig = config
             if config.enabled, let result = GGIslandBadgeRenderer.render(config) {
@@ -323,7 +416,7 @@ final class GGIslandBadgePreviewView: UIView, GGMenuPreviewView {
     private func layoutElements() {
         let bounds = self.bounds
         let cardInset: CGFloat = 16.0
-        let cardHeight: CGFloat = min(64.0, max(48.0, bounds.height - 20.0))
+        let cardHeight: CGFloat = min(84.0, max(58.0, bounds.height - 20.0))
         let cardFrame = CGRect(
             x: cardInset,
             y: floor((bounds.height - cardHeight) * 0.5),
@@ -334,12 +427,24 @@ final class GGIslandBadgePreviewView: UIView, GGMenuPreviewView {
 
         let midY = floor(cardFrame.height * 0.5)
         let timeSize = self.timeLabel.sizeThatFits(CGSize(width: 80.0, height: 24.0))
-        self.timeLabel.frame = CGRect(x: 20.0, y: floor(midY - timeSize.height * 0.5), width: timeSize.width, height: timeSize.height)
+        self.timeLabel.frame = CGRect(x: 18.0, y: floor(midY - timeSize.height * 0.5), width: timeSize.width, height: timeSize.height)
 
         let iconSize = CGSize(width: 18.0, height: 14.0)
-        self.statusIconsView.frame = CGRect(x: cardFrame.width - 20.0 - iconSize.width, y: floor(midY - iconSize.height * 0.5), width: iconSize.width, height: iconSize.height)
+        self.statusIconsView.frame = CGRect(x: cardFrame.width - 18.0 - iconSize.width, y: floor(midY - iconSize.height * 0.5), width: iconSize.width, height: iconSize.height)
 
-        let badgeSize = self.renderedSize
+        let islandSize = CGSize(width: 126.0, height: 37.0)
+        let islandRect = CGRect(
+            x: floor((cardFrame.width - islandSize.width) * 0.5),
+            y: floor(midY - islandSize.height * 0.5),
+            width: islandSize.width,
+            height: islandSize.height
+        )
+        self.islandOutlineLayer.path = UIBezierPath(roundedRect: islandRect, cornerRadius: islandSize.height * 0.5).cgPath
+
+        let maxPreviewW = max(60.0, cardFrame.width - 130.0)
+        let maxPreviewH = cardFrame.height - 14.0
+        let scaleDown = min(1.0, min(maxPreviewW / max(1.0, self.renderedSize.width), maxPreviewH / max(1.0, self.renderedSize.height)))
+        let badgeSize = CGSize(width: floor(self.renderedSize.width * scaleDown), height: floor(self.renderedSize.height * scaleDown))
         self.badgeImageView.frame = CGRect(
             x: floor((cardFrame.width - badgeSize.width) * 0.5),
             y: floor(midY - badgeSize.height * 0.5),
@@ -354,24 +459,5 @@ final class GGIslandBadgePreviewView: UIView, GGMenuPreviewView {
             width: hiddenSize.width,
             height: hiddenSize.height
         )
-    }
-}
-
-var ggIslandBadgeBgColorKey: UInt8 = 0
-
-final class GGIslandBadgeBgColorDelegate: NSObject, UIColorPickerViewControllerDelegate {
-    private var didPick = false
-
-    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
-        self.didPick = true
-        if !continuously {
-            InterfaceSettings.islandBadgeBgColor.set(GGIslandBadgeRenderer.hexString(from: color))
-        }
-    }
-
-    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
-        if self.didPick {
-            InterfaceSettings.islandBadgeBgColor.set(GGIslandBadgeRenderer.hexString(from: viewController.selectedColor))
-        }
     }
 }

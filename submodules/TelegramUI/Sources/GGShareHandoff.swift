@@ -9,6 +9,8 @@ import LegacyMediaPickerUI
 /// Handles `ghostgramv2://share-handoff` and `tg://gg-share-handoff` launched by the Share Extension
 /// when running under a sideloaded certificate without an App Group container.
 enum GGShareHandoff {
+    private static var lastHandledAt: TimeInterval = 0.0
+
     private struct ManifestItem: Codable {
         var index: Int
         var kind: String
@@ -26,20 +28,42 @@ enum GGShareHandoff {
         var text: String?
     }
 
+    static func handlePendingPasteboardIfPresent(context: AccountContext, navigationController: NavigationController) {
+        let now = CACurrentMediaTime()
+        guard now - GGShareHandoff.lastHandledAt > 1.5 else {
+            return
+        }
+        guard UIPasteboard.general.contains(pasteboardTypes: ["org.ghostgram.share.manifest"]) else {
+            return
+        }
+        GGShareHandoff.presentFromPasteboard(context: context, navigationController: navigationController)
+    }
+
     static func handleURL(_ url: URL, context: AccountContext, navigationController: NavigationController) -> Bool {
         let scheme = url.scheme?.lowercased() ?? ""
         let host = url.host?.lowercased() ?? ""
-        let isHandoff = (scheme == "ghostgramv2" && host == "share-handoff") || (scheme == "tg" && host == "gg-share-handoff")
+        let isHandoff = (
+            (scheme == "ghostgram" || scheme == "ghostgramv2" || scheme == "gg") && host == "share-handoff"
+        ) || (scheme == "tg" && host == "gg-share-handoff")
         guard isHandoff else {
             return false
         }
+        GGShareHandoff.presentFromPasteboard(context: context, navigationController: navigationController)
+        return true
+    }
 
+    private static func presentFromPasteboard(context: AccountContext, navigationController: NavigationController) {
+        let now = CACurrentMediaTime()
+        guard now - GGShareHandoff.lastHandledAt > 1.5 else {
+            return
+        }
         let pasteboard = UIPasteboard.general
         guard let manifestData = pasteboard.data(forPasteboardType: "org.ghostgram.share.manifest"),
               let manifest = try? JSONDecoder().decode([ManifestItem].self, from: manifestData),
               !manifest.isEmpty else {
-            return true
+            return
         }
+        GGShareHandoff.lastHandledAt = now
 
         let stagingRoot = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
             .appendingPathComponent("gg-share-handoff", isDirectory: true)
@@ -73,7 +97,7 @@ enum GGShareHandoff {
         }
 
         guard !staged.isEmpty else {
-            return true
+            return
         }
 
         let controller = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(

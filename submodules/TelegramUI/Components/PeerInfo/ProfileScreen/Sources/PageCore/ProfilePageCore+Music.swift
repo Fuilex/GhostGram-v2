@@ -190,10 +190,16 @@ extension ProfilePageCore {
     /// This peer's player moved on without the island's look changing (a tick, a seek): the island alone.
     func musicStatusChanged() {
         self.updateMusicPulse()
-        guard let island = self.musicIslandView, let handler = self.controller?.musicHandler else {
+        guard let handler = self.controller?.musicHandler else {
             return
         }
-        island.updateStatus(session: handler.session, status: handler.status)
+        if let island = self.musicIslandView {
+            island.updateStatus(session: handler.session, status: handler.status)
+        }
+        if let largeCard = self.largeMusicCardView {
+            let playing = (handler.session?.isThisPeer == true && handler.session?.isPlaying == true)
+            largeCard.setPlaying(playing)
+        }
     }
 
     /// A track's island text (P §2.1, today's): the title or the file's name or "Unknown Track"; the performer or
@@ -344,6 +350,36 @@ extension ProfilePageCore {
         }
         islandTransition.setFrame(view: island, frame: frame)
         island.update(size: frame.size, content: content, style: ProfileMusicIslandView.Style(ink: ink, tint: tint, isDark: theme.overallDarkAppearance, fill: fill), session: handler.session, status: handler.status, transition: islandTransition)
+    }
+
+    /// GHOST: Large customizable music card for Profile v2 (`profileMusicDisplay == "large"`).
+    func updateLargeMusicCard(frame: CGRect?, track: TelegramMediaFile?, content: ProfileMusicIslandView.Content?, peer: EnginePeer?, theme: PresentationTheme, transition: ComponentTransition) {
+        guard let context = self.context, let frame, let track, let content, let handler = self.controller?.musicHandler else {
+            if let card = self.largeMusicCardView {
+                self.largeMusicCardView = nil
+                card.removeFromSuperview()
+            }
+            return
+        }
+        var cardTransition = transition
+        let card: GGProfileV2MusicCardView
+        if let current = self.largeMusicCardView {
+            card = current
+        } else {
+            card = GGProfileV2MusicCardView(frame: frame)
+            card.onTap = { [weak handler] in
+                handler?.tap(justScrubbed: false)
+            }
+            card.onLongPress = { [weak handler] in
+                handler?.openPlaylist()
+            }
+            self.insertIntoPageContent(card)
+            self.largeMusicCardView = card
+            cardTransition = .immediate
+        }
+        let isPlaying = (handler.session?.isThisPeer == true && handler.session?.isPlaying == true)
+        cardTransition.setFrame(view: card, frame: frame)
+        card.update(context: context, peer: peer, file: track, title: content.title, artist: content.artist, isPlaying: isPlaying, theme: theme, size: frame.size)
     }
 
     func setGiftOrbitsVisible(_ visible: Bool) {

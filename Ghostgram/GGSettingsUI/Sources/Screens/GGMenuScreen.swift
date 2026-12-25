@@ -106,6 +106,7 @@ final class GGMenuScreenArguments {
 
 /// The project's public chats: shown on the root and in «О приложении».
 let ggMenuLinks: [(id: String, url: String, username: String, icon: GGMenuIcon)] = [
+    (id: "developer", url: "https://t.me/frayserboy1", username: "@frayserboy1 (8365000450)", icon: .bundle("Chat/Context Menu/Message")),
     (id: "channel", url: "https://t.me/ghostgrama", username: "@ghostgrama", icon: .bundle("Chat/Context Menu/Channels")),
     (id: "chat", url: "https://t.me/ghostgramchat", username: "@ghostgramchat", icon: .bundle("Chat/Context Menu/Groups")),
     (id: "forum", url: "https://t.me/ghostgramforum", username: "@ghostgramforum", icon: .bundle("Chat/Context Menu/Replies"))
@@ -113,6 +114,8 @@ let ggMenuLinks: [(id: String, url: String, username: String, icon: GGMenuIcon)]
 
 func ggMenuLinkTitle(_ id: String) -> String {
     switch id {
+    case "developer":
+        return GGStrings.Menu.Root.developer
     case "channel":
         return GGStrings.Menu.Root.channel
     case "chat":

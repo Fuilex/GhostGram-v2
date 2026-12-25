@@ -56,6 +56,9 @@ extension ProfilePageCore {
             if let island = self.musicIslandView, !island.isHidden, island.bounds.contains(view.convert(point, to: island)) {
                 return false
             }
+            if let card = self.largeMusicCardView, !card.isHidden, card.bounds.contains(view.convert(point, to: card)) {
+                return false
+            }
             return orbits.isInSpinArea(view.convert(point, to: orbits.frontContainer))
         }
         view.addGestureRecognizer(giftsRecognizer)

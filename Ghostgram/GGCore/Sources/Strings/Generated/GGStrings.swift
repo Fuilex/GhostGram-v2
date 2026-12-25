@@ -1384,6 +1384,31 @@ public enum GGStrings {
         }
 
         public enum Profile {
+            /// Moves the active audio bar into a floating Liquid Glass mini-player above the dock bar with scroll-driven spring motion and replaces the audio player open tr...
+            public static var betaDockFooter: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.betaDockFooter")
+            }
+
+            /// Beta: Dock mini-player
+            public static var betaDockHeader: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.betaDockHeader")
+            }
+
+            /// Floating mini-player in the dock bar and fluid spring player transition
+            public static var betaDockInfo: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.betaDockInfo")
+            }
+
+            /// beta dock mini player spotify qiwi spring animation tabbar
+            public static var betaDockKeywords: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.betaDockKeywords")
+            }
+
+            /// Dock Mini-Player (Beta)
+            public static var betaDockToggle: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.betaDockToggle")
+            }
+
             /// Channel created
             public static var channelCreatedLabel: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.channelCreatedLabel")
@@ -1449,9 +1474,49 @@ public enum GGStrings {
                 return GGLocalization.shared.format("appearance.profile.memberJoinedLabel", [("chat", chat)])
             }
 
+            /// Equalizer
+            public static var musicAnimEqualizer: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicAnimEqualizer")
+            }
+
+            /// Playback animation
+            public static var musicAnimHeader: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicAnimHeader")
+            }
+
+            /// Off
+            public static var musicAnimNone: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicAnimNone")
+            }
+
+            /// Artwork pulse
+            public static var musicAnimPulse: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicAnimPulse")
+            }
+
+            /// Spinning vinyl
+            public static var musicAnimVinyl: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicAnimVinyl")
+            }
+
+            /// Light wave
+            public static var musicAnimWave: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicAnimWave")
+            }
+
+            /// Animation while playing
+            public static var musicAnimation: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicAnimation")
+            }
+
             /// Large card style
             public static var musicCardStyle: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.musicCardStyle")
+            }
+
+            /// Blur
+            public static var musicCardStyleBlur: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicCardStyleBlur")
             }
 
             /// Liquid glass
@@ -1459,9 +1524,29 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.musicCardStyleGlass")
             }
 
+            /// Gradient
+            public static var musicCardStyleGradient: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicCardStyleGradient")
+            }
+
             /// Telegram
             public static var musicCardStyleTelegram: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.musicCardStyleTelegram")
+            }
+
+            /// Corner radius
+            public static var musicCornerRadius: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicCornerRadius")
+            }
+
+            /// Custom emoji
+            public static var musicCustomEmoji: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicCustomEmoji")
+            }
+
+            /// Enter one or more emoji for the background pattern.
+            public static var musicCustomEmojiHint: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicCustomEmojiHint")
             }
 
             /// Profile track display
@@ -1479,19 +1564,69 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.musicDisplayLarge")
             }
 
-            /// Choose how saved tracks appear in profiles (with album artwork in large card mode) and toggle Telegram experimental Player v2.
+            /// Works in both classic profiles and Profile v2. Shows album artwork, background style and playback animation.
             public static var musicFooter: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.musicFooter")
             }
 
-            /// Music and player
-            public static var musicHeader: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.musicHeader")
+            /// Gradient color 1
+            public static var musicGradientColor1: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicGradientColor1")
+            }
+
+            /// Gradient color 2
+            public static var musicGradientColor2: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicGradientColor2")
+            }
+
+            /// Reset gradient colors
+            public static var musicGradientReset: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicGradientReset")
             }
 
             /// music track profile album cover artwork card glass
             public static var musicKeywords: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.musicKeywords")
+            }
+
+            /// Background pattern
+            public static var musicPattern: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicPattern")
+            }
+
+            /// Auto (Planes / Premium)
+            public static var musicPatternAuto: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicPatternAuto")
+            }
+
+            /// Custom emoji
+            public static var musicPatternCustom: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicPatternCustom")
+            }
+
+            /// In Auto mode, regular profiles show Telegram paper planes, while Telegram Premium profiles with custom icons automatically show their profile icons.
+            public static var musicPatternFooter: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicPatternFooter")
+            }
+
+            /// Background pattern & icons
+            public static var musicPatternHeader: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicPatternHeader")
+            }
+
+            /// None
+            public static var musicPatternNone: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicPatternNone")
+            }
+
+            /// Pattern opacity
+            public static var musicPatternOpacity: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicPatternOpacity")
+            }
+
+            /// Telegram planes
+            public static var musicPatternPlanes: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.musicPatternPlanes")
             }
 
             /// Contact
@@ -1502,21 +1637,6 @@ public enum GGStrings {
             /// Mutual contact
             public static var mutualContactValue: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.mutualContactValue")
-            }
-
-            /// Player v2
-            public static var playerV2: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.playerV2")
-            }
-
-            /// Experimental Telegram audio player from Debug Settings
-            public static var playerV2Info: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.playerV2Info")
-            }
-
-            /// player v2 music audio debug experimental
-            public static var playerV2Keywords: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.playerV2Keywords")
             }
 
             /// Show data center
@@ -7457,6 +7577,16 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.badge.backgroundSolid")
             }
 
+            /// Badge size
+            public static var badgeSize: Swift.String {
+                return GGLocalization.shared.string("interface.badge.badgeSize")
+            }
+
+            /// Subtle border
+            public static var border: Swift.String {
+                return GGLocalization.shared.string("interface.badge.border")
+            }
+
             /// Ghostgram
             public static var bundledName: Swift.String {
                 return GGLocalization.shared.string("interface.badge.bundledName")
@@ -7547,6 +7677,21 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.badge.fit")
             }
 
+            /// Match Dynamic Island size
+            public static var fitIsland: Swift.String {
+                return GGLocalization.shared.string("interface.badge.fitIsland")
+            }
+
+            /// Matches the exact size of the Dynamic Island cutout so it stays hidden during normal use and appears only on screenshots.
+            public static var fitIslandFooter: Swift.String {
+                return GGLocalization.shared.string("interface.badge.fitIslandFooter")
+            }
+
+            /// Hides exactly under the Dynamic Island cutout
+            public static var fitIslandInfo: Swift.String {
+                return GGLocalization.shared.string("interface.badge.fitIslandInfo")
+            }
+
             /// Font
             public static var font: Swift.String {
                 return GGLocalization.shared.string("interface.badge.font")
@@ -7625,6 +7770,11 @@ public enum GGStrings {
             /// Layers
             public static var layersHeader: Swift.String {
                 return GGLocalization.shared.string("interface.badge.layersHeader")
+            }
+
+            /// Logo size
+            public static var logoSize: Swift.String {
+                return GGLocalization.shared.string("interface.badge.logoSize")
             }
 
             /// By height
@@ -7707,6 +7857,11 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.badge.resetPosition")
             }
 
+            /// Reset text color
+            public static var resetTextColor: Swift.String {
+                return GGLocalization.shared.string("interface.badge.resetTextColor")
+            }
+
             /// Rounded font
             public static var roundedFont: Swift.String {
                 return GGLocalization.shared.string("interface.badge.roundedFont")
@@ -7737,9 +7892,19 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.badge.showAtSignInfo")
             }
 
+            /// Size and proportions
+            public static var sizeHeader: Swift.String {
+                return GGLocalization.shared.string("interface.badge.sizeHeader")
+            }
+
             /// Badge Studio
             public static var studioTitle: Swift.String {
                 return GGLocalization.shared.string("interface.badge.studioTitle")
+            }
+
+            /// Colors and border
+            public static var styleHeader: Swift.String {
+                return GGLocalization.shared.string("interface.badge.styleHeader")
             }
 
             /// Text color
@@ -9508,6 +9673,11 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.root.chat")
             }
 
+            /// Message Developer
+            public static var developer: Swift.String {
+                return GGLocalization.shared.string("menu.root.developer")
+            }
+
             /// GhostGram v2 by Fuilex · {version}
             public static func footer(version: Swift.String) -> Swift.String {
                 return GGLocalization.shared.format("menu.root.footer", [("version", version)])
@@ -9716,9 +9886,19 @@ public enum GGStrings {
                     return GGLocalization.shared.string("menu.tab.appearance.icons")
                 }
 
-                /// Icon packs and badge
+                /// Custom icon packs
                 public static var iconsInfo: Swift.String {
                     return GGLocalization.shared.string("menu.tab.appearance.iconsInfo")
+                }
+
+                /// Badge Under the Island
+                public static var islandBadge: Swift.String {
+                    return GGLocalization.shared.string("menu.tab.appearance.islandBadge")
+                }
+
+                /// Style, size, @username and custom text
+                public static var islandBadgeInfo: Swift.String {
+                    return GGLocalization.shared.string("menu.tab.appearance.islandBadgeInfo")
                 }
 
                 /// Messages
@@ -9739,6 +9919,16 @@ public enum GGStrings {
                 /// Tab bar, input field and quick buttons
                 public static var panelsInfo: Swift.String {
                     return GGLocalization.shared.string("menu.tab.appearance.panelsInfo")
+                }
+
+                /// Profile Music & Player
+                public static var profileMusic: Swift.String {
+                    return GGLocalization.shared.string("menu.tab.appearance.profileMusic")
+                }
+
+                /// Track card, backgrounds, animations and Beta dock player
+                public static var profileMusicInfo: Swift.String {
+                    return GGLocalization.shared.string("menu.tab.appearance.profileMusicInfo")
                 }
 
                 /// Profile & Settings
