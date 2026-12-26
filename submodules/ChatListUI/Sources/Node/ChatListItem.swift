@@ -2328,7 +2328,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 self.avatarNode.setPeer(context: item.context, theme: item.baseTheme ?? item.presentationData.theme, peer: avatarPeer, overrideImage: overrideImage, emptyColor: item.presentationData.theme.list.mediaPlaceholderColor, clipStyle: avatarClipStyle, synchronousLoad: synchronousLoads, displayDimensions: CGSize(width: 60.0, height: 60.0))
             }
             
-            if peer.isPremium && peer.id != item.context.account.peerId {
+            if peer.id != item.context.account.peerId && (peer.isPremium || (GGAppearanceSettings.localPremium.value && peer.largeProfileImage?.hasVideo == true)) {
                 let context = item.context
                 self.cachedDataDisposable.set((context.account.postbox.peerView(id: peer.id)
                 |> deliverOnMainQueue).startStrict(next: { [weak self] peerView in

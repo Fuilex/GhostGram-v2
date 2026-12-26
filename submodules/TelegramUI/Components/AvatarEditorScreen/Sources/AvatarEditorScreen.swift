@@ -1,4 +1,5 @@
 import Foundation
+import GGCore
 import UIKit
 import Display
 import AsyncDisplayKit
@@ -1023,7 +1024,7 @@ final class AvatarEditorScreenComponent: Component {
                 transition: transition,
                 component: AnyComponent(BackgroundColorComponent(
                     theme: environment.theme,
-                    isPremium: component.context.isPremium,
+                    isPremium: component.context.isPremium || GGLocalPremium.enabled.value,
                     values: AvatarBackground.defaultBackgrounds,
                     selectedValue: state.selectedBackground,
                     customValue: state.customColor,
@@ -1314,7 +1315,7 @@ final class AvatarEditorScreenComponent: Component {
             }
             
             var isLocked = false
-            if component.peerType != .suggest, !component.context.isPremium {
+            if component.peerType != .suggest, !component.context.isPremium, !GGLocalPremium.enabled.value {
                 if state.selectedBackground.isPremium {
                     isLocked = true
                 }
@@ -1418,7 +1419,7 @@ final class AvatarEditorScreenComponent: Component {
             guard let component = self.component, let state = self.state else {
                 return false
             }
-            if component.peerType != .suggest, !component.context.isPremium {
+            if component.peerType != .suggest, !component.context.isPremium, !GGLocalPremium.enabled.value {
                 if state.selectedBackground.isPremium {
                     return true
                 }

@@ -71,7 +71,7 @@ final class GGLocalNotificationDispatcher {
                 return
             }
             let content = UNMutableNotificationContent()
-            content.title = "GhostGram v2"
+            content.title = "Ghostgram"
             content.body = GGStrings.SideloadPush.Test.localBody
             content.sound = .default
             content.threadIdentifier = "gg.sideload.test"
