@@ -1,7 +1,7 @@
 {
   "sending.hyperlink.notFound": "Профіль не знайдено. Вкажіть користувача, якого бачить цей акаунт, інакше посилання не дійде.",
   "sending.hyperlink.notUser": "Посиланням може бути лише профіль користувача.",
-  "sending.hyperlink.promptText": "Профіль, на який вестимуть ваші повідомлення. Порожнє поле — прибрати.",
+  "sending.hyperlink.promptText": "Профіль, на який вестимуть ваші повідомлення\nПорожнє поле, прибрати",
   "sending.hyperlink.promptTitle": "Ім'я користувача або ID",
   "sending.menu.anonymousStickers": "Анонімні стікери",
   "sending.menu.anonymousStickersInfo": "Стікер надсилається без посилання на набір",
@@ -26,7 +26,7 @@
   "sending.menu.rulesCount#other": "{count} правила",
   "sending.menu.sendOnReturn": "Надсилання клавішею Return",
   "sending.menu.sendOnReturnInfo": "Клавіша Return надсилає повідомлення",
-  "sending.menu.textFooter": "Форматування, посилання, згадки, команди й власні емодзі не змінюються. Боти й копії пересланих повідомлень отримують текст як є.",
+  "sending.menu.textFooter": "Форматування, посилання, згадки, команди й власні емодзі не змінюються\nБоти й копії пересланих повідомлень отримують текст як є",
   "sending.menu.textHeader": "Текст повідомлення",
   "sending.menu.withoutVia": "Без «за допомогою»",
   "sending.menu.withoutViaInfo": "Результат inline-бота надсилається звичайним повідомленням, коли це можливо",
@@ -38,7 +38,7 @@
   "sending.rules.delete": "Видалити",
   "sending.rules.edit": "Змінити",
   "sending.rules.empty": "Правил поки немає",
-  "sending.rules.footer": "Спрацьовує лише на цілі слова, без урахування регістру, і не зачіпає посилання, згадки й код.",
+  "sending.rules.footer": "Спрацьовує лише на цілі слова, без урахування регістру, і не зачіпає посилання, згадки й код",
   "sending.rules.replacementPrompt": "На що замінювати",
   "sending.rules.sourcePrompt": "Що замінювати",
   "sending.rules.title": "Правила заміни"

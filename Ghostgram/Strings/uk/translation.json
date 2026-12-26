@@ -1,6 +1,6 @@
 {
   "translation.consent.accept": "Використовувати Google",
-  "translation.consent.text": "Тексти, які ви перекладаєте, надсилатимуться в Google. Ваш акаунт і співрозмовники не передаються, але сам текст потрапляє до стороннього сервісу.",
+  "translation.consent.text": "Тексти, які ви перекладаєте, надсилатимуться в Google\nВаш акаунт і співрозмовники не передаються, але сам текст потрапляє до стороннього сервісу",
   "translation.consent.title": "Переклад через Google",
   "translation.error.sendOriginal": "Надіслати без перекладу",
   "translation.error.title": "Не вдалося перекласти",
@@ -14,7 +14,7 @@
   "translation.menu.quickButton": "Кнопка перекладу на повідомленнях",
   "translation.menu.quickButtonInfo": "Значок поруч із повідомленнями іншою мовою",
   "translation.menu.service": "Сервіс перекладу",
-  "translation.menu.serviceFooter": "Telegram — штатний переклад. Переклад чатів працює і без Premium з будь-яким сервісом.",
+  "translation.menu.serviceFooter": "Telegram, штатний переклад\nПереклад чатів працює і без Premium з будь-яким сервісом",
   "translation.menu.serviceGoogle": "Google Перекладач",
   "translation.menu.serviceSystem": "Системний",
   "translation.menu.serviceTelegram": "Telegram",

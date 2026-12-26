@@ -4,5 +4,5 @@
   "core.language.followTelegram": "Как в Telegram",
   "core.languageNativeName": "Русский",
   "core.requiresRestart": "Нужен перезапуск",
-  "core.requiresRestartFooter": "Изменение применится после перезапуска Ghostgram."
+  "core.requiresRestartFooter": "Изменение применится после перезапуска Ghostgram"
 }

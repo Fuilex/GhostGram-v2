@@ -582,6 +582,7 @@ enum GGAppearanceMenu {
         let tab = GGMenuTabID.appearanceProfileSettings
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileInfo, screen: .tab(tab), order: 300, header: { GGStrings.Appearance.Profile.header }, footer: { _ in GGStrings.Appearance.Profile.footer }))
         let rows: [(String, () -> String, (() -> String)?, GGSetting<Bool>)] = [
+            ("appearance.profile.localPremium", { GGStrings.Appearance.Profile.localPremium }, { GGStrings.Appearance.Profile.localPremiumInfo }, GGAppearanceSettings.localPremium),
             ("appearance.profile.showId", { GGStrings.Appearance.Profile.showId }, nil, GGAppearanceSettings.profileShowId),
             ("appearance.profile.showDataCenter", { GGStrings.Appearance.Profile.showDataCenter }, { GGStrings.Appearance.Profile.showDataCenterInfo }, GGAppearanceSettings.profileShowDataCenter),
             ("appearance.profile.showDates", { GGStrings.Appearance.Profile.showDates }, { GGStrings.Appearance.Profile.showDatesInfo }, GGAppearanceSettings.profileShowDates),
@@ -624,6 +625,7 @@ enum GGAppearanceMenu {
             GGMenuChoiceOption(value: "compact", title: { GGStrings.Appearance.Profile.musicDisplayCompact }),
             GGMenuChoiceOption(value: "large", title: { GGStrings.Appearance.Profile.musicDisplayLarge })
         ]), searchKeywords: { [GGStrings.Appearance.Profile.musicKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicAboveButtons", section: main, order: 150, title: { GGStrings.Appearance.Profile.musicAboveButtons }, kind: .toggle(.global(GGAppearanceSettings.profileMusicAboveButtons)), isVisible: isLarge))
         GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicCardStyle", section: main, order: 200, title: { GGStrings.Appearance.Profile.musicCardStyle }, kind: .choice(.global(GGAppearanceSettings.profileMusicCardStyle), options: [
             GGMenuChoiceOption(value: "telegram", title: { GGStrings.Appearance.Profile.musicCardStyleTelegram }),
             GGMenuChoiceOption(value: "glass", title: { GGStrings.Appearance.Profile.musicCardStyleGlass }),

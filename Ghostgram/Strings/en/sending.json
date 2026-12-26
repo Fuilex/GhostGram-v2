@@ -1,7 +1,7 @@
 {
   "sending.hyperlink.notFound": "Profile not found. Choose a user this account can see, otherwise the link will not arrive.",
   "sending.hyperlink.notUser": "Only a user profile can be linked.",
-  "sending.hyperlink.promptText": "The profile your messages will link to. Leave empty to remove.",
+  "sending.hyperlink.promptText": "The profile your messages will link to\nLeave empty to remove",
   "sending.hyperlink.promptTitle": "Username or ID",
   "sending.menu.anonymousStickers": "Anonymous stickers",
   "sending.menu.anonymousStickersInfo": "Stickers are sent without a link to their pack",
@@ -24,7 +24,7 @@
   "sending.menu.rulesCount#other": "{count} rules",
   "sending.menu.sendOnReturn": "Send with Return",
   "sending.menu.sendOnReturnInfo": "The Return key sends the message",
-  "sending.menu.textFooter": "Formatting, links, mentions, commands and custom emoji stay as they are. Bots and forwarded copies get the text unchanged.",
+  "sending.menu.textFooter": "Formatting, links, mentions, commands and custom emoji stay as they are\nBots and forwarded copies get the text unchanged",
   "sending.menu.textHeader": "Message text",
   "sending.menu.withoutVia": "Without “via”",
   "sending.menu.withoutViaInfo": "An inline bot result is sent as a normal message when possible",
@@ -36,7 +36,7 @@
   "sending.rules.delete": "Delete",
   "sending.rules.edit": "Edit",
   "sending.rules.empty": "No rules yet",
-  "sending.rules.footer": "Matches whole words only, ignoring case, and never touches links, mentions or code.",
+  "sending.rules.footer": "Matches whole words only, ignoring case, and never touches links, mentions or code",
   "sending.rules.replacementPrompt": "Replace with",
   "sending.rules.sourcePrompt": "Replace",
   "sending.rules.title": "Replacement rules"

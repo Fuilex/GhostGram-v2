@@ -27,6 +27,7 @@ public struct ProfileHeaderLayoutInput: Equatable {
     /// The music island's measured width (slice 8b, F §2.7); 0 for none.
     public var musicIslandWidth: CGFloat = 0.0
     /// GHOST: Large profile music card height placed above the info cards; 0 for compact/none.
+    public var musicAboveButtons = false
     public var musicCardHeight: CGFloat = 0.0
 
     public init(width: CGFloat, rowCenterY: CGFloat, sideInsetLeft: CGFloat, sideInsetRight: CGFloat, nameLineCount: Int, hasLevel: Bool, buttonCount: Int, cardRowHeights: [CGFloat], statusWidth: CGFloat = 0.0) {
@@ -191,7 +192,9 @@ public func profileHeaderLayout(_ input: ProfileHeaderLayoutInput) -> ProfileHea
         rowInset = ProfileMusicIslandMetrics.push
     }
 
-    let buttonsTop = statusCenterY + M.buttonsBelowStatus + rowInset
+    let musicFirst = input.musicAboveButtons && input.musicCardHeight > 0 && input.reservesButtonsBand && input.buttonCount > 0
+    let rowTop = statusCenterY + M.buttonsBelowStatus + rowInset
+    let buttonsTop = rowTop + (musicFirst ? input.musicCardHeight + M.cardSpacing : 0)
     let count = max(0, input.buttonCount)
     var buttonFrames: [CGRect] = []
     var buttonColumnWidth = M.buttonColumnWidth
@@ -222,10 +225,14 @@ public func profileHeaderLayout(_ input: ProfileHeaderLayoutInput) -> ProfileHea
     var lastCardBottom: CGFloat?
     var musicCardFrame: CGRect?
     if input.musicCardHeight > 0.0 {
-        let frame = CGRect(x: cardX, y: cardTop, width: cardWidth, height: input.musicCardHeight)
+        let frame = CGRect(x: cardX, y: musicFirst ? rowTop : cardTop, width: cardWidth, height: input.musicCardHeight)
         musicCardFrame = frame
-        lastCardBottom = frame.maxY
-        cardTop = frame.maxY + M.cardSpacing
+        if musicFirst {
+            lastCardBottom = cardTop - M.cardSpacing
+        } else {
+            lastCardBottom = frame.maxY
+            cardTop = frame.maxY + M.cardSpacing
+        }
     }
     var leadingCardFrames: [CGRect] = []
     for height in input.leadingCardHeights {

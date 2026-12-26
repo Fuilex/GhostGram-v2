@@ -1,6 +1,6 @@
 {
   "bookmarks.all.empty": "No bookmarks yet. Long press a message › «Bookmark».",
-  "bookmarks.all.footer": "A tap opens the message, a left swipe removes the bookmark.",
+  "bookmarks.all.footer": "A tap opens the message, a left swipe removes the bookmark",
   "bookmarks.all.remove": "Remove",
   "bookmarks.all.title": "All bookmarks",
   "bookmarks.menu.allInfo": "Bookmarks of all chats of this account",
@@ -12,6 +12,6 @@
   "bookmarks.messageMenu.remove": "Remove bookmark",
   "bookmarks.messageMenu.titlePlaceholder": "Bookmark name",
   "bookmarks.messageMenu.titlePrompt": "Bookmark",
-  "bookmarks.messageMenu.titlePromptText": "The name is shown under the search in this chat and in «All bookmarks».",
+  "bookmarks.messageMenu.titlePromptText": "The name is shown under the search in this chat and in «All bookmarks»",
   "bookmarks.peerMenu.title": "Bookmarks"
 }

@@ -64,6 +64,7 @@ import GlobalControlPanelsContext
 import AlertComponent
 import AlertHeaderComponent
 import AvatarComponent
+import GGAppearanceSettings
 import GGHooks // GHOST: chat list points
 
 private final class ContextControllerContentSourceImpl: ContextControllerContentSource {
@@ -2012,7 +2013,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             )
             |> map { setting, peer -> Bool in
                 let isPremium = peer?.isPremium ?? false
-                return setting && isPremium
+                return setting && (isPremium || GGAppearanceSettings.localPremium.value)
             }
             |> distinctUntilChanged
             
@@ -3964,6 +3965,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             
             let isPremium = peerView.peers[peerView.peerId]?.isPremium
             strongSelf.isPremium = isPremium ?? false
+            let localFolders = GGAppearanceSettings.localPremium.value
             
             let (_, items) = countAndFilterItems
             var filterItems: [ChatListFilterTabEntry] = []
@@ -3971,7 +3973,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             for (filter, unreadCount, hasUnmutedUnread) in items {
                 switch filter {
                     case .allChats:
-                        if let isPremium = isPremium, !isPremium && filterItems.count > 0 {
+                        if let isPremium = isPremium, !isPremium && !localFolders && filterItems.count > 0 {
                             filterItems.insert(.all(unreadCount: 0), at: 0)
                         } else {
                             filterItems.append(.all(unreadCount: 0))
@@ -4022,7 +4024,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             }
             // GHOST: a tab hidden by GGChatListHooks.filterTabs must not stay selected
             selectedEntryId = ggChatListSelectedFilterTab(selectedEntryId, tabs: resolvedItems)
-            let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil
+            let filtersLimit = isPremium == false && !localFolders ? limits.maxFoldersCount : nil
             strongSelf.tabContainerData = (resolvedItems, false, filtersLimit)
             var availableFilters: [ChatListContainerNodeFilter] = []
             var hasAllChats = false
@@ -4030,7 +4032,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                 switch item.0 {
                     case .allChats:
                         hasAllChats = true
-                        if let isPremium = isPremium, !isPremium && availableFilters.count > 0 {
+                        if let isPremium = isPremium, !isPremium && !localFolders && availableFilters.count > 0 {
                             availableFilters.insert(.all, at: 0)
                         } else {
                             availableFilters.append(.all)

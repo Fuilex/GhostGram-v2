@@ -1,7 +1,7 @@
 {
   "sending.hyperlink.notFound": "Профиль не найден. Укажите пользователя, которого видит этот аккаунт, иначе ссылка не дойдёт.",
   "sending.hyperlink.notUser": "Ссылкой может быть только профиль пользователя.",
-  "sending.hyperlink.promptText": "Профиль, на который будут вести ваши сообщения. Пустое поле — убрать.",
+  "sending.hyperlink.promptText": "Профиль, на который будут вести ваши сообщения\nПустое поле, убрать",
   "sending.hyperlink.promptTitle": "Имя пользователя или ID",
   "sending.menu.anonymousStickers": "Анонимные стикеры",
   "sending.menu.anonymousStickersInfo": "Стикер уходит без ссылки на набор",
@@ -26,7 +26,7 @@
   "sending.menu.rulesCount#other": "{count} правила",
   "sending.menu.sendOnReturn": "Отправка по Return",
   "sending.menu.sendOnReturnInfo": "Клавиша Return отправляет сообщение",
-  "sending.menu.textFooter": "Форматирование, ссылки, упоминания, команды и свои эмодзи не меняются. Боты и копии пересланных сообщений получают текст как есть.",
+  "sending.menu.textFooter": "Форматирование, ссылки, упоминания, команды и свои эмодзи не меняются\nБоты и копии пересланных сообщений получают текст как есть",
   "sending.menu.textHeader": "Текст сообщения",
   "sending.menu.withoutVia": "Без «с помощью»",
   "sending.menu.withoutViaInfo": "Результат inline-бота уходит обычным сообщением, когда это возможно",
@@ -38,7 +38,7 @@
   "sending.rules.delete": "Удалить",
   "sending.rules.edit": "Изменить",
   "sending.rules.empty": "Правил пока нет",
-  "sending.rules.footer": "Срабатывает только на целые слова, без учёта регистра, и не трогает ссылки, упоминания и код.",
+  "sending.rules.footer": "Срабатывает только на целые слова, без учёта регистра, и не трогает ссылки, упоминания и код",
   "sending.rules.replacementPrompt": "На что заменять",
   "sending.rules.sourcePrompt": "Что заменять",
   "sending.rules.title": "Правила замены"

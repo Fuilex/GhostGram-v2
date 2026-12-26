@@ -244,6 +244,12 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     
     private var debugTapCounter: (Double, Int) = (0.0, 0)
     
+    public var dockBarFrame: CGRect? { self.tabBarControllerNode.dockBarFrame }
+
+    public func setDockFade(_ fade: CGFloat) {
+        self.tabBarControllerNode.setDockFade(fade)
+    }
+
     public func frameForControllerTab(controller: ViewController) -> CGRect? {
         if let index = self.controllers.firstIndex(of: controller) {
             return self.tabBarControllerNode.frameForControllerTab(at: index)

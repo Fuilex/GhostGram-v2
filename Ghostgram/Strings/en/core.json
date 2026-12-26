@@ -4,5 +4,5 @@
   "core.language.followTelegram": "Same as Telegram",
   "core.languageNativeName": "English",
   "core.requiresRestart": "Restart required",
-  "core.requiresRestartFooter": "The change applies after Ghostgram restarts."
+  "core.requiresRestartFooter": "The change applies after Ghostgram restarts"
 }

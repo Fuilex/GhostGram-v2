@@ -2,7 +2,7 @@
   "chats.keywords.add": "Add word",
   "chats.keywords.delete": "Delete",
   "chats.keywords.empty": "No words yet",
-  "chats.keywords.footer": "Case-insensitive. Your own messages are never dimmed.",
+  "chats.keywords.footer": "Case-insensitive\nYour own messages are never dimmed",
   "chats.keywords.prompt": "Word or phrase",
   "chats.keywords.title": "Filter words",
   "chats.localCreator.disable": "Turn off local mode",
@@ -10,7 +10,7 @@
   "chats.localCreator.empty": "No channels in local mode",
   "chats.localCreator.enable": "Local mode",
   "chats.localCreator.enabled": "Local mode is on: you can write in this channel, but messages stay on this device only",
-  "chats.localCreator.footer": "Messages written in local mode are not sent and are visible on this device only.",
+  "chats.localCreator.footer": "Messages written in local mode are not sent and are visible on this device only",
   "chats.localCreator.title": "Local mode",
   "chats.menu.hideChannelButton": "Hide the channel button",
   "chats.menu.hideChannelButtonInfo": "The Mute button at the bottom of a channel you follow",
@@ -33,7 +33,7 @@
   "chats.menu.noNext": "No pull to next channel or topic",
   "chats.menu.noNextInfo": "Pulling up at the end of a channel or a forum topic no longer opens the next one",
   "chats.menu.unlimitedPins": "Unlimited pins",
-  "chats.menu.unlimitedPinsInfo": "Unlimited pins are always on: pin as many chats as you like in Chats, Archive and Saved Messages. Pins beyond Telegram’s limit are kept only on this device — only the allowed part goes to the server and your other devices.",
+  "chats.menu.unlimitedPinsInfo": "Unlimited pins are always on: pin as many chats as you like in Chats, Archive and Saved Messages\nPins beyond Telegram’s limit are kept only on this device, only the allowed part goes to the server and your other devices",
   "chats.menu.unlimitedSearch": "Longer search history",
   "chats.menu.unlimitedSearchInfo": "Up to 200 recent chats in search instead of 20"
 }

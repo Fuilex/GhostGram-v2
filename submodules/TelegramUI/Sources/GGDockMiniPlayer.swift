@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import TabBarUI
 import Display
 import AsyncDisplayKit
 import SwiftSignalKit
@@ -120,9 +121,7 @@ private enum GGDockMotion {
 
     static func axis(x: Double, velocity: Double, goal: Double, time: Double, delay: Double, omega: Double, damping: Double) -> Double {
         var t = max(0.0, time)
-        if delay > 0.0 && goal == 0.0 && abs(velocity) < 0.01 {
-            t -= delay * (1.0 - exp(-t / delay))
-        } else if abs(velocity) < 0.01 {
+        if abs(velocity) < 0.01 && abs(x - goal) > 0.999 {
             t = max(0.0, t - delay)
         }
         let decay = omega * damping
@@ -138,17 +137,13 @@ private enum GGDockMotion {
         let time = t * GGDockMotion.fullDuration
         let rate = GGDockMotion.duration(from: from, compact: compact) / GGDockMotion.fullDuration
         let tail = 1.0 - GGDockMotion.ramp(0.78, 1.0, t)
-        var rowTime = time
-        if !compact && abs(velocity.tabs) < 0.01 {
-            rowTime = time * (1.0 - 0.32 * exp(-time / 0.23))
-        }
-        let row = GGDockMotion.axis(x: from.tabs, velocity: velocity.tabs * rate, goal: goal, time: rowTime, delay: 0.0, omega: compact ? 20.5 : 14.6, damping: compact ? 0.82 : 0.87)
-        let width = GGDockMotion.axis(x: from.squeeze, velocity: velocity.squeeze * rate, goal: goal, time: time, delay: compact ? 0.0 : 0.070, omega: compact ? 18.0 : 17.4, damping: 0.86)
-        let height = GGDockMotion.axis(x: from.drop, velocity: velocity.drop * rate, goal: goal, time: time, delay: compact ? 0.064 : 0.0, omega: compact ? 17.5 : 20.6, damping: 0.86)
+        let row = axis(x: from.tabs, velocity: velocity.tabs * rate, goal: goal, time: time, delay: 0, omega: compact ? 20.9 : 24.2, damping: compact ? 0.803 : 0.837)
+        let width = axis(x: from.squeeze, velocity: velocity.squeeze * rate, goal: goal, time: time, delay: compact ? 0 : 0.044, omega: compact ? 16.4 : 16.1, damping: 0.725)
+        let height = axis(x: from.drop, velocity: velocity.drop * rate, goal: goal, time: time, delay: compact ? 0.058 : 0.009, omega: compact ? 16.3 : 21.5, damping: compact ? 0.834 : 0.736)
         return GGDockPose(
             tabs: goal + (max(-0.027, min(1.027, row)) - goal) * tail,
-            squeeze: goal + (max(-0.02, min(1.02, width)) - goal) * tail,
-            drop: goal + (max(-0.02, min(1.02, height)) - goal) * tail
+            squeeze: goal + (max(-0.042, min(1.042, width)) - goal) * tail,
+            drop: goal + (max(-0.035, min(1.035, height)) - goal) * tail
         )
     }
 }
@@ -183,7 +178,25 @@ private struct GGMinimizeTrack {
 
 // MARK: - 3. Floating Liquid Glass Dock Mini-Player Overlay
 
-final class GGDockMiniPlayerOverlay: UIView {
+final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
+    private let activeTab = UIButton(type: .system)
+    private let searchTab = UIButton(type: .system)
+    private let leftGlass = GlassBackgroundView()
+    private let rightGlass = GlassBackgroundView()
+    private var bar: TabBarControllerImpl? { self.rootController?.rootTabController as? TabBarControllerImpl }
+    private var initialVelocity = GGDockPose()
+    private var lastController: ObjectIdentifier?
+    private var wasVisible = false
+    private var previousBarFrame: CGRect?
+    private var pendingHide: DispatchWorkItem?
+    private lazy var scrollPan: UIPanGestureRecognizer = {
+        let recognizer = UIPanGestureRecognizer(target: self, action: #selector(self.didPan(_:)))
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        return recognizer
+    }()
+
     private let context: AccountContext
     private weak var rootController: TelegramRootController?
 
@@ -227,8 +240,8 @@ final class GGDockMiniPlayerOverlay: UIView {
     private var animDuration: Double = 0.0
     private var isAnimatingDock = false
     private var scrollTrack = GGMinimizeTrack()
-    private weak var trackedScrollView: UIScrollView?
-    private var lastScrollY: CGFloat = 0.0
+    private var scrollDistance: CGFloat = 0
+    private var lastPanTranslation: CGFloat = 0
 
     init(context: AccountContext, rootController: TelegramRootController) {
         self.context = context
@@ -238,6 +251,7 @@ final class GGDockMiniPlayerOverlay: UIView {
         self.isUserInteractionEnabled = true
         self.backgroundColor = .clear
         self.isHidden = true
+        self.alpha = 0
 
         self.pillHost.clipsToBounds = false
         self.pillHost.layer.shadowColor = UIColor.black.cgColor
@@ -289,7 +303,20 @@ final class GGDockMiniPlayerOverlay: UIView {
         self.progressTrack.addSubview(self.progressFill)
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(self.pillTapped))
+        tap.delegate = self
         self.pillHost.addGestureRecognizer(tap)
+        self.activeTab.addTarget(self, action: #selector(self.expandTabs), for: .touchUpInside)
+        self.searchTab.setImage(UIImage(systemName: "magnifyingglass"), for: .normal)
+        self.searchTab.addTarget(self, action: #selector(self.showSearch), for: .touchUpInside)
+        for surface in [self.leftGlass, self.rightGlass] {
+            surface.isUserInteractionEnabled = false
+            self.insertSubview(surface, belowSubview: self.pillHost)
+        }
+        for button in [self.activeTab, self.searchTab] {
+            self.addSubview(button)
+        }
+        self.playButton.addTarget(self, action: #selector(self.playDown), for: [.touchDown, .touchDragEnter])
+        self.playButton.addTarget(self, action: #selector(self.playUp), for: [.touchCancel, .touchDragExit, .touchUpOutside, .touchUpInside])
 
         self.bindSignals()
     }
@@ -308,6 +335,9 @@ final class GGDockMiniPlayerOverlay: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard !self.isHidden, self.alpha > 0.05 else {
             return nil
+        }
+        for button in [self.activeTab, self.searchTab] where button.alpha > 0.5 && button.frame.contains(point) {
+            return button
         }
         let local = self.convert(point, to: self.pillHost)
         if self.pillHost.bounds.contains(local) {
@@ -343,16 +373,27 @@ final class GGDockMiniPlayerOverlay: UIView {
         self.mediaStateDisposable = (self.context.sharedContext.mediaManager.globalMediaPlayerState
         |> deliverOnMainQueue).start(next: { [weak self] value in
             guard let self else { return }
-            if let (account, stateOrLoading, type) = value, case .music = type, case let .state(state) = stateOrLoading {
-                self.currentState = (account, state, type)
-                self.currentStatus = state.status
-                self.applyTrack(state: state)
-                self.updateVisibility(animated: true)
-            } else {
+            self.pendingHide?.cancel()
+            self.pendingHide = nil
+            if let (account, item, type) = value, case .music = type {
+                if case let .state(state) = item {
+                    self.currentState = (account, state, type)
+                    self.currentStatus = state.status
+                    self.applyTrack(state: state)
+                    self.updateVisibility(animated: true)
+                    return
+                }
+            }
+            guard self.currentState != nil else { return }
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
                 self.currentState = nil
                 self.currentStatus = nil
+                self.currentTrackId = nil
                 self.updateVisibility(animated: true)
             }
+            self.pendingHide = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
         })
     }
 
@@ -361,6 +402,8 @@ final class GGDockMiniPlayerOverlay: UIView {
         let sec: UIColor = self.isDark ? UIColor(white: 1.0, alpha: 0.65) : self.secondaryTextColor
         self.titleLabel.textColor = fg
         self.artistLabel.textColor = sec
+        self.activeTab.tintColor = self.accentColor
+        self.searchTab.tintColor = fg
         self.playButton.tintColor = fg
         self.nextButton.tintColor = fg.withAlphaComponent(0.85)
         self.closeButton.tintColor = sec
@@ -401,7 +444,7 @@ final class GGDockMiniPlayerOverlay: UIView {
         let playSym = UIImage.SymbolConfiguration(pointSize: 16.0, weight: .bold)
         self.playButton.setImage(UIImage(systemName: isPlaying ? "pause.fill" : "play.fill", withConfiguration: playSym), for: .normal)
 
-        let trackKey = "\(title)|\(artist)"
+        let trackKey = "\(String(describing: state.item.id))|\(String(describing: albumArt?.fullSizeResource.file))"
         if trackKey != self.currentTrackId {
             self.currentTrackId = trackKey
             self.artworkNode.setSignal(playerAlbumArt(
@@ -426,42 +469,30 @@ final class GGDockMiniPlayerOverlay: UIView {
     func updateVisibility(animated: Bool) {
         let shouldShow = self.isEnabled && self.currentState != nil && self.containerLayout != nil
 
+        guard shouldShow != self.wasVisible else { return }
+        self.wasVisible = shouldShow
         if shouldShow {
-            if self.isHidden {
-                self.isHidden = false
-                self.layoutPill()
-                if animated {
-                    self.pillHost.alpha = 0.0
-                    self.pillHost.transform = CGAffineTransform(translationX: 0.0, y: 18.0).scaledBy(x: 0.94, y: 0.94)
-                    UIView.animate(withDuration: 0.42, delay: 0.0, usingSpringWithDamping: 0.84, initialSpringVelocity: 0.6, options: [.allowUserInteraction], animations: {
-                        self.pillHost.alpha = 1.0
-                        self.pillHost.transform = .identity
-                    })
-                } else {
-                    self.pillHost.alpha = 1.0
-                    self.pillHost.transform = .identity
-                }
-            }
+            self.isHidden = false
+            self.superview?.addGestureRecognizer(self.scrollPan)
+            self.layoutPill()
             self.startDisplayLinkIfNeeded()
         } else {
+            self.scrollPan.view?.removeGestureRecognizer(self.scrollPan)
             self.stopDisplayLink()
-            if !self.isHidden {
-                if animated {
-                    UIView.animate(withDuration: 0.24, animations: {
-                        self.pillHost.alpha = 0.0
-                        self.pillHost.transform = CGAffineTransform(translationX: 0.0, y: 14.0).scaledBy(x: 0.95, y: 0.95)
-                    }, completion: { [weak self] _ in
-                        guard let self else { return }
-                        if !(self.isEnabled && self.currentState != nil) {
-                            self.isHidden = true
-                        }
-                    })
-                } else {
-                    self.isHidden = true
-                    self.pillHost.alpha = 0.0
-                }
-            }
+            self.bar?.setDockFade(0)
+            self.isAnimatingDock = false
+            self.isCompact = false
+            self.currentPose = GGDockPose()
+            self.animVelocity = GGDockPose()
+            self.scrollTrack = GGMinimizeTrack()
+            self.scrollDistance = 0
         }
+        UIView.animate(withDuration: animated ? 0.22 : 0, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            self.alpha = shouldShow ? 1 : 0
+        }, completion: { [weak self] _ in
+            guard let self else { return }
+            self.isHidden = !self.wasVisible
+        })
     }
 
     private func startDisplayLinkIfNeeded() {
@@ -477,15 +508,27 @@ final class GGDockMiniPlayerOverlay: UIView {
     }
 
     private func tick(_ dt: Double) {
-        if self.isHidden {
-            self.stopDisplayLink()
-            return
+        let isRoot = self.rootController?.viewControllers.last === self.bar && self.rootController?.chatListController?.isSearchActive != true
+        let showingPlaylist = self.rootController?.viewControllers.last is OverlayAudioPlayerControllerImpl
+        let hide = !isRoot && !showingPlaylist
+        if self.isHidden != hide { self.isHidden = hide }
+        if hide { return }
+        let controller = (self.bar?.currentController).map { ObjectIdentifier($0) }
+        if controller != self.lastController {
+            self.lastController = controller
+            self.scrollTrack = GGMinimizeTrack()
+            self.scrollDistance = 0
+            self.setCompact(false)
+            self.layoutPill()
+        } else if self.previousBarFrame != self.bar?.dockBarFrame {
+            self.layoutPill()
         }
-        self.pollActiveScrollView()
         if self.isAnimatingDock {
-            self.animElapsed += min(dt, 0.05)
+            let hz = self.window?.screen.maximumFramesPerSecond ?? 60
+            let refresh = 1.0 / Double(max(60, min(hz, 120)))
+            self.animElapsed += dt >= 0.25 ? dt : min(dt, 1.35 * refresh)
             let t = self.animDuration > 0.001 ? min(1.0, self.animElapsed / self.animDuration) : 1.0
-            let nextPose = GGDockMotion.sample(from: self.animFromPose, velocity: self.animVelocity, compact: self.isCompact, t: t)
+            let nextPose = GGDockMotion.sample(from: self.animFromPose, velocity: self.initialVelocity, compact: self.isCompact, t: t)
             let invDt = max(1.0, 1.0 / max(0.004, dt))
             self.animVelocity = GGDockPose(
                 tabs: (nextPose.tabs - self.currentPose.tabs) * invDt,
@@ -502,67 +545,66 @@ final class GGDockMiniPlayerOverlay: UIView {
         self.updateProgressBar()
     }
 
-    private func pollActiveScrollView() {
-        guard let rootTab = self.rootController?.rootTabController,
-              let currentView = rootTab.currentController?.view else {
-            return
-        }
-        if self.trackedScrollView == nil || self.trackedScrollView?.window == nil || !(self.trackedScrollView?.isDescendant(of: currentView) ?? false) {
-            self.trackedScrollView = GGDockMiniPlayerOverlay.findPrimaryScrollView(in: currentView)
-            if let sv = self.trackedScrollView {
-                self.lastScrollY = sv.contentOffset.y
-                self.scrollTrack = GGMinimizeTrack(turn: sv.contentOffset.y, minimized: self.isCompact)
-            }
-        }
-        guard let sv = self.trackedScrollView else { return }
-        let offsetY = sv.contentOffset.y
-        if abs(offsetY - self.lastScrollY) < 0.25 { return }
-        self.lastScrollY = offsetY
-
-        let inset = sv.adjustedContentInset
-        let top = -inset.top
-        let bottom = sv.contentSize.height + inset.bottom - sv.bounds.height
-
-        if self.isCompact && sv.isTracking {
-            let vy = sv.panGestureRecognizer.velocity(in: sv).y
-            if vy > 420.0 && offsetY < bottom - 4.0 {
-                self.scrollTrack = GGMinimizeTrack(turn: offsetY, minimized: false)
-                self.setCompact(false)
-                return
-            }
-        }
-        let nextCompact = self.scrollTrack.step(offset: offsetY, top: top, bottom: bottom)
-        if nextCompact != self.isCompact {
-            self.setCompact(nextCompact)
-        }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return gestureRecognizer === self.scrollPan
     }
 
-    private static func findPrimaryScrollView(in view: UIView) -> UIScrollView? {
-        var best: UIScrollView?
-        var bestArea: CGFloat = 0.0
-        func visit(_ v: UIView, depth: Int) {
-            if depth > 7 || v.isHidden || v.alpha < 0.01 { return }
-            if let sv = v as? UIScrollView, sv.bounds.height > 260.0, sv.contentSize.height > sv.bounds.height + 60.0 {
-                let area = sv.bounds.width * sv.bounds.height
-                if area > bestArea {
-                    bestArea = area
-                    best = sv
-                }
-            }
-            for sub in v.subviews {
-                visit(sub, depth: depth + 1)
-            }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === self.scrollPan {
+            guard let view = touch.view, let page = self.bar?.currentController?.view else { return false }
+            return view.isDescendant(of: page) && !UIAccessibility.isVoiceOverRunning
         }
-        visit(view, depth: 0)
-        return best
+        var node = touch.view
+        while let view = node, view !== self.pillHost {
+            if view is UIControl { return false }
+            node = view.superview
+        }
+        return true
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === self.scrollPan {
+            let v = self.scrollPan.velocity(in: self.superview)
+            return self.wasVisible && abs(v.y) > abs(v.x) && self.bounds.width < 600
+        }
+        return true
+    }
+
+    @objc private func didPan(_ pan: UIPanGestureRecognizer) {
+        guard pan.state == .began || pan.state == .changed else { return }
+        if pan.state == .began { self.lastPanTranslation = 0 }
+        let y = pan.translation(in: self.superview).y
+        self.scrollDistance = max(0, self.scrollDistance + self.lastPanTranslation - y)
+        self.lastPanTranslation = y
+        if self.isCompact && pan.velocity(in: self.superview).y > 420 {
+            self.expandTabs()
+            return
+        }
+        let compact = self.scrollTrack.step(offset: self.scrollDistance, top: 0, bottom: .greatestFiniteMagnitude)
+        self.setCompact(compact)
+    }
+
+    @objc private func expandTabs() {
+        self.scrollDistance = 0
+        self.scrollTrack = GGMinimizeTrack()
+        self.setCompact(false)
+    }
+
+    @objc private func showSearch() {
+        self.expandTabs()
+        guard let bar = self.bar, let chats = self.rootController?.chatListController,
+              let index = bar.controllers.firstIndex(where: { $0 === chats }) else { return }
+        bar.selectedIndex = index
+        chats.activateSearch(query: nil)
     }
 
     private func setCompact(_ compact: Bool) {
         guard compact != self.isCompact else { return }
         self.isCompact = compact
         self.animFromPose = self.currentPose
+        self.initialVelocity = self.animVelocity
         self.animElapsed = 0.0
-        self.animDuration = max(0.18, GGDockMotion.duration(from: self.currentPose, compact: compact))
+        self.animDuration = max(0.001, GGDockMotion.duration(from: self.currentPose, compact: compact))
         self.isAnimatingDock = true
     }
 
@@ -572,37 +614,56 @@ final class GGDockMiniPlayerOverlay: UIView {
             superview.bringSubviewToFront(self)
         }
         let safeBottom = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
-        var detectedDockTop: CGFloat?
-        if let superview = self.superview {
-            for sub in superview.subviews where sub !== self && !sub.isHidden && sub.alpha > 0.05 {
-                let f = sub.frame
-                if f.height >= 36.0 && f.height <= 115.0 && f.minY > layout.size.height * 0.65 && f.maxY <= layout.size.height + 2.0 {
-                    detectedDockTop = min(detectedDockTop ?? f.minY, f.minY)
-                }
+        let nativeFrame = self.bar?.dockBarFrame
+        self.previousBarFrame = nativeFrame
+        let fallback = CGRect(x: 14, y: layout.size.height - max(12, safeBottom) - 56, width: layout.size.width - 28, height: 56)
+        let row: CGRect
+        if let frame = nativeFrame, frame.width >= 280, frame.height < 116, frame.minY < layout.size.height {
+            row = frame
+        } else {
+            row = fallback
+        }
+        let tabs = CGFloat(max(0, min(1, self.currentPose.tabs)))
+        let squeeze = CGFloat(self.currentPose.squeeze)
+        let drop = CGFloat(self.currentPose.drop)
+        let inset = max(0, min(8, (row.width - 294) / 3.5))
+        let gap = 8 + 0.75 * inset
+        let circleInset = inset + 48 + gap
+        let targetWidth = max(142, row.width - 2 * circleInset)
+        let fullWidth = min(520, layout.size.width - 28)
+        let pillWidth = fullWidth + (targetWidth - fullWidth) * squeeze
+        let pillHeight: CGFloat = 48
+        let top = row.minY - 8 - pillHeight
+        let pillFrame = CGRect(x: row.midX - pillWidth * 0.5,
+                               y: top + (row.midY - pillHeight * 0.5 - top) * drop,
+                               width: pillWidth, height: pillHeight)
+        self.pillHost.frame = pillFrame
+        let fade = CGFloat(GGDockMotion.ramp(0.045, 0.50, Double(tabs)))
+        self.bar?.setDockFade(self.wasVisible ? fade : 0)
+        let current = self.bar?.currentController
+        if current === self.rootController?.chatListController {
+            self.activeTab.setImage(UIImage(systemName: "bubble.left.and.bubble.right.fill"), for: .normal)
+        } else if current === self.rootController?.contactsController {
+            self.activeTab.setImage(UIImage(systemName: "person.crop.circle.fill"), for: .normal)
+        } else if current === self.rootController?.callListController {
+            self.activeTab.setImage(UIImage(systemName: "phone.fill"), for: .normal)
+        } else {
+            self.activeTab.setImage(UIImage(systemName: "gearshape.fill"), for: .normal)
+        }
+        self.activeTab.accessibilityLabel = current?.tabBarItem.title
+        self.searchTab.accessibilityLabel = self.context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Search
+        let peel = 0.60 * tabs + 0.40 * CGFloat(GGDockMotion.ramp(0, 1, Double(tabs)))
+        for (button, glass, sign) in [(self.activeTab, self.leftGlass, CGFloat(-1)), (self.searchTab, self.rightGlass, CGFloat(1))] {
+            let centerX = row.midX + sign * (row.width * 0.5 - inset - 24) * (0.78 + 0.22 * peel)
+            let frame = CGRect(x: centerX - 24, y: row.midY - 24, width: 48, height: 48)
+            glass.frame = frame
+            button.frame = frame
+            glass.alpha = fade
+            button.alpha = fade
+            if fade > 0 {
+                glass.update(size: frame.size, cornerRadius: 24, isDark: self.isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
             }
         }
-        let expandedBottomGap: CGFloat
-        if let dockTop = detectedDockTop {
-            expandedBottomGap = max(safeBottom + 8.0, (layout.size.height - dockTop) + 8.0)
-        } else {
-            let tabBarHeight: CGFloat = safeBottom > 0.0 ? 64.0 : 54.0
-            expandedBottomGap = safeBottom + tabBarHeight + 8.0
-        }
-
-        let squeeze = CGFloat(max(0.0, min(1.0, self.currentPose.squeeze)))
-        let drop = CGFloat(max(0.0, min(1.0, self.currentPose.drop)))
-
-        let sideInset: CGFloat = 14.0 + squeeze * 34.0
-        let pillWidth = max(180.0, layout.size.width - sideInset * 2.0)
-        let pillHeight: CGFloat = 54.0 - drop * 8.0
-        let bottomOffset = expandedBottomGap - drop * 6.0
-        let pillFrame = CGRect(
-            x: floor((layout.size.width - pillWidth) * 0.5),
-            y: floor(layout.size.height - bottomOffset - pillHeight),
-            width: pillWidth,
-            height: pillHeight
-        )
-        self.pillHost.frame = pillFrame
 
         let innerBounds = CGRect(origin: .zero, size: pillFrame.size)
         let cornerRadius = pillHeight * 0.5
@@ -615,7 +676,9 @@ final class GGDockMiniPlayerOverlay: UIView {
         let artFrame = CGRect(x: 9.0, y: floor((pillHeight - artSide) * 0.5), width: artSide, height: artSide)
         self.artworkContainer.frame = artFrame
         self.artworkPlaceholder.frame = CGRect(origin: .zero, size: artFrame.size)
+        let resizeArt = self.artworkNode.frame.size != artFrame.size
         self.artworkNode.frame = CGRect(origin: .zero, size: artFrame.size)
+        if resizeArt {
         let applyArt = self.artworkNode.asyncLayout()(TransformImageArguments(
             corners: ImageCorners(radius: 9.0),
             imageSize: artFrame.size,
@@ -623,10 +686,11 @@ final class GGDockMiniPlayerOverlay: UIView {
             intrinsicInsets: .zero
         ))
         applyArt()
+        }
 
-        let btnSide: CGFloat = 32.0
+        let btnSide: CGFloat = 40.0
         let btnY = floor((pillHeight - btnSide) * 0.5)
-        let compactFade = 1.0 - min(1.0, squeeze * 1.6)
+        let compactFade = 1.0 - max(0, min(1.0, squeeze * 1.6))
         self.closeButton.alpha = compactFade
         self.nextButton.alpha = compactFade
 
@@ -666,14 +730,19 @@ final class GGDockMiniPlayerOverlay: UIView {
 
     // MARK: - Actions
 
-    @objc private func playPauseTapped() {
-        UIView.animate(withDuration: 0.1, animations: {
-            self.playButton.transform = CGAffineTransform(scaleX: 0.84, y: 0.84)
-        }, completion: { _ in
-            UIView.animate(withDuration: 0.22, delay: 0.0, usingSpringWithDamping: 0.65, initialSpringVelocity: 0.5, options: [], animations: {
-                self.playButton.transform = .identity
-            })
+    @objc private func playDown() {
+        UIView.animate(withDuration: 0.09, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            self.playButton.imageView?.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
         })
+    }
+
+    @objc private func playUp() {
+        UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.66, initialSpringVelocity: 0.5, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            self.playButton.imageView?.transform = .identity
+        })
+    }
+
+    @objc private func playPauseTapped() {
         self.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .music)
     }
 
@@ -685,12 +754,18 @@ final class GGDockMiniPlayerOverlay: UIView {
         self.context.sharedContext.mediaManager.setPlaylist(nil, type: .music, control: .playback(.pause))
     }
 
+    func transitionFrame(in view: UIView) -> CGRect {
+        return self.pillHost.convert(self.pillHost.bounds, to: view)
+    }
+
+    func setPlaylistProgress(_ progress: CGFloat) {
+        self.pillHost.alpha = 1 - GGSpring1D.smoothstep(0.01, 0.18, progress)
+        self.pillHost.isUserInteractionEnabled = progress <= 0.01
+    }
+
     @objc private func pillTapped() {
         guard let current = self.currentState, let nav = self.rootController else {
             return
-        }
-        if self.isCompact {
-            self.setCompact(false)
         }
 
         let controllerContext: AccountContext
@@ -715,6 +790,7 @@ final class GGDockMiniPlayerOverlay: UIView {
                 parentNavigationController: nav
             )
             self.window?.endEditing(true)
+            (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
             playerController.navigationPresentation = .flatModal
             nav.pushViewController(playerController)
             return
@@ -742,6 +818,7 @@ final class GGDockMiniPlayerOverlay: UIView {
                 parentNavigationController: nav
             )
             self.window?.endEditing(true)
+            (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
             playerController.navigationPresentation = .flatModal
             nav.pushViewController(playerController)
         }

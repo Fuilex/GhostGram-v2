@@ -9,7 +9,7 @@
   "notifications.menu.exceptions": "Exceptions",
   "notifications.menu.exceptionsCount#one": "{count} chat",
   "notifications.menu.exceptionsCount#other": "{count} chats",
-  "notifications.menu.footer": "A chat’s own setting wins over the general one.",
+  "notifications.menu.footer": "A chat’s own setting wins over the general one",
   "notifications.menu.header": "Notifications",
   "notifications.menu.mentions": "Mentions and replies",
   "notifications.menu.modeDisabled": "Do not send",

@@ -1798,7 +1798,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                                     return
                                 }
                                 
-                                let isPremium = self.context.isPremium
+                                let isPremium = self.context.isPremium || GGAppearanceSettings.localPremium.value
                                 
                                 let mappedId: ChatListFilterTabEntryId = entry.id
                                 
@@ -1837,7 +1837,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                                     return
                                 }
                                 
-                                let isPremium = self.context.isPremium
+                                let isPremium = self.context.isPremium || GGAppearanceSettings.localPremium.value
                                 
                                 let mappedId: Int32?
                                 switch entry {

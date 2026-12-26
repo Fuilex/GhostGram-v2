@@ -63,6 +63,8 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
         self.accountInUseDisposable?.dispose()
     }
     
+    weak var dockSource: GGDockMiniPlayerOverlay?
+
     override public func loadDisplayNode() {
         self.displayNode = OverlayAudioPlayerControllerNode(
             context: self.context,
@@ -242,6 +244,10 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
         
         self.ready.set(self.controllerNode.ready.get())
         
+        if let source = self.dockSource {
+            self.controllerNode.dockSource = source
+            self.controllerNode.alpha = 0
+        }
         self.displayNodeDidLoad()
     }
     
@@ -255,6 +261,7 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
         if !self.animatedIn {
             self.animatedIn = true
             self.controllerNode.animateIn()
+            self.controllerNode.alpha = 1
         }
     }
     

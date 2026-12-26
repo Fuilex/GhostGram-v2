@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import UserNotifications
+import Intents
 import Postbox
 import SwiftSignalKit
 import TelegramCore
@@ -16,15 +17,21 @@ final class GGLocalNotificationDispatcher {
 
     private let lock = NSLock()
     private var disposables: [AccountRecordId: Disposable] = [:]
-    private var deliveredMessageIds: Set<MessageId> = []
-    private var deliveredOrder: [MessageId] = []
+    private var deliveredMessageIds: Set<String> = []
+    private var deliveredOrder: [String] = []
     private let maxTrackedIds = 512
 
-    private init() {}
+    private let historyKey = "gg.sideload.delivered.v1"
+
+    private init() {
+        self.deliveredOrder = UserDefaults.standard.stringArray(forKey: self.historyKey) ?? []
+        self.deliveredMessageIds = Set(self.deliveredOrder)
+    }
 
     func attach(context: AccountContext) {
         let accountId = context.account.id
         let accountPeerId = context.account.peerId
+        let mediaBox = context.account.postbox.mediaBox
 
         self.lock.lock()
         self.disposables[accountId]?.dispose()
@@ -33,7 +40,8 @@ final class GGLocalNotificationDispatcher {
             self?.handleNotificationMessages(
                 messageList,
                 accountId: accountId,
-                accountPeerId: accountPeerId
+                accountPeerId: accountPeerId,
+                mediaBox: mediaBox
             )
         })
         self.disposables[accountId] = disposable
@@ -84,7 +92,8 @@ final class GGLocalNotificationDispatcher {
     private func handleNotificationMessages(
         _ messageList: [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)],
         accountId: AccountRecordId,
-        accountPeerId: PeerId
+        accountPeerId: PeerId,
+        mediaBox: MediaBox
     ) {
         guard GGSideloadPushSettings.localKeepAlive.value else {
             return
@@ -104,7 +113,8 @@ final class GGLocalNotificationDispatcher {
                 for: firstMessage,
                 threadData: threadData,
                 accountId: accountId,
-                accountPeerId: accountPeerId
+                accountPeerId: accountPeerId,
+                mediaBox: mediaBox
             )
         }
     }
@@ -113,10 +123,12 @@ final class GGLocalNotificationDispatcher {
         for message: Message,
         threadData: MessageHistoryThreadData?,
         accountId: AccountRecordId,
-        accountPeerId: PeerId
+        accountPeerId: PeerId,
+        mediaBox: MediaBox
     ) {
         // Deduplicate in case a batch re-emits the same message id.
-        if self.hasDelivered(message.id) {
+        let requestId = "gg.local.\(accountId.int64).\(message.id.peerId.toInt64()).\(message.id.namespace).\(message.id.id)"
+        if self.hasDelivered(requestId) {
             return
         }
 
@@ -157,7 +169,9 @@ final class GGLocalNotificationDispatcher {
         let peerId = message.id.peerId
         let hidesText = GGSideloadPushSettings.hidePreview.value || GGContentPrivacyHooks.hidesContent(accountId: accountId, peerId: peerId)
 
-        let chatTitle = self.resolveChatTitle(for: message)
+        guard let chatTitle = self.resolveChatTitle(for: message) else { return }
+        guard !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+              message.media.contains(where: { !($0 is TelegramMediaAction) }) else { return }
         let authorTitle = self.resolveAuthorTitle(for: message, chatTitle: chatTitle)
         let bodyText: String
         if hidesText {
@@ -167,7 +181,7 @@ final class GGLocalNotificationDispatcher {
         }
 
         let content = UNMutableNotificationContent()
-        content.title = hidesText ? "GhostGram" : chatTitle
+        content.title = hidesText ? "Ghostgram" : chatTitle
         if !hidesText {
             if let threadTitle = threadData?.info.title, !threadTitle.isEmpty {
                 content.subtitle = authorTitle.map { "\(threadTitle) · \($0)" } ?? threadTitle
@@ -178,7 +192,7 @@ final class GGLocalNotificationDispatcher {
         content.body = bodyText
         content.sound = isSilent ? nil : .default
         content.categoryIdentifier = "c"
-        content.threadIdentifier = "gg.sideload.peer.\(peerId.toInt64())"
+        content.threadIdentifier = "gg.sideload.peer.\(accountId.int64).\(peerId.toInt64())"
 
         var userInfo: [AnyHashable: Any] = [
             "accountId": accountId.int64,
@@ -192,21 +206,53 @@ final class GGLocalNotificationDispatcher {
         }
         content.userInfo = userInfo
 
-        self.markDelivered(message.id)
-
-        let requestId = "gg.local.\(accountId.int64).\(peerId.toInt64()).\(message.id.id)"
-        let request = UNNotificationRequest(identifier: requestId, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+        self.markDelivered(requestId)
+        var delivered: UNNotificationContent = content
+        // Never expose hidden previews, secret chats or their avatars to Siri.
+        if #available(iOS 15.0, *), !hidesText, peerId.namespace != Namespaces.Peer.SecretChat,
+           let peer = message.peers[peerId],
+           let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource,
+           let path = mediaBox.completedResourcePath(resource),
+           let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe), !data.isEmpty {
+            let image = INImage(imageData: data)
+            let sender = INPerson(personHandle: INPersonHandle(value: content.threadIdentifier, type: .unknown),
+                                  nameComponents: nil, displayName: chatTitle, image: image,
+                                  contactIdentifier: nil, customIdentifier: content.threadIdentifier,
+                                  isMe: false, suggestionType: .none)
+            let recipient = INPerson(personHandle: INPersonHandle(value: String(accountPeerId.toInt64()), type: .unknown),
+                                     nameComponents: nil, displayName: nil, image: nil, contactIdentifier: nil,
+                                     customIdentifier: String(accountId.int64), isMe: true, suggestionType: .none)
+            let intent = INSendMessageIntent(recipients: [recipient], outgoingMessageType: .outgoingMessageText,
+                                             content: content.body, speakableGroupName: nil,
+                                             conversationIdentifier: content.threadIdentifier, serviceName: nil,
+                                             sender: sender, attachments: nil)
+            intent.setImage(image, forParameterNamed: \.sender)
+            let interaction = INInteraction(intent: intent, response: nil)
+            interaction.direction = .incoming
+            interaction.donate(completion: nil)
+            if let updated = try? content.updating(from: intent) {
+                delivered = updated
+            }
+        }
+        let request = UNNotificationRequest(identifier: requestId, content: delivered, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { [weak self] error in
+            guard let self, error != nil else { return }
+            self.lock.lock()
+            self.deliveredMessageIds.remove(requestId)
+            self.deliveredOrder.removeAll { $0 == requestId }
+            UserDefaults.standard.set(self.deliveredOrder, forKey: self.historyKey)
+            self.lock.unlock()
+        }
     }
 
-    private func resolveChatTitle(for message: Message) -> String {
+    private func resolveChatTitle(for message: Message) -> String? {
         if let peer = message.peers[message.id.peerId] {
             let title = EnginePeer(peer).debugDisplayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             if !title.isEmpty {
                 return title
             }
         }
-        return "GhostGram"
+        return nil
     }
 
     private func resolveAuthorTitle(for message: Message, chatTitle: String) -> String? {
@@ -274,13 +320,13 @@ final class GGLocalNotificationDispatcher {
         return nil
     }
 
-    private func hasDelivered(_ id: MessageId) -> Bool {
+    private func hasDelivered(_ id: String) -> Bool {
         self.lock.lock()
         defer { self.lock.unlock() }
         return self.deliveredMessageIds.contains(id)
     }
 
-    private func markDelivered(_ id: MessageId) {
+    private func markDelivered(_ id: String) {
         self.lock.lock()
         defer { self.lock.unlock() }
         if self.deliveredMessageIds.insert(id).inserted {
@@ -289,6 +335,7 @@ final class GGLocalNotificationDispatcher {
                 let oldest = self.deliveredOrder.removeFirst()
                 self.deliveredMessageIds.remove(oldest)
             }
+            UserDefaults.standard.set(self.deliveredOrder, forKey: self.historyKey)
         }
     }
 }

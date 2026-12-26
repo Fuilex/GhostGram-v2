@@ -11,7 +11,7 @@
   "notifications.menu.exceptionsCount#many": "{count} чатов",
   "notifications.menu.exceptionsCount#one": "{count} чат",
   "notifications.menu.exceptionsCount#other": "{count} чата",
-  "notifications.menu.footer": "Настройка отдельного чата важнее общей.",
+  "notifications.menu.footer": "Настройка отдельного чата важнее общей",
   "notifications.menu.header": "Уведомления",
   "notifications.menu.mentions": "Упоминания и ответы",
   "notifications.menu.modeDisabled": "Не присылать",

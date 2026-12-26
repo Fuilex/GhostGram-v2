@@ -1,4 +1,5 @@
 import Foundation
+import GGAppearanceSettings
 import UIKit
 import TelegramCore
 import TelegramPresentationData
@@ -91,13 +92,14 @@ extension ProfileSnapshot {
         }
 
         let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+        let localPremium = user.id == context.account.peerId && GGAppearanceSettings.localPremium.value
         let badges = profileBadges(
             isVerified: peer.isVerified,
             isFake: peer.isFake,
             isScam: peer.isScam,
             emojiStatusFileId: emojiStatusFileId,
-            isPremium: peer.isPremium,
-            isPremiumEnabled: !premiumConfiguration.isPremiumDisabled,
+            isPremium: peer.isPremium || localPremium,
+            isPremiumEnabled: !premiumConfiguration.isPremiumDisabled || localPremium,
             // Saved Messages' rule; My Profile shows the account's marks as today's (PeerInfoHeaderNode.swift:713).
             isOwnPeer: peer.id == context.account.peerId && !isMyProfile,
             isSuspiciousPeer: isSuspiciousPeer,

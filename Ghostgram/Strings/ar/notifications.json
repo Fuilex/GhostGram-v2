@@ -13,7 +13,7 @@
   "notifications.menu.exceptionsCount#other": "{count} محادثة",
   "notifications.menu.exceptionsCount#two": "محادثتان",
   "notifications.menu.exceptionsCount#zero": "لا توجد محادثات",
-  "notifications.menu.footer": "إعداد المحادثة نفسها يتقدّم على الإعداد العام.",
+  "notifications.menu.footer": "إعداد المحادثة نفسها يتقدّم على الإعداد العام",
   "notifications.menu.header": "الإشعارات",
   "notifications.menu.mentions": "الإشارات والردود",
   "notifications.menu.modeDisabled": "عدم الإرسال",

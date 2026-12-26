@@ -731,7 +731,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 credibilityIcon = .scam
             } else if let emojiStatus = peer.emojiStatus {
                 statusIcon = .emojiStatus(emojiStatus)
-            } else if peer.isPremium && !premiumConfiguration.isPremiumDisabled && (peer.id != self.context.account.peerId || self.isSettings || self.isMyProfile) {
+            } else if (peer.isPremium && !premiumConfiguration.isPremiumDisabled || (peer.id == self.context.account.peerId && GGAppearanceSettings.localPremium.value)) && (peer.id != self.context.account.peerId || self.isSettings || self.isMyProfile) {
                 credibilityIcon = .premium
             } else {
                 credibilityIcon = .none
@@ -2347,7 +2347,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         let buttonWidth = (width - stripLeft - stripRight - buttonSideInset * 2.0 + buttonSpacing) / CGFloat(buttonKeys.count) - buttonSpacing
         let buttonSize = CGSize(width: buttonWidth, height: 58.0)
-        var buttonRightOrigin = CGPoint(x: width - stripRight - buttonSideInset, y: backgroundHeight - bottomInset - 16.0 - buttonSize.height)
+        let musicFirst = isLargeMusic && bottomInset > 0 && !buttonKeys.isEmpty && GGAppearanceSettings.profileMusicAboveButtons.value
+        var buttonRightOrigin = CGPoint(x: width - stripRight - buttonSideInset, y: backgroundHeight - (musicFirst ? 0 : bottomInset) - 16.0 - buttonSize.height)
         if !actionButtonKeys.isEmpty {
             buttonRightOrigin.y += actionButtonSize.height + 24.0
         }
@@ -2822,7 +2823,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     let cardStyle = GGProfileMusicCardView.Style.fromSetting(GGAppearanceSettings.profileMusicCardStyle.value)
                     let cardFrame = CGRect(
                         x: stripLeft + cardSideInset,
-                        y: (apparentBackgroundHeight - backgroundHeight) + backgroundHeight - musicHeight + 8.0,
+                        y: (apparentBackgroundHeight - backgroundHeight) + backgroundHeight - musicHeight + 8.0 - (musicFirst ? buttonSize.height + 24.0 : 0.0),
                         width: cardWidth,
                         height: cardHeight
                     )

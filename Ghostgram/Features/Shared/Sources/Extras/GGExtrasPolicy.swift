@@ -32,7 +32,7 @@ public enum GGExtrasPolicy {
     }
 
     public static var hidesPremiumOffers: Bool {
-        return GGExtrasSettings.hidePremiumOffers.value
+        return GGLocalPremium.enabled.value || GGExtrasSettings.hidePremiumOffers.value
     }
 
 
@@ -45,7 +45,7 @@ public enum GGExtrasPolicy {
 
     /// Profile descriptions link every URL, not only Telegram's own, without Premium.
     public static var clickableBioLinks: Bool {
-        return GGExtrasSettings.bioLinks.value
+        return GGLocalPremium.enabled.value || GGExtrasSettings.bioLinks.value
     }
 
     /// «Safari в приложении» and the system browser in Telegram's browser settings.

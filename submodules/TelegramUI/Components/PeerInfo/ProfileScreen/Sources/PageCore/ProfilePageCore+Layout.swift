@@ -124,6 +124,7 @@ extension ProfilePageCore {
             musicTrackFile = track
             if useLargeMusicCard {
                 input.musicCardHeight = 72.0
+                input.musicAboveButtons = GGAppearanceSettings.profileMusicAboveButtons.value
             } else {
                 input.musicIslandWidth = ProfileMusicIslandView.measure(content)
             }

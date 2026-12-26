@@ -1,6 +1,11 @@
 import Foundation
 import SwiftSignalKit
 
+/// Client presentation only. Never substitutes for server account flags or limits.
+public enum GGLocalPremium {
+    public static let enabled = GGSetting<Bool>("appearance.profile.localPremium", default: false)
+}
+
 /// Where a non-account setting is stored.
 /// - `global`: `<appGroup>/ghostgram/settings/global.json`, read by the app only.
 /// - `appGroup`: `<appGroup>/ghostgram/settings/shared.json`, small, read by the app and the

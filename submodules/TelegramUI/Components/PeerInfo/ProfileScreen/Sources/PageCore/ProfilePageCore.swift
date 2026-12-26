@@ -223,7 +223,7 @@ final class ProfilePageCore {
 
         var isInitialEmission = true
         let musicSettingsSignal = combineLatest(
-            GGAppearanceSettings.profileMusicDisplay.signal,
+            combineLatest(GGAppearanceSettings.profileMusicDisplay.signal, GGAppearanceSettings.profileMusicAboveButtons.signal),
             GGAppearanceSettings.profileMusicCardStyle.signal,
             GGAppearanceSettings.profileMusicPattern.signal,
             GGAppearanceSettings.profileMusicCustomEmoji.signal,

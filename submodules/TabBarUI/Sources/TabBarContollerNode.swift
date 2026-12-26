@@ -64,6 +64,16 @@ final class TabBarControllerNode: ASDisplayNode {
     private let contextAction: (Int, ContextExtractedContentContainingView, ContextGesture) -> Void
     
     private let tabBarView = ComponentView<Empty>()
+    private var dockFade: CGFloat = 0
+    private var normalBarAlpha: CGFloat = 1
+
+    var dockBarFrame: CGRect? { self.tabBarView.view?.frame }
+
+    func setDockFade(_ fade: CGFloat) {
+        guard fade != self.dockFade else { return }
+        self.dockFade = fade
+        self.tabBarView.view?.alpha = self.normalBarAlpha * (1 - fade)
+    }
     
     private let disabledOverlayNode: ASDisplayNode
     private var toolbar: ComponentView<Empty>?
@@ -396,7 +406,8 @@ final class TabBarControllerNode: ASDisplayNode {
             if tabBarComponentView.superview == nil {
                 self.view.addSubview(tabBarComponentView)
             }
-            let tabBarAlpha: CGFloat = params.toolbar == nil ? 1.0 : 0.0
+            self.normalBarAlpha = params.toolbar == nil ? 1.0 : 0.0
+            let tabBarAlpha = self.normalBarAlpha * (1 - self.dockFade)
             if let crossfadeDuration, let previousAppliedPlacement, let previousPlacement = previousAppliedPlacement.placement {
                 if !previousAppliedPlacement.isHidden && tabBarComponentView.alpha > 0.0, let snapshotView = tabBarComponentView.snapshotView(afterScreenUpdates: false) {
                     snapshotView.frame = previousPlacement.movedFrame(from: previousAppliedPlacement.containerSize, to: params.layout.size)

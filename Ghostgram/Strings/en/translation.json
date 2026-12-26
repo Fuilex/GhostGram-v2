@@ -1,6 +1,6 @@
 {
   "translation.consent.accept": "Use Google",
-  "translation.consent.text": "Texts you translate will be sent to Google. Your account and chats are not sent, but the text itself goes to a third-party service.",
+  "translation.consent.text": "Texts you translate will be sent to Google\nYour account and chats are not sent, but the text itself goes to a third-party service",
   "translation.consent.title": "Translate with Google",
   "translation.error.sendOriginal": "Send untranslated",
   "translation.error.title": "Translation failed",
@@ -14,7 +14,7 @@
   "translation.menu.quickButton": "Translate button on messages",
   "translation.menu.quickButtonInfo": "An icon next to messages in another language",
   "translation.menu.service": "Translation service",
-  "translation.menu.serviceFooter": "Telegram is the built-in translation. Chat translation works without Premium with any service.",
+  "translation.menu.serviceFooter": "Telegram is the built-in translation\nChat translation works without Premium with any service",
   "translation.menu.serviceGoogle": "Google Translate",
   "translation.menu.serviceSystem": "System",
   "translation.menu.serviceTelegram": "Telegram",

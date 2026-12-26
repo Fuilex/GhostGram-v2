@@ -11,7 +11,7 @@
   "notifications.menu.exceptionsCount#many": "{count} чатів",
   "notifications.menu.exceptionsCount#one": "{count} чат",
   "notifications.menu.exceptionsCount#other": "{count} чату",
-  "notifications.menu.footer": "Налаштування окремого чату важливіше за загальне.",
+  "notifications.menu.footer": "Налаштування окремого чату важливіше за загальне",
   "notifications.menu.header": "Сповіщення",
   "notifications.menu.mentions": "Згадки й відповіді",
   "notifications.menu.modeDisabled": "Не надсилати",

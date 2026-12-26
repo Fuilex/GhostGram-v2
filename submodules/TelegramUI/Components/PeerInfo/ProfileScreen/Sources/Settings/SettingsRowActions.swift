@@ -1,4 +1,5 @@
 import Foundation
+import GGHooks
 import UIKit
 import Display
 import SwiftSignalKit
@@ -17,6 +18,8 @@ import UndoUI
 extension SettingsScreen {
     func performRowAction(_ action: SettingsRowAction) {
         switch action {
+        case let .ghostgram(row):
+            row.action(self.context, self.navigationController as? NavigationController)
         case let .open(destination):
             self.openSettings(destination)
         case let .switchAccount(id):

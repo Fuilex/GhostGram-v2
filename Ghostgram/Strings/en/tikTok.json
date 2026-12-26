@@ -12,7 +12,7 @@
   "tikTok.menu.autoSendInfo": "A link you send does not go: the video itself goes to the chat, the rest of the text as its caption",
   "tikTok.menu.enable": "Download TikTok videos",
   "tikTok.menu.enableInfo": "A TikTok link you send to a chat is downloaded at once, without the watermark",
-  "tikTok.menu.footer": "If the video cannot be downloaded, your message goes as written. Tapping the circle in the panel cancels the send. For links in other messages, use «Download without watermark» in the link menu (long press): the video is saved to Photos. Requests go to TikTok only, without the app's cookies, through Telegram's proxy when one is on.",
+  "tikTok.menu.footer": "If the video cannot be downloaded, your message goes as written\nTapping the circle in the panel cancels the send\nFor links in other messages, use «Download without watermark» in the link menu (long press): the video is saved to Photos\nRequests go to TikTok only, without the app's cookies, through Telegram's proxy when one is on",
   "tikTok.menu.header": "TikTok",
   "tikTok.menu.keywords": "tiktok video photo download watermark",
   "tikTok.menu.saveToPhotos": "Save to Photos",

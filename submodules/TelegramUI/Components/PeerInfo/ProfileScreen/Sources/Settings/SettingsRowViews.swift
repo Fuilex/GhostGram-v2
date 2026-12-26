@@ -1,4 +1,5 @@
 import Foundation
+import GGHooks
 import UIKit
 import Display
 import ComponentFlow
@@ -17,6 +18,7 @@ import DeviceAccess
 
 /// What a Settings row's tap does (today's `PeerInfoInteraction` calls from `PeerInfoSettingsItems.swift`).
 enum SettingsRowAction {
+    case ghostgram(GGSettingsTabRow)
     case open(SettingsDestination)
     case switchAccount(AccountRecordId)
     case dismissSuggestion(ServerProvidedSuggestion)
@@ -167,6 +169,11 @@ enum SettingsRowBuilder {
                     cardRows.append(ProfileScreenComponent.disclosureRow(id: id, icon: botIcons[bot.peer.id] ?? UIImage(), title: bot.shortName, value: .none, titleBadge: titleBadge, rowsContext: c, contents: &contents))
                 case .myProfile:
                     cardRows.append(disclosure("myProfile", icon: PresentationResourcesSettings.myProfile, title: strings.Settings_MyProfile, destination: .profile))
+                    for row in GGSettingsTabHooks.visibleRows(placement: .ownSectionAfterMyProfile, context: context) {
+                        let id = "gg." + row.id
+                        actions[id] = .ghostgram(row)
+                        cardRows.append(ProfileScreenComponent.disclosureRow(id: id, icon: row.icon(presentationData.theme), title: row.title(), value: .none, rowsContext: c, contents: &contents))
+                    }
                 case let .wallet(showsBalance):
                     let value: ProfileDisclosureRowContent.Value
                     if showsBalance, let balance = data.globalSettings?.walletBalance {

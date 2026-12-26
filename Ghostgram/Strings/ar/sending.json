@@ -1,7 +1,7 @@
 {
   "sending.hyperlink.notFound": "لم يتم العثور على الملف الشخصي. اختر مستخدمًا يراه هذا الحساب، وإلا فلن يصل الرابط.",
   "sending.hyperlink.notUser": "يمكن الربط بالملف الشخصي لمستخدم فقط.",
-  "sending.hyperlink.promptText": "الملف الشخصي الذي ستشير إليه رسائلك. اتركه فارغًا للإزالة.",
+  "sending.hyperlink.promptText": "الملف الشخصي الذي ستشير إليه رسائلك\nاتركه فارغًا للإزالة",
   "sending.hyperlink.promptTitle": "اسم المستخدم أو المعرّف (ID)",
   "sending.menu.anonymousStickers": "ملصقات مجهولة المصدر",
   "sending.menu.anonymousStickersInfo": "تُرسل الملصقات دون رابط إلى حزمتها",
@@ -28,7 +28,7 @@
   "sending.menu.rulesCount#zero": "لا توجد قواعد",
   "sending.menu.sendOnReturn": "الإرسال بمفتاح Return",
   "sending.menu.sendOnReturnInfo": "يرسل مفتاح Return الرسالة",
-  "sending.menu.textFooter": "يبقى التنسيق والروابط والإشارات والأوامر والرموز التعبيرية المخصّصة كما هي. تحصل البوتات والنسخ المعاد توجيهها على النص دون تغيير.",
+  "sending.menu.textFooter": "يبقى التنسيق والروابط والإشارات والأوامر والرموز التعبيرية المخصّصة كما هي\nتحصل البوتات والنسخ المعاد توجيهها على النص دون تغيير",
   "sending.menu.textHeader": "نص الرسالة",
   "sending.menu.withoutVia": "بدون «عبر»",
   "sending.menu.withoutViaInfo": "تُرسل نتيجة البوت المضمّن (inline) كرسالة عادية متى أمكن",
@@ -40,7 +40,7 @@
   "sending.rules.delete": "حذف",
   "sending.rules.edit": "تعديل",
   "sending.rules.empty": "لا توجد قواعد بعد",
-  "sending.rules.footer": "تطابق الكلمات الكاملة فقط دون مراعاة حالة الأحرف، ولا تمسّ الروابط أو الإشارات أو الشيفرة البرمجية.",
+  "sending.rules.footer": "تطابق الكلمات الكاملة فقط دون مراعاة حالة الأحرف، ولا تمسّ الروابط أو الإشارات أو الشيفرة البرمجية",
   "sending.rules.replacementPrompt": "الاستبدال بـ",
   "sending.rules.sourcePrompt": "ما يُستبدل",
   "sending.rules.title": "قواعد الاستبدال"

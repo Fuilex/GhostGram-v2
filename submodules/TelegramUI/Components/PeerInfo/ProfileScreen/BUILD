@@ -98,6 +98,7 @@ swift_library(
         "//submodules/MediaResources",
         "//submodules/MusicAlbumArtResources",
         "//Ghostgram/Features/Appearance:GGAppearanceSettings",
+        "//Ghostgram/GGHooks:GGHooks",
         "//submodules/MetalEngine",
         "//submodules/OpenInExternalAppUI",
         "//submodules/OverlayStatusController",

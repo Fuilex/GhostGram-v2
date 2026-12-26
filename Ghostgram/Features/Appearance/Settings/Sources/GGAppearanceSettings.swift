@@ -147,6 +147,7 @@ public enum GGAppearanceSettings {
     // MARK: Profile
 
     /// On by default, as Swiftgram's `showProfileId` (W6-SGD, owner's decision 2026-10-29).
+    public static let localPremium = GGLocalPremium.enabled
     public static let profileShowId = GGSetting<Bool>("appearance.profile.showId", default: true)
     public static let profileShowDataCenter = GGSetting<Bool>("appearance.profile.showDataCenter", default: false)
     /// On by default: Swiftgram's `showCreationDate` is on, and its «mutual contact» and «joined» rows
@@ -158,6 +159,7 @@ public enum GGAppearanceSettings {
     /// "compact" (default Telegram strip) | "large" (full-width card with album cover art).
     public static let profileMusicDisplay = GGSetting<String>("appearance.profile.musicDisplay", default: "compact")
     /// "telegram" | "glass" | "blur" | "gradient".
+    public static let profileMusicAboveButtons = GGSetting<Bool>("appearance.profile.musicAboveButtons", default: false)
     public static let profileMusicCardStyle = GGSetting<String>("appearance.profile.musicCardStyle", default: "telegram")
     /// "auto" (upright Telegram planes for standard users, profile background custom emoji for Premium) | "planes" | "custom" | "none".
     public static let profileMusicPattern = GGSetting<String>("appearance.profile.musicPattern", default: "auto")
@@ -242,6 +244,7 @@ public enum GGAppearanceSettings {
         let _ = GGAppearanceSettings.snowStyle
         let _ = GGAppearanceSettings.snowIntensity
         let _ = GGAppearanceSettings.snowHideInChats
+        let _ = GGAppearanceSettings.localPremium
         let _ = GGAppearanceSettings.profileShowId
         let _ = GGAppearanceSettings.profileShowDataCenter
         let _ = GGAppearanceSettings.profileShowDates
@@ -249,6 +252,7 @@ public enum GGAppearanceSettings {
         let _ = GGAppearanceSettings.profileHideShareButton
         let _ = GGAppearanceSettings.profileHideStarRating
         let _ = GGAppearanceSettings.profileMusicDisplay
+        let _ = GGAppearanceSettings.profileMusicAboveButtons
         let _ = GGAppearanceSettings.profileMusicCardStyle
         let _ = GGAppearanceSettings.profileMusicPattern
         let _ = GGAppearanceSettings.profileMusicCustomEmoji

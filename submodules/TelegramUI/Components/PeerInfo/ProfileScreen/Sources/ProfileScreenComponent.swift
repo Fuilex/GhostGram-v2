@@ -1633,7 +1633,7 @@ final class ProfileScreenComponent: Component {
                     } else if let lastLeadingFrame = layout.leadingCardFrames.last {
                         firstCardMinY = lastLeadingFrame.maxY + ProfileScreenComponent.cardSpacing
                     } else if let musicCardFrame = layout.musicCardFrame {
-                        firstCardMinY = musicCardFrame.maxY + ProfileScreenComponent.cardSpacing
+                        firstCardMinY = max(anchorY, musicCardFrame.maxY) + ProfileScreenComponent.cardSpacing
                     } else {
                         firstCardMinY = (layout.buttonFrames.first?.minY ?? layout.contentBottom) + ProfileHeaderMetrics.cardBelowButtonsTop
                     }

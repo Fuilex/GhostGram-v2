@@ -15,10 +15,10 @@
   "regDate.age.years#zero": "{count} سنة",
   "regDate.age.yearsMonths": "{years} و{months}",
   "regDate.menu.keywords": "تسجيل إنشاء حساب عمر تاريخ id",
-  "regDate.menu.subtitle": "الشهر من Telegram إن ذكره، وإلا فتقدير من المعرّف والبيانات على هذا الجهاز. دون طلبات إلى خوادم خارجية",
+  "regDate.menu.subtitle": "الشهر من Telegram إن ذكره، وإلا فتقدير من المعرّف والبيانات على هذا الجهاز\nدون طلبات إلى خوادم خارجية",
   "regDate.menu.title": "تاريخ التسجيل",
   "regDate.profile.approximate": "≈ {date}",
   "regDate.profile.copied": "تم النسخ",
   "regDate.profile.label": "تاريخ التسجيل",
-  "regDate.profile.range": "{from} — {to}"
+  "regDate.profile.range": "{from}, {to}"
 }

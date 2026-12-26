@@ -1,6 +1,6 @@
 {
   "translation.consent.accept": "استخدام Google",
-  "translation.consent.text": "ستُرسل النصوص التي تترجمها إلى Google. لا يُرسل حسابك ولا محادثاتك، لكن النص نفسه يذهب إلى خدمة خارجية.",
+  "translation.consent.text": "ستُرسل النصوص التي تترجمها إلى Google\nلا يُرسل حسابك ولا محادثاتك، لكن النص نفسه يذهب إلى خدمة خارجية",
   "translation.consent.title": "الترجمة عبر Google",
   "translation.error.sendOriginal": "إرسال بدون ترجمة",
   "translation.error.title": "تعذّرت الترجمة",
@@ -14,7 +14,7 @@
   "translation.menu.quickButton": "زر الترجمة على الرسائل",
   "translation.menu.quickButtonInfo": "أيقونة بجانب الرسائل المكتوبة بلغة أخرى",
   "translation.menu.service": "خدمة الترجمة",
-  "translation.menu.serviceFooter": "خيار Telegram هو الترجمة المدمجة. تعمل ترجمة الدردشات دون Premium مع أي خدمة.",
+  "translation.menu.serviceFooter": "خيار Telegram هو الترجمة المدمجة\nتعمل ترجمة الدردشات دون Premium مع أي خدمة",
   "translation.menu.serviceGoogle": "ترجمة Google",
   "translation.menu.serviceSystem": "النظام",
   "translation.menu.serviceTelegram": "Telegram",
