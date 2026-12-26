@@ -628,6 +628,15 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     
     deinit {
         self.ggSpringLink?.invalidate()
+        if let dockSource = self.dockSource {
+            if Thread.isMainThread {
+                dockSource.setPlaylistProgress(0.0)
+            } else {
+                DispatchQueue.main.async {
+                    dockSource.setPlaylistProgress(0.0)
+                }
+            }
+        }
         self.presentationDataDisposable?.dispose()
         self.replacementHistoryNodeReadyDisposable.dispose()
         self.dataDisposable?.dispose()
@@ -1221,6 +1230,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
                     self.containerContainingNode.layer.sublayerTransform = CATransform3DIdentity
                     self.contentNode.layer.cornerRadius = 0.0
                     self.contentNode.layer.masksToBounds = false
+                    self.contentNode.backgroundColor = nil
                     self.contentNode.alpha = 1.0
                     self.dimNode.alpha = 1.0
                 }
@@ -1249,7 +1259,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         if container.mask !== self.dockMask { container.mask = self.dockMask }
         let translation = CATransform3DMakeTranslation(centerX - full.midX, centerY - full.midY, 0)
         container.sublayerTransform = CATransform3DScale(translation, scale, scale, 1)
-        self.contentNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor
+        let backdropFillAlpha = max(0.0, 1.0 - GGSpring1D.smoothstep(0.55, 1.0, p))
+        self.contentNode.backgroundColor = backdropFillAlpha > 0.001
+            ? self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(backdropFillAlpha)
+            : nil
         self.contentNode.alpha = GGSpring1D.smoothstep(0, 0.18, p)
         self.dimNode.alpha = GGSpring1D.smoothstep(0, 0.58, p)
         self.dockSource?.setPlaylistProgress(p)
