@@ -44,6 +44,41 @@ final class ProfileMusicIslandTests: XCTestCase {
         XCTAssertEqual(loud[2], 12.0, accuracy: 1e-9)
     }
 
+    func testLargeCardCanSwapWithActionsWithoutMovingInfo() throws {
+        for width: CGFloat in [320, 390, 430] {
+            var input = self.layoutInput(island: 0)
+            input.width = width
+            input.musicCardHeight = 72
+            input.reservesButtonsBand = true
+            let below = profileHeaderLayout(input)
+            input.musicAboveButtons = true
+            let above = profileHeaderLayout(input)
+            let first = try XCTUnwrap(above.musicCardFrame)
+            let last = try XCTUnwrap(below.musicCardFrame)
+            let before = try XCTUnwrap(below.buttonFrames.first)
+            let after = try XCTUnwrap(above.buttonFrames.first)
+            XCTAssertLessThanOrEqual(before.maxY, last.minY)
+            XCTAssertLessThanOrEqual(first.maxY, after.minY)
+            XCTAssertEqual(first.size, last.size)
+            XCTAssertEqual(below.cardFrame, above.cardFrame)
+            XCTAssertEqual(below.contentBottom, above.contentBottom, accuracy: 0.001)
+        }
+    }
+
+    func testMusicOrderHasNoEffectWithoutBothBlocks() {
+        for height: CGFloat in [0, 72] {
+            var input = self.layoutInput(island: 0)
+            input.musicCardHeight = height
+            input.buttonCount = height > 0 ? 0 : 4
+            let first = profileHeaderLayout(input)
+            input.musicAboveButtons = true
+            let second = profileHeaderLayout(input)
+            XCTAssertEqual(first.buttonFrames, second.buttonFrames)
+            XCTAssertEqual(first.musicCardFrame, second.musicCardFrame)
+            XCTAssertEqual(first.contentBottom, second.contentBottom)
+        }
+    }
+
     private func layoutInput(island: CGFloat) -> ProfileHeaderLayoutInput {
         var input = ProfileHeaderLayoutInput(width: 402.0, rowCenterY: 86.0, sideInsetLeft: 0.0, sideInsetRight: 0.0, nameLineCount: 1, hasLevel: true, buttonCount: 4, cardRowHeights: [64.0])
         input.musicIslandWidth = island

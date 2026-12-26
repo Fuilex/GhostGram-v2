@@ -185,6 +185,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     private let rightGlass = GlassBackgroundView()
     private var bar: TabBarControllerImpl? { self.rootController?.rootTabController as? TabBarControllerImpl }
     private var initialVelocity = GGDockPose()
+    private weak var iconController: UIViewController?
     private var lastController: ObjectIdentifier?
     private var wasVisible = false
     private var previousBarFrame: CGRect?
@@ -201,7 +202,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     private weak var rootController: TelegramRootController?
 
     private let pillHost = UIView()
-    private let glassContainer = GlassBackgroundContainerView()
+    private let glassContainer = GlassBackgroundContainerView(spacing: 6)
     private let glassView = GlassBackgroundView()
 
     private let artworkContainer = UIView()
@@ -261,7 +262,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.addSubview(self.pillHost)
 
         self.glassContainer.isUserInteractionEnabled = false
-        self.pillHost.addSubview(self.glassContainer)
+        self.insertSubview(self.glassContainer, belowSubview: self.pillHost)
         self.glassContainer.contentView.addSubview(self.glassView)
 
         self.artworkContainer.layer.cornerRadius = 9.0
@@ -310,7 +311,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.searchTab.addTarget(self, action: #selector(self.showSearch), for: .touchUpInside)
         for surface in [self.leftGlass, self.rightGlass] {
             surface.isUserInteractionEnabled = false
-            self.insertSubview(surface, belowSubview: self.pillHost)
+            self.glassContainer.contentView.insertSubview(surface, belowSubview: self.glassView)
         }
         for button in [self.activeTab, self.searchTab] {
             self.addSubview(button)
@@ -473,6 +474,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.wasVisible = shouldShow
         if shouldShow {
             self.isHidden = false
+            self.setPlaylistProgress(0)
             self.superview?.addGestureRecognizer(self.scrollPan)
             self.layoutPill()
             self.startDisplayLinkIfNeeded()
@@ -508,11 +510,16 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     }
 
     private func tick(_ dt: Double) {
-        let isRoot = self.rootController?.viewControllers.last === self.bar && self.rootController?.chatListController?.isSearchActive != true
-        let showingPlaylist = self.rootController?.viewControllers.last is OverlayAudioPlayerControllerImpl
+        let chats = self.rootController?.chatListController
+        let isSearching = self.bar?.currentController === chats && chats?.isSearchActive == true
+        let isRoot = self.rootController?.viewControllers.last === self.bar && !isSearching
+        let showingPlaylist = (self.rootController?.viewControllers.last as? OverlayAudioPlayerControllerImpl)?.dockSource === self
         let hide = !isRoot && !showingPlaylist
         if self.isHidden != hide { self.isHidden = hide }
-        if hide { return }
+        if hide {
+            if self.isCompact { self.expandTabs() }
+            return
+        }
         let controller = (self.bar?.currentController).map { ObjectIdentifier($0) }
         if controller != self.lastController {
             self.lastController = controller
@@ -640,36 +647,55 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.pillHost.frame = pillFrame
         let fade = CGFloat(GGDockMotion.ramp(0.045, 0.50, Double(tabs)))
         self.bar?.setDockFade(self.wasVisible ? fade : 0)
+        let glassFrame = CGRect(x: 0, y: top - 8, width: layout.size.width, height: row.maxY - top + 16)
+        self.glassContainer.frame = glassFrame
+        self.glassContainer.update(size: glassFrame.size, isDark: self.isDark, transition: .immediate)
         let current = self.bar?.currentController
-        if current === self.rootController?.chatListController {
-            self.activeTab.setImage(UIImage(systemName: "bubble.left.and.bubble.right.fill"), for: .normal)
-        } else if current === self.rootController?.contactsController {
-            self.activeTab.setImage(UIImage(systemName: "person.crop.circle.fill"), for: .normal)
-        } else if current === self.rootController?.callListController {
-            self.activeTab.setImage(UIImage(systemName: "phone.fill"), for: .normal)
-        } else {
-            self.activeTab.setImage(UIImage(systemName: "gearshape.fill"), for: .normal)
+        if self.iconController !== current {
+            self.iconController = current
+            if current === self.rootController?.chatListController {
+                self.activeTab.setImage(UIImage(systemName: "bubble.left.and.bubble.right.fill"), for: .normal)
+            } else if current === self.rootController?.contactsController {
+                self.activeTab.setImage(UIImage(systemName: "person.crop.circle.fill"), for: .normal)
+            } else if current === self.rootController?.callListController {
+                self.activeTab.setImage(UIImage(systemName: "phone.fill"), for: .normal)
+            } else {
+                self.activeTab.setImage(UIImage(systemName: "gearshape.fill"), for: .normal)
+            }
+            self.activeTab.accessibilityLabel = current?.title
+            self.searchTab.accessibilityLabel = self.context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Search
         }
-        self.activeTab.accessibilityLabel = current?.tabBarItem.title
-        self.searchTab.accessibilityLabel = self.context.sharedContext.currentPresentationData.with { $0 }.strings.Common_Search
         let peel = 0.60 * tabs + 0.40 * CGFloat(GGDockMotion.ramp(0, 1, Double(tabs)))
-        for (button, glass, sign) in [(self.activeTab, self.leftGlass, CGFloat(-1)), (self.searchTab, self.rightGlass, CGFloat(1))] {
-            let centerX = row.midX + sign * (row.width * 0.5 - inset - 24) * (0.78 + 0.22 * peel)
-            let frame = CGRect(x: centerX - 24, y: row.midY - 24, width: 48, height: 48)
-            glass.frame = frame
-            button.frame = frame
+        let span = row.insetBy(dx: inset * tabs, dy: 0)
+        let grow = Double((1 - tabs) / (1 + 1.45 * tabs))
+        let h = 48 + (row.height - 48) * CGFloat(GGDockMotion.ramp(0, 1, grow))
+        let leftWidth = max(h, 48 + (span.width - 48) * (1 - tabs))
+        let tabWidth = row.width / CGFloat(max(2, self.bar?.controllers.count ?? 4))
+        let reach = min(tabWidth, 48 + (span.width * 0.44 - 48) * (1 - tabs))
+        let rightWidth = max(h, min(span.width - h, reach))
+        let pressure = 4 * tabs * (1 - tabs)
+        let activeFrame = current.flatMap { self.bar?.frameForControllerTab(controller: $0) }
+        let sourceX = activeFrame?.midX ?? row.midX
+        let targetX = row.minX + inset + 24
+        let leftX = sourceX + (targetX - sourceX) * peel
+        let rightX = row.maxX - 24 - inset * peel
+        for (button, glass, x, width) in [(self.activeTab, self.leftGlass, leftX, leftWidth), (self.searchTab, self.rightGlass, rightX, rightWidth)] {
+            let surfaceX = button === self.activeTab ? span.minX : span.maxX - width
+            let surface = CGRect(x: surfaceX, y: row.midY - h / 2, width: width, height: h)
+            glass.frame = surface.offsetBy(dx: -glassFrame.minX, dy: -glassFrame.minY)
+            button.bounds = CGRect(x: 0, y: 0, width: 48, height: 48)
+            button.center = CGPoint(x: x, y: row.midY)
+            button.transform = CGAffineTransform(scaleX: 1 + 0.055 * pressure, y: 1 + 0.025 * pressure)
             glass.alpha = fade
             button.alpha = fade
             if fade > 0 {
-                glass.update(size: frame.size, cornerRadius: 24, isDark: self.isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+                glass.update(size: surface.size, cornerRadius: h / 2, isDark: self.isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
             }
         }
 
         let innerBounds = CGRect(origin: .zero, size: pillFrame.size)
         let cornerRadius = pillHeight * 0.5
-        self.glassContainer.frame = innerBounds
-        self.glassContainer.update(size: innerBounds.size, isDark: self.isDark, transition: .immediate)
-        self.glassView.frame = innerBounds
+        self.glassView.frame = pillFrame.offsetBy(dx: -glassFrame.minX, dy: -glassFrame.minY)
         self.glassView.update(size: innerBounds.size, cornerRadius: cornerRadius, isDark: self.isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
 
         let artSide = max(30.0, pillHeight - 16.0)
@@ -760,6 +786,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
     func setPlaylistProgress(_ progress: CGFloat) {
         self.pillHost.alpha = 1 - GGSpring1D.smoothstep(0.01, 0.18, progress)
+        self.glassView.alpha = self.pillHost.alpha
         self.pillHost.isUserInteractionEnabled = progress <= 0.01
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import GGAppearanceSettings
 import UIKit
 import Display
 import AsyncDisplayKit
@@ -57,7 +58,7 @@ extension ChatListV2Screen {
         )
         |> map { setting, peer -> Bool in
             let isPremium = peer?.isPremium ?? false
-            return setting && isPremium
+            return setting && (isPremium || GGAppearanceSettings.localPremium.value)
         }
         |> distinctUntilChanged
         self.preloadStorySubscriptionsDisposable = (combineLatest(queue: .mainQueue(),
