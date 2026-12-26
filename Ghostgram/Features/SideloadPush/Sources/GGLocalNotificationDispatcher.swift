@@ -236,7 +236,11 @@ final class GGLocalNotificationDispatcher {
         }
         let request = UNNotificationRequest(identifier: requestId, content: delivered, trigger: nil)
         UNUserNotificationCenter.current().add(request) { [weak self] error in
-            guard let self, error != nil else { return }
+            guard let self else { return }
+            if error == nil {
+                GGEmptyNotifications.removeDelivered(waitingFor: requestId, attempts: 4)
+                return
+            }
             self.lock.lock()
             self.deliveredMessageIds.remove(requestId)
             self.deliveredOrder.removeAll { $0 == requestId }

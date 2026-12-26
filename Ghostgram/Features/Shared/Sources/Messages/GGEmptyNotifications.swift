@@ -46,18 +46,72 @@ public enum GGEmptyNotifications {
         return content
     }
 
+    /// Raw APNs fallback only. Locked and intentionally redacted messages have a different key.
+    public static func isGenericFallback(_ content: UNNotificationContent) -> Bool {
+        guard let aps = content.userInfo["aps"] as? [String: Any],
+              let alert = aps["alert"] as? [String: Any],
+              alert["loc-key"] as? String == "PUSH_ENCRYPTED_MESSAGE",
+              content.subtitle.isEmpty, content.attachments.isEmpty else { return false }
+        let title = content.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return title.isEmpty || title == "ghostgram"
+    }
+
+    private static func messageKey(_ content: UNNotificationContent) -> String? {
+        let info = content.userInfo
+        func number(_ key: String) -> Int64? {
+            if let value = info[key] as? NSNumber { return value.int64Value }
+            if let value = info[key] as? String { return Int64(value) }
+            return nil
+        }
+        guard let account = number("accountId"), let peer = number("peerId"),
+              let id = number("msg_id") ?? number("messageId.id"), id > 0 else { return nil }
+        return "\(account)/\(peer)/\(id)"
+    }
+
+    /// Keep a normal alert if it exists. Never infer a chat or message from the arrival time.
+    private static func redundantRequests(_ notifications: [UNNotification]) -> [String] {
+        var local = Set<String>()
+        var remote = Set<String>()
+        for note in notifications {
+            let content = note.request.content
+            guard let key = messageKey(content), !isGenericFallback(content) else { continue }
+            if content.userInfo["gg.localKeepAlive"] as? Bool == true {
+                local.insert(key)
+            } else if note.request.trigger is UNPushNotificationTrigger {
+                remote.insert(key)
+            }
+        }
+        var seen = Set<String>()
+        var duplicates: [String] = []
+        for note in notifications.sorted(by: { $0.date > $1.date }) {
+            let content = note.request.content
+            let key = messageKey(content)
+            if isGenericFallback(content) {
+                if let key {
+                    if local.contains(key) || remote.contains(key) || !seen.insert(key).inserted {
+                        duplicates.append(note.request.identifier)
+                    }
+                } else if let payload = content.userInfo["p"] as? String, !payload.isEmpty,
+                          !seen.insert("apns/" + payload).inserted {
+                    duplicates.append(note.request.identifier)
+                }
+            } else if let key, local.contains(key), remote.contains(key),
+                      content.userInfo["gg.localKeepAlive"] as? Bool == true {
+                duplicates.append(note.request.identifier)
+            }
+        }
+        return duplicates
+    }
+
     /// Removes the placeholders in Notification Center. With `waitingFor`, polls every 0.1 s (up to
     /// `attempts` times) until that request has been delivered: right after `contentHandler` it is not
     /// there yet, and an older placeholder found first must not end the wait.
     public static func removeDelivered(waitingFor requestIdentifier: String? = nil, attempts: Int = 30) {
         UNUserNotificationCenter.current().getDeliveredNotifications(completionHandler: { notifications in
-            var identifiers: [String] = []
-            var foundRequest = requestIdentifier == nil
+            var identifiers = self.redundantRequests(notifications)
+            let foundRequest = requestIdentifier == nil || notifications.contains { $0.request.identifier == requestIdentifier }
             for notification in notifications where notification.request.content.threadIdentifier == GGEmptyNotifications.threadIdentifier {
                 identifiers.append(notification.request.identifier)
-                if notification.request.identifier == requestIdentifier {
-                    foundRequest = true
-                }
             }
             if !identifiers.isEmpty {
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
