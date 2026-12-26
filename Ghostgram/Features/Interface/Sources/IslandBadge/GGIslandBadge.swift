@@ -25,6 +25,7 @@ final class GGIslandBadge {
     private weak var window: Window1?
     private var hostView: GGIslandBadgeHostView?
     private var isActive = true
+    private var lifecycleObservers: [NSObjectProtocol] = []
     private var activeDisposable: Disposable?
     private var settingsDisposable: Disposable?
     private var peerDisposable: Disposable?
@@ -41,7 +42,61 @@ final class GGIslandBadge {
         GGLifecycleHooks.rootControllersDidLoad.register({ context, _ in
             GGIslandBadge.shared.attach(context: context)
         })
+        GGLifecycleHooks.applicationWillResignActive.register({
+            GGIslandBadge.shared.setAppActiveImmediately(false)
+        })
+        GGLifecycleHooks.applicationDidEnterBackground.register({
+            GGIslandBadge.shared.setAppActiveImmediately(false)
+        })
+        GGLifecycleHooks.applicationDidBecomeActive.register({
+            GGIslandBadge.shared.setAppActiveImmediately(true)
+        })
         GGBadgeStore.shared.migrateLegacyBadgesIfNeeded()
+    }
+
+    private func registerLifecycleObserversIfNeeded() {
+        if !self.lifecycleObservers.isEmpty {
+            return
+        }
+        let center = NotificationCenter.default
+        var deactivateNames: [NSNotification.Name] = [
+            UIApplication.willResignActiveNotification,
+            UIApplication.didEnterBackgroundNotification
+        ]
+        var activateNames: [NSNotification.Name] = [
+            UIApplication.didBecomeActiveNotification
+        ]
+        if #available(iOS 13.0, *) {
+            deactivateNames.append(UIScene.willDeactivateNotification)
+            deactivateNames.append(UIScene.didEnterBackgroundNotification)
+            activateNames.append(UIScene.didActivateNotification)
+        }
+        // `queue: nil` delivers synchronously on the posting (main) thread so the badge hides
+        // before iOS starts scaling the window or captures the App Switcher snapshot.
+        for name in deactivateNames {
+            self.lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                self?.setAppActiveImmediately(false)
+            })
+        }
+        for name in activateNames {
+            self.lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                self?.setAppActiveImmediately(true)
+            })
+        }
+    }
+
+    /// Synchronous visibility switch with `CATransaction.flush()` on deactivate so the badge
+    /// disappears before iOS shrinks the app window or captures the App Switcher snapshot.
+    private func setAppActiveImmediately(_ active: Bool) {
+        let apply = {
+            self.isActive = active
+            self.hostView?.setAppActive(active, flushImmediately: !active)
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
     }
 
     /// Main thread. The window is the same for every account; the first call wires everything.
@@ -65,6 +120,8 @@ final class GGIslandBadge {
             return
         }
         self.window = window
+        self.isActive = UIApplication.shared.applicationState == .active
+        self.registerLifecycleObserversIfNeeded()
         // Telegram shows its badge only once the root controller exists (`setForceBadgeHidden`,
         // after a 0.4 s delay), i.e. after this point.
         window.badgeView.image = nil
@@ -76,8 +133,7 @@ final class GGIslandBadge {
             guard let self else {
                 return
             }
-            self.isActive = value
-            self.hostView?.isAppActive = value
+            self.setAppActiveImmediately(value)
         })
 
         self.themeDisposable?.dispose()
@@ -130,7 +186,7 @@ final class GGIslandBadge {
             hostView = current
         } else {
             hostView = GGIslandBadgeHostView(frame: window.hostView.containerView.bounds)
-            hostView.isAppActive = self.isActive
+            hostView.setAppActive(self.isActive, flushImmediately: false)
             window.hostView.containerView.addSubview(hostView)
             self.hostView = hostView
         }
@@ -214,11 +270,27 @@ private final class GGIslandBadgeHostView: UIView {
         }
     }
 
-    var isAppActive = true {
-        didSet {
-            if self.isAppActive != oldValue {
-                self.setNeedsLayout()
-            }
+    private(set) var isAppActive = true
+
+    func setAppActive(_ active: Bool, flushImmediately: Bool) {
+        self.isAppActive = active
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if active {
+            self.isHidden = false
+            self.alpha = 1.0
+            self.layer.opacity = 1.0
+            self.setNeedsLayout()
+            self.layoutIfNeeded()
+        } else {
+            self.isHidden = true
+            self.alpha = 0.0
+            self.layer.opacity = 0.0
+            self.imageView.isHidden = true
+        }
+        CATransaction.commit()
+        if flushImmediately {
+            CATransaction.flush()
         }
     }
 
@@ -240,7 +312,13 @@ private final class GGIslandBadgeHostView: UIView {
         let size = self.bounds.size
         let isPortrait = size.width < size.height
         let safeTop = self.window?.safeAreaInsets.top ?? GGIslandBadgeGeometry.systemSafeTop
-        guard isPortrait, self.isAppActive, self.image != nil, let baseTop = GGIslandBadgeGeometry.topOffset(safeTop: safeTop) else {
+        var sceneActive = true
+        if #available(iOS 13.0, *), let scene = self.window?.windowScene {
+            sceneActive = scene.activationState == .foregroundActive
+        } else {
+            sceneActive = UIApplication.shared.applicationState == .active
+        }
+        guard isPortrait, self.isAppActive, sceneActive, self.image != nil, let baseTop = GGIslandBadgeGeometry.topOffset(safeTop: safeTop) else {
             self.imageView.isHidden = true
             return
         }

@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import GGCore
 
 /// Pushes that must show nothing: read or deleted on another device, read reactions and stories, a
 /// muted chat, logout, a hidden account, a pinned message or a mention whose notifications are turned
@@ -14,6 +15,15 @@ import UserNotifications
 /// client's, so its leftovers go too. Always on, no setting.
 public enum GGEmptyNotifications {
     public static let threadIdentifier = "empty-notification"
+
+    /// Mirrored from Sideload Push (`localKeepAlive || webPushEnabled`) into App Group shared settings
+    /// so both the main app and NotificationService drop undecryptable APNs fallback alerts.
+    public static let suppressGenericFallbacks = GGSetting<Bool>(
+        "sideloadPush.suppressGenericFallbacks",
+        default: false,
+        scope: .appGroup,
+        flags: [.extensions, .noExport]
+    )
 
     private static let queue = DispatchQueue(label: "org.ghostgram.emptyNotifications", qos: .utility)
 
@@ -48,12 +58,45 @@ public enum GGEmptyNotifications {
 
     /// Raw APNs fallback only. Locked and intentionally redacted messages have a different key.
     public static func isGenericFallback(_ content: UNNotificationContent) -> Bool {
-        guard let aps = content.userInfo["aps"] as? [String: Any],
-              let alert = aps["alert"] as? [String: Any],
-              alert["loc-key"] as? String == "PUSH_ENCRYPTED_MESSAGE",
-              content.subtitle.isEmpty, content.attachments.isEmpty else { return false }
+        if content.userInfo["gg.localKeepAlive"] as? Bool == true {
+            return false
+        }
+        guard content.subtitle.isEmpty, content.attachments.isEmpty else {
+            return false
+        }
         let title = content.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return title.isEmpty || title == "ghostgram"
+        guard title.isEmpty || title == "ghostgram" || title == "telegram" else {
+            return false
+        }
+        if let aps = content.userInfo["aps"] as? [String: Any] {
+            if let alert = aps["alert"] as? [String: Any] {
+                if let locKey = alert["loc-key"] as? String {
+                    if locKey == "PUSH_ENCRYPTED_MESSAGE" {
+                        return true
+                    }
+                    if locKey == "PUSH_LOCKED_MESSAGE" {
+                        return false
+                    }
+                }
+                if let body = alert["body"] as? String, self.isGenericBody(body) {
+                    return true
+                }
+            } else if let alertText = aps["alert"] as? String, self.isGenericBody(alertText) {
+                return true
+            }
+        }
+        if content.threadIdentifier == "gg.pending-push" {
+            return true
+        }
+        return self.isGenericBody(content.body)
+    }
+
+    private static func isGenericBody(_ raw: String) -> Bool {
+        let body = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return body == "you have a new message"
+            || body == "у вас новое сообщение"
+            || body == "у вас нове повідомлення"
+            || body == "لديك رسالة جديدة"
     }
 
     private static func messageKey(_ content: UNNotificationContent) -> String? {
@@ -68,12 +111,18 @@ public enum GGEmptyNotifications {
         return "\(account)/\(peer)/\(id)"
     }
 
-    /// Keep a normal alert if it exists. Never infer a chat or message from the arrival time.
+    /// Keep a normal alert if it exists. When Sideload Push is active (or any local Keep-Alive
+    /// notification is delivered), remove every undecryptable generic APNs fallback immediately,
+    /// because raw APNs pushes carry no decrypted peerId/msg_id and unique encrypted `p` blobs.
     private static func redundantRequests(_ notifications: [UNNotification]) -> [String] {
         var local = Set<String>()
         var remote = Set<String>()
+        var hasAnyLocalKeepAlive = false
         for note in notifications {
             let content = note.request.content
+            if content.userInfo["gg.localKeepAlive"] as? Bool == true {
+                hasAnyLocalKeepAlive = true
+            }
             guard let key = messageKey(content), !isGenericFallback(content) else { continue }
             if content.userInfo["gg.localKeepAlive"] as? Bool == true {
                 local.insert(key)
@@ -81,13 +130,16 @@ public enum GGEmptyNotifications {
                 remote.insert(key)
             }
         }
+        let dropAllGeneric = self.suppressGenericFallbacks.value || hasAnyLocalKeepAlive
         var seen = Set<String>()
         var duplicates: [String] = []
         for note in notifications.sorted(by: { $0.date > $1.date }) {
             let content = note.request.content
             let key = messageKey(content)
             if isGenericFallback(content) {
-                if let key {
+                if dropAllGeneric {
+                    duplicates.append(note.request.identifier)
+                } else if let key {
                     if local.contains(key) || remote.contains(key) || !seen.insert(key).inserted {
                         duplicates.append(note.request.identifier)
                     }

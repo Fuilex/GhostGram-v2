@@ -122,4 +122,46 @@ public enum GGSideloadPushCrypto {
         data.append(Data(count: Int(dataSize)))
         return data
     }
+
+    /// Generates an ultra-compact 8-bit unsigned mono 8 kHz silent PCM WAV (0x80 = digital silence).
+    /// A 60-second buffer takes only ~480 KB and loops once per minute instead of 30×/min.
+    public static func makeLowPowerSilentWavData(durationSeconds: Int = 60, sampleRate: UInt32 = 8000) -> Data {
+        let channels: UInt16 = 1
+        let bitsPerSample: UInt16 = 8
+        let byteRate: UInt32 = sampleRate * UInt32(channels)
+        let blockAlign: UInt16 = channels
+        let dataSize: UInt32 = byteRate * UInt32(max(1, durationSeconds))
+        let riffChunkSize: UInt32 = 36 + dataSize
+
+        var data = Data()
+        data.reserveCapacity(44 + Int(dataSize))
+
+        func appendASCII(_ value: String) {
+            data.append(contentsOf: value.utf8)
+        }
+        func appendLE(_ value: UInt32) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendLE(_ value: UInt16) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+
+        appendASCII("RIFF")
+        appendLE(riffChunkSize)
+        appendASCII("WAVE")
+        appendASCII("fmt ")
+        appendLE(UInt32(16))
+        appendLE(UInt16(1))
+        appendLE(channels)
+        appendLE(sampleRate)
+        appendLE(byteRate)
+        appendLE(blockAlign)
+        appendLE(bitsPerSample)
+        appendASCII("data")
+        appendLE(dataSize)
+        data.append(Data(repeating: 0x80, count: Int(dataSize)))
+        return data
+    }
 }

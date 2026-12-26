@@ -1152,11 +1152,14 @@ public final class SharedWakeupManager {
     
     private func updateAccounts(hasTasks: Bool, endTaskAfterTransactionsComplete: UIBackgroundTaskIdentifier?) {
         let hasBackgroundLocationTask = self.accountsAndTasks.contains(where: { $0.2.backgroundLocation })
-        // GHOST: Sideload Push keep-alive keeps Postbox & MTProto awake in background while leaving online presence false.
+        // GHOST: Sideload Push keep-alive keeps Postbox & main MTProto awake in background while pausing
+        // heavy media workers / managedServiceViews when no other foreground or background task is active.
         let ggKeepAlive = GGLifecycleHooks.shouldKeepBackgroundConnection()
+        let hasOtherWakeReason = self.inForeground || self.hasActiveAudioSession || self.isInBackgroundExtension || self.backgroundProcessingTaskId != nil || self.backgroundStoryProcessingTaskId != nil || hasBackgroundLocationTask || (hasTasks && self.currentExternalCompletion != nil) || self.activeExplicitExtensionTimer != nil || self.silenceAudioRenderer != nil
         
-        if self.inForeground || self.hasActiveAudioSession || self.isInBackgroundExtension || self.backgroundProcessingTaskId != nil || self.backgroundStoryProcessingTaskId != nil || hasBackgroundLocationTask || (hasTasks && self.currentExternalCompletion != nil) || self.activeExplicitExtensionTimer != nil || self.silenceAudioRenderer != nil || ggKeepAlive {
+        if hasOtherWakeReason || ggKeepAlive {
             Logger.shared.log("Wakeup", "enableBeginTransactions: true (active)")
+            let isPureKeepAliveBackground = ggKeepAlive && !hasOtherWakeReason
             
             for (account, primary, tasks) in self.accountsAndTasks {
                 account.postbox.setCanBeginTransactions(true)
@@ -1166,6 +1169,7 @@ public final class SharedWakeupManager {
                 } else {
                     account.shouldBeServiceTaskMaster.set(.single(.never))
                 }
+                account.shouldPauseBackgroundServiceTasks.set(.single(isPureKeepAliveBackground && tasks.isEmpty))
                 account.shouldExplicitelyKeepWorkerConnections.set(.single(tasks.backgroundAudio || tasks.backgroundLocation || tasks.importantTasks.pendingStoryCount != 0 || tasks.importantTasks.pendingMessageCount != 0))
                 account.shouldKeepOnlinePresence.set(.single(primary && self.inForeground))
                 account.applicationInForeground.set(.single(self.inForeground))
@@ -1215,6 +1219,7 @@ public final class SharedWakeupManager {
                     checkCompletionState(accountId)
                 })
                 account.shouldBeServiceTaskMaster.set(.single(.never))
+                account.shouldPauseBackgroundServiceTasks.set(.single(false))
                 account.shouldKeepOnlinePresence.set(.single(false))
                 account.applicationInForeground.set(.single(false))
                 account.shouldKeepBackgroundDownloadConnections.set(.single(false))

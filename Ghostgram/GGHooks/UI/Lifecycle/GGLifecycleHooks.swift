@@ -5,6 +5,7 @@
 import Foundation
 import UIKit
 import Display
+import SwiftSignalKit
 import AccountContext
 import GGCore
 
@@ -25,6 +26,19 @@ public enum GGLifecycleHooks {
     /// Policy: keep MTProto network & Postbox transactions active in background (Sideload Push
     /// local keep-alive mode). Presence stays offline (`shouldKeepOnlinePresence` untouched).
     public static let keepsBackgroundConnection = GGHookPoint<() -> Bool>("lifecycle.keepsBackgroundConnection")
+
+    /// Policy: suppress native Telegram APNs token registration (and actively unregister any
+    /// previously registered APNs token on Telegram's server) while Sideload Push handles
+    /// notifications, preventing undecryptable "You have a new message" APNs fallback spam.
+    private static let suppressNativeApsPushPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+
+    public static var suppressNativeApsPushSignal: Signal<Bool, NoError> {
+        return GGLifecycleHooks.suppressNativeApsPushPromise.get()
+    }
+
+    public static func setSuppressNativeApsPush(_ suppress: Bool) {
+        GGLifecycleHooks.suppressNativeApsPushPromise.set(suppress)
+    }
 
     public static func shouldKeepBackgroundConnection() -> Bool {
         for handler in GGLifecycleHooks.keepsBackgroundConnection.handlers {

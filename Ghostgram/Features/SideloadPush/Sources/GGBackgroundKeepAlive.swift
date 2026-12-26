@@ -2,12 +2,18 @@ import Foundation
 import AVFoundation
 import UIKit
 
-/// Maintains a low-overhead silent playback audio session while the app is in the background
-/// so iOS keeps the MTProto socket alive for local notifications when enabled by the user.
-/// Uses `.mixWithOthers` to avoid interrupting music, podcasts, or calls, and automatically
-/// stops while the app is in the foreground.
+/// Maintains a low-power silent playback audio session while the app is in the background
+/// so iOS keeps the main MTProto socket alive for local notifications when enabled by the user.
+/// Uses a cached 60-second 8-bit 8 kHz mono silent buffer with a maximized hardware I/O buffer
+/// duration (~93 ms vs default ~23 ms, ~4× fewer CoreAudio CPU/DSP wakeups) and `.mixWithOthers`
+/// so it never interrupts music, podcasts, or calls.
 final class GGBackgroundKeepAlive {
     static let shared = GGBackgroundKeepAlive()
+
+    private static let silentWavData: Data = GGSideloadPushCrypto.makeLowPowerSilentWavData(
+        durationSeconds: 60,
+        sampleRate: 8000
+    )
 
     private let lock = NSLock()
     private var player: AVAudioPlayer?
@@ -22,6 +28,25 @@ final class GGBackgroundKeepAlive {
             self.stop()
             return
         }
+        let taskLock = NSLock()
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        let finishBgTask: () -> Void = {
+            taskLock.lock()
+            let taskToEnd = bgTask
+            bgTask = .invalid
+            taskLock.unlock()
+            if taskToEnd != .invalid {
+                UIApplication.shared.endBackgroundTask(taskToEnd)
+            }
+        }
+        let startedTask = UIApplication.shared.beginBackgroundTask(withName: "gg.keepAliveStart") {
+            finishBgTask()
+        }
+        taskLock.lock()
+        bgTask = startedTask
+        taskLock.unlock()
+        defer { finishBgTask() }
+
         self.lock.lock()
         defer { self.lock.unlock() }
 
@@ -47,11 +72,25 @@ final class GGBackgroundKeepAlive {
             return
         }
         self.observerRegistered = true
-        NotificationCenter.default.addObserver(
+        let center = NotificationCenter.default
+        let session = AVAudioSession.sharedInstance()
+        center.addObserver(
             self,
             selector: #selector(self.handleAudioInterruption(_:)),
             name: AVAudioSession.interruptionNotification,
-            object: AVAudioSession.sharedInstance()
+            object: session
+        )
+        center.addObserver(
+            self,
+            selector: #selector(self.handleRouteChange(_:)),
+            name: AVAudioSession.routeChangeNotification,
+            object: session
+        )
+        center.addObserver(
+            self,
+            selector: #selector(self.handleMediaServicesReset(_:)),
+            name: AVAudioSession.mediaServicesWereResetNotification,
+            object: session
         )
     }
 
@@ -59,10 +98,14 @@ final class GGBackgroundKeepAlive {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            // Maximize hardware IO buffer duration (~93 ms) to slash CoreAudio wakeups/sec.
+            try? session.setPreferredIOBufferDuration(0.1)
+            if !session.isOtherAudioPlaying {
+                try? session.setPreferredSampleRate(8000.0)
+            }
             try session.setActive(true)
 
-            let wavData = GGSideloadPushCrypto.makeSilentWavData(durationSeconds: 2, sampleRate: 8000)
-            let audioPlayer = try AVAudioPlayer(data: wavData, fileTypeHint: AVFileType.wav.rawValue)
+            let audioPlayer = try AVAudioPlayer(data: Self.silentWavData, fileTypeHint: AVFileType.wav.rawValue)
             audioPlayer.numberOfLoops = -1
             audioPlayer.volume = 0.0
             audioPlayer.prepareToPlay()
@@ -95,7 +138,7 @@ final class GGBackgroundKeepAlive {
         case .ended:
             if self.isInterrupted && GGSideloadPushSettings.localKeepAlive.value {
                 self.isInterrupted = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     if UIApplication.shared.applicationState != .active {
                         self.startIfEnabled()
                     }
@@ -103,6 +146,40 @@ final class GGBackgroundKeepAlive {
             }
         @unknown default:
             break
+        }
+    }
+
+    @objc private func handleRouteChange(_ notification: Notification) {
+        guard GGSideloadPushSettings.localKeepAlive.value,
+              let userInfo = notification.userInfo,
+              let reasonValue = userInfo[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else {
+            return
+        }
+        guard reason == .oldDeviceUnavailable || reason == .newDeviceAvailable else {
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if UIApplication.shared.applicationState != .active {
+                self.startIfEnabled()
+            }
+        }
+    }
+
+    @objc private func handleMediaServicesReset(_ notification: Notification) {
+        self.lock.lock()
+        self.player = nil
+        self.isRunning = false
+        self.isInterrupted = false
+        self.lock.unlock()
+
+        guard GGSideloadPushSettings.localKeepAlive.value else {
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if UIApplication.shared.applicationState != .active {
+                self.startIfEnabled()
+            }
         }
     }
 }

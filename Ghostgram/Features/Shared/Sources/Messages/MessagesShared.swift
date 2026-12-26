@@ -9,6 +9,7 @@ public enum GGMessagesShared {
     /// `GGCore.environment?.process` for what only one of them needs.
     public static func register() {
         GGMessagesSettings.declare()
+        let _ = GGEmptyNotifications.suppressGenericFallbacks
         // The verbatim marker can reach Postbox on paths that skip the outgoing transformer: every
         // process that opens an account must be able to decode it.
         GGMessageAttributeHooks.declareEncodables.register({

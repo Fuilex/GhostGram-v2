@@ -16,9 +16,18 @@ final class GGLocalNotificationDispatcher {
     static let shared = GGLocalNotificationDispatcher()
 
     private let lock = NSLock()
+    private let deliveryQueue = DispatchQueue(label: "org.ghostgram.sideload.localNotify", qos: .userInitiated)
+    private let persistQueue = DispatchQueue(label: "org.ghostgram.sideload.persist", qos: .utility)
+    private let avatarCache: NSCache<NSString, INImage> = {
+        let cache = NSCache<NSString, INImage>()
+        cache.countLimit = 128
+        return cache
+    }()
     private var disposables: [AccountRecordId: Disposable] = [:]
     private var deliveredMessageIds: Set<String> = []
     private var deliveredOrder: [String] = []
+    private var isAppActive = true
+    private var pendingPersist: DispatchWorkItem?
     private let maxTrackedIds = 512
 
     private let historyKey = "gg.sideload.delivered.v1"
@@ -28,21 +37,33 @@ final class GGLocalNotificationDispatcher {
         self.deliveredMessageIds = Set(self.deliveredOrder)
     }
 
+    func setAppActive(_ active: Bool) {
+        self.lock.lock()
+        self.isAppActive = active
+        self.lock.unlock()
+    }
+
     func attach(context: AccountContext) {
         let accountId = context.account.id
         let accountPeerId = context.account.peerId
         let mediaBox = context.account.postbox.mediaBox
 
+        let currentlyActive = UIApplication.shared.applicationState == .active
         self.lock.lock()
+        self.isAppActive = currentlyActive
         self.disposables[accountId]?.dispose()
-        let disposable = (context.account.stateManager.notificationMessages
-        |> deliverOnMainQueue).start(next: { [weak self] messageList in
-            self?.handleNotificationMessages(
-                messageList,
-                accountId: accountId,
-                accountPeerId: accountPeerId,
-                mediaBox: mediaBox
-            )
+        let disposable = context.account.stateManager.notificationMessages.start(next: { [weak self] messageList in
+            guard let self, !messageList.isEmpty else {
+                return
+            }
+            self.deliveryQueue.async {
+                self.handleNotificationMessages(
+                    messageList,
+                    accountId: accountId,
+                    accountPeerId: accountPeerId,
+                    mediaBox: mediaBox
+                )
+            }
         })
         self.disposables[accountId] = disposable
         self.lock.unlock()
@@ -98,7 +119,10 @@ final class GGLocalNotificationDispatcher {
         guard GGSideloadPushSettings.localKeepAlive.value else {
             return
         }
-        guard UIApplication.shared.applicationState != .active else {
+        self.lock.lock()
+        let active = self.isAppActive
+        self.lock.unlock()
+        guard !active else {
             return
         }
         guard !messageList.isEmpty else {
@@ -106,16 +130,22 @@ final class GGLocalNotificationDispatcher {
         }
 
         for (messages, _, notify, threadData) in messageList {
-            guard notify, let firstMessage = messages.first else {
+            guard notify, !messages.isEmpty else {
                 continue
             }
-            self.scheduleLocalNotification(
-                for: firstMessage,
-                threadData: threadData,
-                accountId: accountId,
-                accountPeerId: accountPeerId,
-                mediaBox: mediaBox
-            )
+            var seenGroupingKeys = Set<Int64>()
+            for message in messages {
+                if let groupingKey = message.groupingKey, !seenGroupingKeys.insert(groupingKey).inserted {
+                    continue
+                }
+                self.scheduleLocalNotification(
+                    for: message,
+                    threadData: threadData,
+                    accountId: accountId,
+                    accountPeerId: accountPeerId,
+                    mediaBox: mediaBox
+                )
+            }
         }
     }
 
@@ -193,6 +223,9 @@ final class GGLocalNotificationDispatcher {
         content.sound = isSilent ? nil : .default
         content.categoryIdentifier = "c"
         content.threadIdentifier = "gg.sideload.peer.\(accountId.int64).\(peerId.toInt64())"
+        if #available(iOS 15.0, *) {
+            content.interruptionLevel = isSilent ? .passive : .active
+        }
 
         var userInfo: [AnyHashable: Any] = [
             "accountId": accountId.int64,
@@ -207,14 +240,29 @@ final class GGLocalNotificationDispatcher {
         content.userInfo = userInfo
 
         self.markDelivered(requestId)
+        let taskLock = NSLock()
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        let finishBgTask: () -> Void = {
+            taskLock.lock()
+            let taskToEnd = bgTask
+            bgTask = .invalid
+            taskLock.unlock()
+            if taskToEnd != .invalid {
+                UIApplication.shared.endBackgroundTask(taskToEnd)
+            }
+        }
+        let startedTask = UIApplication.shared.beginBackgroundTask(withName: "gg.localPush") {
+            finishBgTask()
+        }
+        taskLock.lock()
+        bgTask = startedTask
+        taskLock.unlock()
+
         var delivered: UNNotificationContent = content
         // Never expose hidden previews, secret chats or their avatars to Siri.
         if #available(iOS 15.0, *), !hidesText, peerId.namespace != Namespaces.Peer.SecretChat,
            let peer = message.peers[peerId],
-           let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource,
-           let path = mediaBox.completedResourcePath(resource),
-           let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe), !data.isEmpty {
-            let image = INImage(imageData: data)
+           let image = self.cachedAvatarImage(peer: peer, peerId: peerId, mediaBox: mediaBox) {
             let sender = INPerson(personHandle: INPersonHandle(value: content.threadIdentifier, type: .unknown),
                                   nameComponents: nil, displayName: chatTitle, image: image,
                                   contactIdentifier: nil, customIdentifier: content.threadIdentifier,
@@ -236,17 +284,39 @@ final class GGLocalNotificationDispatcher {
         }
         let request = UNNotificationRequest(identifier: requestId, content: delivered, trigger: nil)
         UNUserNotificationCenter.current().add(request) { [weak self] error in
+            finishBgTask()
             guard let self else { return }
             if error == nil {
                 GGEmptyNotifications.removeDelivered(waitingFor: requestId, attempts: 4)
+                self.persistQueue.asyncAfter(deadline: .now() + 0.8) {
+                    GGEmptyNotifications.removeDelivered()
+                }
                 return
             }
             self.lock.lock()
             self.deliveredMessageIds.remove(requestId)
             self.deliveredOrder.removeAll { $0 == requestId }
-            UserDefaults.standard.set(self.deliveredOrder, forKey: self.historyKey)
+            self.schedulePersistLocked()
             self.lock.unlock()
         }
+    }
+
+    private func cachedAvatarImage(peer: Peer, peerId: PeerId, mediaBox: MediaBox) -> INImage? {
+        guard let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource else {
+            return nil
+        }
+        let cacheKey = "\(peerId.toInt64())|\(resource.id.stringRepresentation)" as NSString
+        if let cached = self.avatarCache.object(forKey: cacheKey) {
+            return cached
+        }
+        guard let path = mediaBox.completedResourcePath(resource),
+              let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+              !data.isEmpty else {
+            return nil
+        }
+        let image = INImage(imageData: data)
+        self.avatarCache.setObject(image, forKey: cacheKey)
+        return image
     }
 
     private func resolveChatTitle(for message: Message) -> String? {
@@ -339,7 +409,18 @@ final class GGLocalNotificationDispatcher {
                 let oldest = self.deliveredOrder.removeFirst()
                 self.deliveredMessageIds.remove(oldest)
             }
-            UserDefaults.standard.set(self.deliveredOrder, forKey: self.historyKey)
+            self.schedulePersistLocked()
         }
+    }
+
+    private func schedulePersistLocked() {
+        self.pendingPersist?.cancel()
+        let snapshot = self.deliveredOrder
+        let key = self.historyKey
+        let work = DispatchWorkItem {
+            UserDefaults.standard.set(snapshot, forKey: key)
+        }
+        self.pendingPersist = work
+        self.persistQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 }

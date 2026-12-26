@@ -1313,6 +1313,8 @@ public class Account {
     public let autolockReportDeadline = Promise<Int32?>()
     public let shouldExplicitelyKeepWorkerConnections = Promise<Bool>(false)
     public let shouldKeepBackgroundDownloadConnections = Promise<Bool>(false)
+    /// GHOST: pauses media worker sockets & managedServiceViews during pure background keep-alive to save battery.
+    public let shouldPauseBackgroundServiceTasks = Promise<Bool>(false)
     
     private let networkStateValue = Promise<AccountNetworkState>(.waitingForNetwork)
     public var networkState: Signal<AccountNetworkState, NoError> {
@@ -1539,8 +1541,15 @@ public class Account {
         self.network.shouldKeepConnection.set(shouldBeMaster)
         self.network.shouldExplicitelyKeepWorkerConnections.set(self.shouldExplicitelyKeepWorkerConnections.get())
         self.network.shouldKeepBackgroundDownloadConnections.set(self.shouldKeepBackgroundDownloadConnections.get())
+        self.network.shouldPauseWorkerConnections.set(self.shouldPauseBackgroundServiceTasks.get())
         
-        self.managedServiceViewsDisposable.set(shouldBeMaster.start(next: { [weak self] value in
+        let shouldRunServiceViews = combineLatest(shouldBeMaster, self.shouldPauseBackgroundServiceTasks.get())
+        |> map { shouldBeMaster, pauseServiceTasks -> Bool in
+            return shouldBeMaster && !pauseServiceTasks
+        }
+        |> distinctUntilChanged
+        
+        self.managedServiceViewsDisposable.set(shouldRunServiceViews.start(next: { [weak self] value in
             guard let strongSelf = self else {
                 return
             }

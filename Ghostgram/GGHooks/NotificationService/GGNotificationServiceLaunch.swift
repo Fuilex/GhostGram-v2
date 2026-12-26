@@ -161,12 +161,19 @@ func ggDeliverNotificationContent(_ content: UNNotificationContent, requestIdent
     if GGEmptyNotifications.isEmpty(content) {
         contentHandler(GGEmptyNotifications.placeholder(badge: content.badge))
         GGEmptyNotifications.removeDelivered(waitingFor: requestIdentifier)
-    } else if GGEmptyNotifications.isGenericFallback(content), let fallback = content.mutableCopy() as? UNMutableNotificationContent {
-        fallback.sound = nil
-        fallback.threadIdentifier = "gg.pending-push"
-        if #available(iOS 15.0, *) { fallback.interruptionLevel = .passive }
-        contentHandler(fallback)
-        GGEmptyNotifications.removeDelivered(waitingFor: requestIdentifier)
+    } else if GGEmptyNotifications.isGenericFallback(content) {
+        if GGEmptyNotifications.suppressGenericFallbacks.value {
+            contentHandler(GGEmptyNotifications.placeholder(badge: content.badge))
+            GGEmptyNotifications.removeDelivered(waitingFor: requestIdentifier)
+        } else if let fallback = content.mutableCopy() as? UNMutableNotificationContent {
+            fallback.sound = nil
+            fallback.threadIdentifier = "gg.pending-push"
+            if #available(iOS 15.0, *) { fallback.interruptionLevel = .passive }
+            contentHandler(fallback)
+            GGEmptyNotifications.removeDelivered(waitingFor: requestIdentifier)
+        } else {
+            contentHandler(content)
+        }
     } else {
         contentHandler(content)
         if content.userInfo["msg_id"] != nil {

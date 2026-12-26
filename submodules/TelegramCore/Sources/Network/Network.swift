@@ -1023,6 +1023,8 @@ public final class Network: NSObject {
     
     public let shouldExplicitelyKeepWorkerConnections = Promise<Bool>(false)
     public let shouldKeepBackgroundDownloadConnections = Promise<Bool>(false)
+    /// GHOST: pauses media/CDN worker connections while pure background keep-alive only needs the main MTProto session.
+    public let shouldPauseWorkerConnections = Promise<Bool>(false)
 
     /// The user is actively using this account: the app is in the foreground and this is the
     /// primary account (`Account.shouldKeepOnlinePresence`). Forwarded to every session through
@@ -1395,9 +1397,15 @@ public final class Network: NSObject {
     
     private func makeWorker(datacenterId: Int, isCdn: Bool, isMedia: Bool, tag: MediaResourceFetchTag?, continueInBackground: Bool = false) -> Download {
         let queue = Queue.mainQueue()
-        let shouldKeepWorkerConnection: Signal<Bool, NoError> = combineLatest(queue: queue, self.shouldKeepConnection.get(), self.shouldExplicitelyKeepWorkerConnections.get(), self.shouldKeepBackgroundDownloadConnections.get())
-        |> map { shouldKeepConnection, shouldExplicitelyKeepWorkerConnections, shouldKeepBackgroundDownloadConnections -> Bool in
-            return shouldKeepConnection || shouldExplicitelyKeepWorkerConnections || (continueInBackground && shouldKeepBackgroundDownloadConnections)
+        let shouldKeepWorkerConnection: Signal<Bool, NoError> = combineLatest(
+            queue: queue,
+            self.shouldKeepConnection.get(),
+            self.shouldPauseWorkerConnections.get(),
+            self.shouldExplicitelyKeepWorkerConnections.get(),
+            self.shouldKeepBackgroundDownloadConnections.get()
+        )
+        |> map { shouldKeepConnection, shouldPauseWorkerConnections, shouldExplicitelyKeepWorkerConnections, shouldKeepBackgroundDownloadConnections -> Bool in
+            return (shouldKeepConnection && !shouldPauseWorkerConnections) || shouldExplicitelyKeepWorkerConnections || (continueInBackground && shouldKeepBackgroundDownloadConnections)
         }
         |> distinctUntilChanged
         return Download(queue: self.queue, engine: self.engine, requestGate: self.requestGate, datacenterId: datacenterId, isMedia: isMedia, isCdn: isCdn, context: self.context, masterDatacenterId: self.datacenterId, usageInfo: usageCalculationInfo(basePath: self.basePath, category: (tag as? TelegramMediaResourceFetchTag)?.statsCategory), shouldKeepConnection: shouldKeepWorkerConnection, isUserOnline: self.isUserOnline.get(), useRequestTimeoutTimers: self.useRequestTimeoutTimers)
