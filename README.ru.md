@@ -10,6 +10,12 @@
 </p>
 
 <p align="center">
+  <a href="README.md">English</a>
+  /
+  <b>Русский</b>
+</p>
+
+<p align="center">
   <a href="https://github.com/Fuilex/GhostGram-v2/releases/latest">Скачать IPA (Releases)</a>
   /
   <a href="GHOSTGRAM_V2.md">Настройка пушей (Sideload)</a>

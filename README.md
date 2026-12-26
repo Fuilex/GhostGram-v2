@@ -6,59 +6,65 @@
 
 <p align="center">
   Rework by <b>Fuilex</b> (<a href="https://t.me/frayserboy1">@frayserboy1</a>)<br>
-  Неофициальный клиент Telegram для iOS на базе Telegram 13.5 и оригинального Ghostgram
+  Unofficial Telegram client for iOS based on Telegram 13.5 and Ghostgram
 </p>
 
 <p align="center">
-  <a href="https://github.com/Fuilex/GhostGram-v2/releases/latest">Скачать IPA (Releases)</a>
+  <b>English</b>
   /
-  <a href="GHOSTGRAM_V2.md">Настройка пушей (Sideload)</a>
-  /
-  <a href="https://t.me/frayserboy1">Написать разработчику</a>
+  <a href="README.ru.md">Русский</a>
 </p>
 
-Все настройки мода находятся в одном месте: **Настройки -> Ghostgram** (работает и в обычных настройках, и в Settings v2).
+<p align="center">
+  <a href="https://github.com/Fuilex/GhostGram-v2/releases/latest">Download IPA (Releases)</a>
+  /
+  <a href="GHOSTGRAM_V2.md">Sideload Push Setup</a>
+  /
+  <a href="https://t.me/frayserboy1">Contact Developer</a>
+</p>
 
-## Что добавлено и переделано в v2
+All mod settings live in one place: **Settings -> Ghostgram** (works in both classic Settings and Settings v2).
 
-### Уведомления на sideload (GBox / ESign / Feather)
-- **Фоновый Keep-Alive**: пуши приходят прямо от имени мода с аватарками отправителей. В фоне держится один легкий основной MTProto-сокет (медиа-воркеры и фоновая докачка на паузе), тихий аудио-буфер оптимизирован под минимальный расход батареи.
-- **Без спама `You have a new message`**: при включенном Keep-Alive или Web Push релее мод отписывает нерабочий APNs-токен на сервере Telegram и чистит пустые фоллбэки.
-- **Web Push релей (`token_type = 10`)**: доставка пушей через свой бесплатный Cloudflare Worker (`push-relay/`) в Bark (App Store), ntfy или свой Webhook. Работает даже при полностью выгруженном приложении и не тратит батарею.
+## What is new and reworked in v2
 
-### Док-бар и плеер музыки
-- **Мини-плеер в док-баре (бета)**: живой морфинг родного таббара Telegram в компактный плеер при скролле и пружинный переход в плейлист.
-- **Плеер треков в профиле**: крупная карточка для обычного профиля и Profile v2 с обложкой трека, выбором стиля (Telegram, Liquid Glass, размытие, градиент), фоновым паттерном (самолетики, иконки Premium или свои эмодзи), анимациями при воспроизведении и выбором позиции (над кнопками или под ними).
+### Sideload notifications (GBox / ESign / Feather)
+- **Background Keep-Alive**: native local notifications directly from GhostGram with sender avatars. In the background it keeps only a single lightweight main MTProto socket alive (media workers and background hole/story sync pause) with a low-power silent audio buffer to cut battery drain.
+- **No `You have a new message` spam**: when Keep-Alive or Web Push relay is enabled, the app unregisters the broken APNs token on Telegram servers and cleans up undecryptable fallback alerts.
+- **Web Push Relay (`token_type = 10`)**: instant pushes through your own free Cloudflare Worker (`push-relay/`) to Bark (App Store), ntfy or a custom Webhook. Works even when the app is completely closed with zero extra battery use.
 
-### Бейдж под Dynamic Island
-- Отдельный раздел в настройках с живым предпросмотром.
-- Режимы: лого + название, только лого, `@username` аккаунта или свой текст (с собачкой или без).
-- Настройка размера бейджа, логотипа, шрифта, цветов, светлой и темной темы, плюс режим подгонки точно под размер островка.
-- Автоматически скрывается при выходе в панель задач (App Switcher) и остается виден на скриншотах.
+### Dock bar and music player
+- **Dock Mini-Player (Beta)**: morphs the live Telegram tab bar into a compact mini-player on scroll with a spring transition into the playlist.
+- **Profile music card**: large track card for both classic profiles and Profile v2 with album artwork, card styles (Telegram, Liquid Glass, blur, gradient), background pattern (paper planes, Premium icons or custom emoji), playback animations and position toggle (above or below action buttons).
 
-### Локальный Premium и фиксы
-- **Локальный Premium**: один тумблер в настройках профиля включает значок Premium на твоем профиле, премиум-иконки приложения, фоны/стикеры и видео-аватарки, HD в историях, просмотр существующих папок, кликабельные ссылки в bio и скрытие рекламы. Серверные функции (вроде лимитов Telegram) по-прежнему зависят от подписки.
-- **Поддержка Settings v2**: пункт Ghostgram встроен прямо в новый экран настроек под строкой «Мой профиль».
-- **Исправления**: починена отправка файлов из Файлов, передача через Share Extension (Поделиться) и вставка медиа из буфера обмена.
+### Dynamic Island badge
+- Dedicated settings section with live preview.
+- Modes: logo + title, logo only, account `@username` or custom text (with or without `@`).
+- Adjustable badge size, logo scale, font size, colors, light/dark themes and an exact Dynamic Island fit toggle.
+- Hides immediately when entering the App Switcher while staying visible in screenshots and screen recordings.
 
-## Основные функции базы Ghostgram
+### Local Premium and fixes
+- **Local Premium**: one toggle in profile settings enables the Premium badge on your profile, premium app icons, avatar backgrounds/stickers and video avatars, HD stories, viewing existing folders, clickable bio links and ad hiding on this device. Server-side limits still require a real subscription.
+- **Settings v2 support**: the Ghostgram menu row is integrated directly into the new Settings screen right under "My Profile".
+- **Bug fixes**: fixed picking and sending files from the Files app, Share Extension handoff and pasting media from the clipboard.
 
-- **Приватность**: режим призрака (не читать сообщения и сторис, скрывать «печатает» и онлайн, «читать при действиях», исключения по чатам и папкам), отложенная отправка, анонимный режим, локальная подмена номера и профиля.
-- **Сообщения**: сохранение удаленных сообщений и истории правок с медиа, копирование и скриншоты в защищенных чатах, сохранение самоуничтожающихся медиа, автоперевод и перевод перед отправкой, правила замены текста, закладки, экспорт чатов в HTML и JSON.
-- **Безопасность**: пароль или Face ID на отдельные чаты, секретная папка, скрытие чатов на скриншотах, Face ID при смене аккаунта.
-- **Медиа и звонки**: смена голоса и эквалайзер, расшифровка голосовых и кружков (через Apple Speech без Premium), AR-маски в кружках и звонках, запись звонков, ускорение загрузок.
-- **Оформление**: AMOLED-тема и клавиатура, кастомные пузыри (в том числе Liquid Glass), свои шрифты, анимированный фон чатов и профиля, снег, наборы иконок, ID, DC и дата регистрации в профиле.
-- **Встроенный VPN**: VLESS-подписки и серверы на базе Xray-core внутри приложения.
+## Core Ghostgram features
 
-## Установка
+- **Privacy**: Ghost Mode (read messages and view stories silently, hide typing and online status, read on action, exceptions by chat or folder), delayed sending, anonymous mode, local phone number and profile spoofing.
+- **Messages**: keep deleted messages and edit history with media, copy and screenshot in protected chats, keep self-destructing media, translation and translate before sending, word replacement rules, bookmarks, chat export to HTML and JSON.
+- **Security**: passcode or Face ID on specific chats, secret folder, hide chats in screenshots, Face ID on account switch.
+- **Media and calls**: voice changer and equalizer, voice and video message transcription (Apple Speech without Premium), AR masks in video messages and calls, call recording, faster downloads.
+- **Appearance**: AMOLED theme and keyboard, custom bubbles (including Liquid Glass), custom fonts, animated chat and profile backgrounds, snowfall, icon packs, user ID, DC and registration date in profiles.
+- **Built-in VPN**: VLESS subscriptions and servers powered by Xray-core inside the app.
 
-1. Открой [Releases](https://github.com/Fuilex/GhostGram-v2/releases/latest) и скачай последний `GhostGram-v2.ipa`.
-2. Подпиши и установи через GBox, ESign, Feather или другой сайдлоадер своим сертификатом.
-3. Для настройки уведомлений зайди в **Настройки -> Ghostgram -> Еще -> Уведомления (Sideload)** или посмотри инструкцию в [GHOSTGRAM_V2.md](GHOSTGRAM_V2.md).
+## Installation
 
-## Сборка из исходников
+1. Open [Releases](https://github.com/Fuilex/GhostGram-v2/releases/latest) and download the latest `GhostGram-v2.ipa`.
+2. Sign and install it with GBox, ESign, Feather or another sideloader using your certificate.
+3. For notifications, go to **Settings -> Ghostgram -> More -> Sideload Push** or read [GHOSTGRAM_V2.md](GHOSTGRAM_V2.md).
 
-Сборка идет на macOS с Xcode и Python 3 (Bazel скачивается автоматически), либо через готовый GitHub Actions workflow `.github/workflows/build-ghostgram-v2.yml`.
+## Building from source
+
+Requires macOS with Xcode and Python 3 (Bazel is downloaded automatically), or use the included GitHub Actions workflow `.github/workflows/build-ghostgram-v2.yml`.
 
 ```sh
 git clone --recursive -j8 https://github.com/Fuilex/GhostGram-v2.git
@@ -67,13 +73,13 @@ cp build-system/ghostgram-configuration.example.json build-system/ghostgram-conf
 build-system/GGBuildRelease.sh 20008
 ```
 
-## Ссылки
+## Links
 
-- Разработчик реворка: [@frayserboy1](https://t.me/frayserboy1) (Fuilex)
-- Канал оригинального Ghostgram: [@ghostgrama](https://t.me/ghostgrama)
-- Чат: [@ghostgramchat](https://t.me/ghostgramchat)
-- Форум: [@ghostgramforum](https://t.me/ghostgramforum)
+- Rework developer: [@frayserboy1](https://t.me/frayserboy1) (Fuilex)
+- Original Ghostgram channel: [@ghostgrama](https://t.me/ghostgrama)
+- Chat: [@ghostgramchat](https://t.me/ghostgramchat)
+- Forum: [@ghostgramforum](https://t.me/ghostgramforum)
 
-## Лицензия
+## License
 
-Распространяется под [GNU GPL v2](LICENSE), как и исходный код Telegram iOS. Не аффилировано с Telegram.
+Distributed under the [GNU GPL v2](LICENSE), like the Telegram iOS source code it is based on. Not affiliated with Telegram.
