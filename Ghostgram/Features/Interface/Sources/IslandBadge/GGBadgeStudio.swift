@@ -7,6 +7,7 @@ import SwiftSignalKit
 import TelegramPresentationData
 import AccountContext
 import GGCore
+import GGSettingsUI
 
 /// Badge Studio. The canvas is made of live views (labels and image views inside a 3× scaled
 /// pill); a gesture only changes the selected view's transform — nothing is rendered or decoded
