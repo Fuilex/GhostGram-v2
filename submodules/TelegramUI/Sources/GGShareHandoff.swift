@@ -213,6 +213,5 @@ enum GGShareHandoff {
         }
 
         navigationController.pushViewController(controller)
-        return true
     }
 }
