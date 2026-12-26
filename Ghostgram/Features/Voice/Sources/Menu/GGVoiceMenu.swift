@@ -222,7 +222,7 @@ enum GGVoiceMenu {
     private static func registerTranscription() {
         let screen = GGMenuScreenID.tab(.mediaVoice)
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGVoiceMenu.transcriptionSection, screen: screen, order: 500, header: { GGStrings.Voice.Transcription.header }, footer: { context in
-            return context.context.isPremium ? GGStrings.Voice.Transcription.footerPremium : GGStrings.Voice.Transcription.footerApple
+            return context.context.hasServerPremium ? GGStrings.Voice.Transcription.footerPremium : GGStrings.Voice.Transcription.footerApple
         }))
         let autoOn: (GGMenuContext) -> Bool = { _ in
             return GGVoiceSettings.autoTranscribe.value

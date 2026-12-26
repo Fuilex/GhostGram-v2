@@ -246,8 +246,19 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     
     public var dockBarFrame: CGRect? { self.tabBarControllerNode.dockBarFrame }
 
-    public func setDockFade(_ fade: CGFloat) {
-        self.tabBarControllerNode.setDockFade(fade)
+    public func setMusicDockEnabled(_ enabled: Bool) {
+        guard self.tabBarControllerNode.usesMusicDock != enabled else { return }
+        if !enabled {
+            self.tabBarControllerNode.setMusicDock(progress: 0, left: 0, right: 0)
+        }
+        self.tabBarControllerNode.usesMusicDock = enabled
+        if let layout = self.validLayout {
+            self.containerLayoutUpdated(layout, transition: .immediate)
+        }
+    }
+
+    public func setMusicDock(progress: CGFloat, left: Int, right: Int) {
+        self.tabBarControllerNode.setMusicDock(progress: progress, left: left, right: right)
     }
 
     public func frameForControllerTab(controller: ViewController) -> CGRect? {

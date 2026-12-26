@@ -106,10 +106,10 @@ final class GGMenuScreenArguments {
 
 /// The project's public chats: shown on the root and in «О приложении».
 let ggMenuLinks: [(id: String, url: String, username: String, icon: GGMenuIcon)] = [
-    (id: "developer", url: "https://t.me/frayserboy1", username: "@frayserboy1 (8365000450)", icon: .bundle("Chat/Context Menu/Message")),
     (id: "channel", url: "https://t.me/ghostgrama", username: "@ghostgrama", icon: .bundle("Chat/Context Menu/Channels")),
     (id: "chat", url: "https://t.me/ghostgramchat", username: "@ghostgramchat", icon: .bundle("Chat/Context Menu/Groups")),
-    (id: "forum", url: "https://t.me/ghostgramforum", username: "@ghostgramforum", icon: .bundle("Chat/Context Menu/Replies"))
+    (id: "forum", url: "https://t.me/ghostgramforum", username: "@ghostgramforum", icon: .bundle("Chat/Context Menu/Replies")),
+    (id: "developer", url: "https://t.me/frayserboy1", username: "@frayserboy1", icon: .bundle("Chat/Context Menu/Message"))
 ]
 
 func ggMenuLinkTitle(_ id: String) -> String {
@@ -471,7 +471,7 @@ private func ggBuildMenuEntries(screen: GGMenuScreenID, tab: GGMenuTabDescriptor
 
 private func ggBuildRootEntries(menuContext: GGMenuContext, state: GGMenuScreenState, result: inout GGMenuBuildResult) {
     // «Версия 13.0 (186)»: the build number follows the version, as on the About screen.
-    result.entries.append(GGMenuEntry(id: .header, key: GGMenuSortKey(section: 0, rank: 1, order: 0, tie: ""), section: 0, payload: .header(title: GGStrings.Menu.title, version: GGStrings.Menu.Root.version(version: ggAppVersionString())), menuContext: menuContext))
+    result.entries.append(GGMenuEntry(id: .header, key: GGMenuSortKey(section: 0, rank: 1, order: 0, tie: ""), section: 0, payload: .header(title: GGStrings.Menu.title, version: GGStrings.Menu.Root.version), menuContext: menuContext))
     result.entries.append(GGMenuEntry(id: .search, key: GGMenuSortKey(section: 1, rank: 1, order: 0, tie: ""), section: 1, payload: .search(text: state.query, placeholder: GGStrings.Menu.Root.searchPlaceholder), menuContext: menuContext))
 
     let query = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -504,7 +504,7 @@ private func ggBuildRootEntries(menuContext: GGMenuContext, state: GGMenuScreenS
     for (index, link) in ggMenuLinks.enumerated() {
         result.entries.append(GGMenuEntry(id: .link(link.id), key: GGMenuSortKey(section: 4, rank: 1, order: index, tie: ""), section: 4, payload: .navigation(title: ggMenuLinkTitle(link.id), subtitle: nil, label: link.username, icon: link.icon, enabled: true, destructive: false), menuContext: menuContext))
     }
-    result.entries.append(GGMenuEntry(id: .sectionFooter("root.links"), key: GGMenuSortKey(section: 4, rank: 2, order: 0, tie: ""), section: 4, payload: .footer(GGStrings.Menu.Root.footer(version: ggAppVersionString())), menuContext: menuContext))
+    result.entries.append(GGMenuEntry(id: .sectionFooter("root.links"), key: GGMenuSortKey(section: 4, rank: 2, order: 0, tie: ""), section: 4, payload: .footer(GGStrings.Menu.Root.footer), menuContext: menuContext))
 }
 
 private func ggBuildSectionEntries(screen: GGMenuScreenID, tab: GGMenuTabDescriptor?, menuContext: GGMenuContext, state: GGMenuScreenState, dynamicRows: [GGMenuSectionID: [GGMenuRow]], token: Int, result: inout GGMenuBuildResult) {

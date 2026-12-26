@@ -58,7 +58,17 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     private let title = ComponentView<Empty>()
     
     private var floatingHeaderOffset: CGFloat?
-    weak var dockSource: GGDockMiniPlayerOverlay?
+    weak var dockSource: GGDockMiniPlayerOverlay? {
+        didSet { self.updateDockBackdrop() }
+    }
+
+    private func updateDockBackdrop() {
+        // The list and the floating controls have transparent regions. The mask must
+        // reveal an opaque surface even when the last spring sample has settled.
+        if self.dockSource != nil {
+            self.containerContainingNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(1)
+        }
+    }
     private var dockOrigin: CGRect = .zero
     private let dockMask = CAShapeLayer()
     private var ggSpringLink: SharedDisplayLinkDriver.Link?
@@ -760,6 +770,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     
     func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
+        self.updateDockBackdrop()
         
         self.historyBackgroundContentNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.itemModalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
         self.historyFrameLeftOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
@@ -1230,7 +1241,6 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
                     self.containerContainingNode.layer.sublayerTransform = CATransform3DIdentity
                     self.contentNode.layer.cornerRadius = 0.0
                     self.contentNode.layer.masksToBounds = false
-                    self.contentNode.backgroundColor = nil
                     self.contentNode.alpha = 1.0
                     self.dimNode.alpha = 1.0
                 }
@@ -1250,20 +1260,14 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         let width = start.width + (full.width - start.width) * p
         let height = start.height + (full.height - start.height) * p
         let rect = CGRect(x: centerX - width / 2, y: centerY - height / 2, width: width, height: height)
-        let scale = 0.90 + 0.10 * p
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let container = self.containerContainingNode.layer
         self.dockMask.frame = container.bounds
         self.dockMask.path = UIBezierPath(roundedRect: rect, cornerRadius: 24 * max(0, 1 - p)).cgPath
         if container.mask !== self.dockMask { container.mask = self.dockMask }
-        let translation = CATransform3DMakeTranslation(centerX - full.midX, centerY - full.midY, 0)
-        container.sublayerTransform = CATransform3DScale(translation, scale, scale, 1)
-        let backdropFillAlpha = max(0.0, 1.0 - GGSpring1D.smoothstep(0.55, 1.0, p))
-        self.contentNode.backgroundColor = backdropFillAlpha > 0.001
-            ? self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(backdropFillAlpha)
-            : nil
-        self.contentNode.alpha = GGSpring1D.smoothstep(0, 0.18, p)
+        container.sublayerTransform = CATransform3DMakeTranslation(centerX - full.midX, centerY - full.midY, 0)
+        self.contentNode.alpha = GGSpring1D.smoothstep(0.10, 0.60, p)
         self.dimNode.alpha = GGSpring1D.smoothstep(0, 0.58, p)
         self.dockSource?.setPlaylistProgress(p)
         CATransaction.commit()

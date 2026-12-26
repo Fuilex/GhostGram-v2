@@ -1998,6 +1998,10 @@ public struct StickerPackScreenActionResult {
     }
 }
 
+public extension AccountContext {
+    var hasServerPremium: Bool { return self.isPremium }
+}
+
 public protocol AccountContext: AnyObject {
     var sharedContext: SharedAccountContext { get }
     var account: Account { get }
@@ -2037,6 +2041,7 @@ public protocol AccountContext: AnyObject {
     var availableMessageEffects: Signal<AvailableMessageEffects?, NoError> { get }
     
     var isPremium: Bool { get }
+    var hasServerPremium: Bool { get }
     var isFrozen: Bool { get }
     var userLimits: EngineConfiguration.UserLimits { get }
     var peerNameColors: PeerNameColors { get }

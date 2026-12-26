@@ -182,7 +182,7 @@
   "appearance.profile.musicCustomEmojiHint": "Введіть один або кілька емодзі для фону картки",
   "appearance.profile.musicAboveButtons": "Плеєр над кнопками",
   "appearance.profile.localPremium": "Локальний Premium",
-  "appearance.profile.localPremiumInfo": "Значок профілю, іконки застосунку, посилання в описах, перегляд папок, історії у HD та фільтр реклами",
+  "appearance.profile.localPremiumInfo": "Клієнт показує Premium і відкриває його налаштування на цьому пристрої\nСерверні функції можуть вимагати підписку",
   "appearance.profile.musicDisplay": "Відображення треків у профілі",
   "appearance.profile.musicDisplayCompact": "Дрібне",
   "appearance.profile.musicDisplayLarge": "Велике",

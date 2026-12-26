@@ -501,6 +501,7 @@ public final class TabBarComponent: Component {
     /// A horizontal regular bar takes iOS 27's portrait tab bar layout (`tabBarSystemItemsLayout`); without it, its
     /// items share the available width (`tabBarItemsLayout`), as where iOS would switch to its wide bar.
     public let usesSystemLayout: Bool
+    public let usesMusicDock: Bool
     // GHOST: tab bar organizer style — labels, wide bar, height (GGTabBarHooks); .upstream elsewhere
     public let ggStyle: GGTabBarStyle
 
@@ -516,6 +517,7 @@ public final class TabBarComponent: Component {
         axis: Axis,
         isCompact: Bool,
         usesSystemLayout: Bool = true,
+        usesMusicDock: Bool = false,
         ggStyle: GGTabBarStyle = .upstream // GHOST: see the property
     ) {
         self.ggStyle = ggStyle // GHOST: see the property
@@ -530,9 +532,11 @@ public final class TabBarComponent: Component {
         self.axis = axis
         self.isCompact = isCompact
         self.usesSystemLayout = usesSystemLayout
+        self.usesMusicDock = usesMusicDock
     }
     
     public static func ==(lhs: TabBarComponent, rhs: TabBarComponent) -> Bool {
+        if lhs.usesMusicDock != rhs.usesMusicDock { return false }
         if lhs.theme !== rhs.theme {
             return false
         }
@@ -585,6 +589,14 @@ public final class TabBarComponent: Component {
     public final class View: UIView, UIGestureRecognizerDelegate {
         private let backgroundContainer: GlassBackgroundContainerView
         private let liquidLensView: LiquidLensView
+        private let dockTail = GlassBackgroundView()
+        private var dockFrames: [CGRect] = []
+        private var dockSize: CGSize = .zero
+        private var dockProgress: CGFloat = 0
+        private var dockLeft = 0
+        private var dockRight = 0
+        private var dockTravel: [(view: ItemComponent.View, parent: UIView, other: ItemComponent.View, index: Int)] = []
+
         private let contextGestureContainerView: ContextControllerSourceView
         
         private var measureItemViews: [AnyHashable: ComponentView<Empty>] = [:]
@@ -630,6 +642,9 @@ public final class TabBarComponent: Component {
             
             self.addSubview(self.backgroundContainer)
             self.backgroundContainer.contentView.addSubview(self.contextGestureContainerView)
+            self.dockTail.isUserInteractionEnabled = false
+            self.dockTail.isHidden = true
+            self.backgroundContainer.contentView.addSubview(self.dockTail)
             
             self.contextGestureContainerView.addSubview(self.liquidLensView)
             let tabSelectionRecognizer = TabSelectionRecognizer(target: self, action: #selector(self.onTabSelectionGesture(_:)))
@@ -800,6 +815,7 @@ public final class TabBarComponent: Component {
         }
         
         override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if self.dockProgress > 0.65 { return nil }
             return super.hitTest(point, with: event)
         }
         
@@ -852,6 +868,102 @@ public final class TabBarComponent: Component {
             }
         }
         
+        // Animate the original lens and the live tab items. No substitute symbols or badge snapshots.
+        public func setMusicDock(progress: CGFloat, left: Int, right: Int) {
+            guard let component = self.component else { return }
+            let valid = component.usesMusicDock && component.search == nil && left != right
+                && component.items.indices.contains(left) && component.items.indices.contains(right)
+                && self.dockFrames.count == component.items.count
+            let t: CGFloat = valid ? min(1, max(0, progress)) : 0
+            guard t > 0 || !self.dockTravel.isEmpty else { return }
+            let selected = component.selectedId
+            func movingItem(_ index: Int) -> (ItemComponent.View, ItemComponent.View)? {
+                let id = component.items[index].id
+                guard let regular = self.itemViews[id]?.view as? ItemComponent.View,
+                      let active = self.selectedItemViews[id]?.view as? ItemComponent.View else { return nil }
+                return id == selected ? (active, regular) : (regular, active)
+            }
+            let needsRestore = t == 0 || self.dockLeft != left || self.dockRight != right || self.dockTravel.contains { entry in
+                !component.items.indices.contains(entry.index) || movingItem(entry.index)?.0 !== entry.view
+            }
+            if needsRestore {
+                for entry in self.dockTravel {
+                    entry.other.isHidden = false
+                    entry.view.applyDockProgress(0)
+                    if component.items.indices.contains(entry.index), let pair = movingItem(entry.index),
+                       pair.0 === entry.view || pair.1 === entry.view {
+                        entry.parent.addSubview(entry.view)
+                        entry.view.center = self.dockFrames[entry.index].center
+                    } else {
+                        entry.view.removeFromSuperview()
+                    }
+                }
+                self.dockTravel.removeAll()
+            }
+            self.dockProgress = t
+            self.dockLeft = left
+            self.dockRight = right
+            if t > 0 && self.dockTravel.isEmpty {
+                guard let l = movingItem(left), let r = movingItem(right),
+                      let lp = l.0.superview, let rp = r.0.superview else { return }
+                self.dockTravel = [(l.0, lp, l.1, left), (r.0, rp, r.1, right)]
+                for entry in self.dockTravel {
+                    entry.other.isHidden = true
+                    self.backgroundContainer.contentView.addSubview(entry.view)
+                }
+            }
+
+            func ramp(_ start: CGFloat, _ end: CGFloat, _ value: CGFloat) -> CGFloat {
+                let x = min(1, max(0, (value - start) / (end - start)))
+                return x * x * (3 - 2 * x)
+            }
+            let size = self.dockSize
+            let inset = max(0, min(8, (size.width - 294) / 3.5)) * t
+            let span = size.width - 2 * inset
+            let grow = (1 - t) / (1 + 1.45 * t)
+            let height = 48 + (size.height - 48) * ramp(0, 1, grow)
+            let leftWidth = max(height, 48 + (span - 48) * (1 - t))
+            let tailReach = 48 + (span * 0.44 - 48) * (1 - t)
+            let rightWidth = max(height, min(span - height, min(self.dockFrames.last?.width ?? 48, tailReach)))
+            let top = (size.height - height) * 0.5
+            let frame = CGRect(x: inset, y: top, width: leftWidth, height: height)
+            let tailFrame = CGRect(x: size.width - inset - rightWidth, y: top, width: rightWidth, height: height)
+            let peel = 0.60 * t + 0.40 * ramp(0, 1, t)
+            let labelFade = 1 - ramp(0.03, 0.42, t)
+            let otherFade = 1 - ramp(0.045, 0.50, t)
+            let selectedIndex = component.items.firstIndex(where: { $0.id == selected })
+            let selectedFrame = selectedIndex.flatMap { self.dockFrames.indices.contains($0) ? self.dockFrames[$0] : nil }
+            let selection = tabBarLensSelectionFrame(axis: component.axis, barSize: size, selectedItemFrame: selectedFrame, drag: nil)
+            let lensWidth = min(selection.width, max(0, leftWidth - 8))
+            let lensHeight = min(selection.height, max(0, height - 8))
+            let lensX = max(4, min(leftWidth - lensWidth - 4, selection.minX * (1 - peel) + 4 * peel))
+            self.liquidLensView.frame = frame
+            self.liquidLensView.update(size: frame.size, cornerRadius: nil,
+                selectionOrigin: t == 0 ? selection.origin : CGPoint(x: lensX, y: (height - lensHeight) / 2),
+                selectionSize: t == 0 ? selection.size : CGSize(width: lensWidth, height: lensHeight),
+                inset: 4, isDark: component.theme.overallDarkAppearance, isLifted: false,
+                isCollapsed: false, transition: .immediate)
+            self.liquidLensView.setDockSelectionOpacity(otherFade)
+            self.dockTail.isHidden = t == 0
+            self.dockTail.alpha = ramp(0, 0.15, t)
+            if t > 0 {
+                self.dockTail.frame = tailFrame
+                self.dockTail.update(size: tailFrame.size, cornerRadius: height / 2, isDark: component.theme.overallDarkAppearance, tintColor: .init(kind: .untinted), transition: .immediate)
+            }
+            for item in component.items {
+                for view in [self.itemViews[item.id]?.view, self.selectedItemViews[item.id]?.view] {
+                    guard let view else { continue }
+                    view.alpha = self.dockTravel.contains(where: { $0.view === view }) ? 1 : otherFade
+                }
+            }
+            for entry in self.dockTravel {
+                let start = self.dockFrames[entry.index].center
+                let endX = entry.index == left ? inset + 24 : size.width - inset - 24
+                entry.view.center = CGPoint(x: start.x + (endX - start.x) * peel, y: start.y + (size.height / 2 - start.y) * peel)
+                entry.view.applyDockProgress(peel, labelAlpha: labelFade)
+            }
+        }
+
         public func frameForItem(at index: Int) -> CGRect? {
             guard let component = self.component else {
                 return nil
@@ -967,7 +1079,18 @@ public final class TabBarComponent: Component {
                 itemsLayout = tabBarItemsLayout(axis: component.axis, isCompact: component.isCompact, unboundItemWidths: titleWidths.map { $0 + 10.0 * 2.0 }, availableLength: availableLength)
             }
             itemsLayout = ggTabBarItemsLayout(itemsLayout, style: component.ggStyle, axis: component.axis, isCompact: component.isCompact, isSystemLayout: isSystemLayout) // GHOST: tab height of the organizer style
+            if component.usesMusicDock, search == nil, !component.items.isEmpty {
+                let width = max(0, availableLength - 8) / CGFloat(component.items.count)
+                itemsLayout = TabBarItemsLayout(
+                    size: CGSize(width: availableLength, height: 62),
+                    itemFrames: component.items.indices.map { index in
+                        CGRect(x: 4 + CGFloat(index) * width, y: 4, width: width, height: 54)
+                    }
+                )
+            }
             let tabsSize = itemsLayout.size
+            self.dockFrames = itemsLayout.itemFrames
+            self.dockSize = tabsSize
 
             var selectedItemFrame: CGRect?
             for index in 0 ..< component.items.count {
@@ -1177,7 +1300,9 @@ public final class TabBarComponent: Component {
 
             transition.setFrame(view: self.backgroundContainer, frame: CGRect(origin: CGPoint(), size: size))
             self.backgroundContainer.update(size: size, isDark: component.theme.overallDarkAppearance, transition: transition)
-
+            if self.dockProgress > 0 {
+                self.setMusicDock(progress: self.dockProgress, left: self.dockLeft, right: self.dockRight)
+            }
             return size
         }
     }
@@ -1258,6 +1383,20 @@ private final class ItemComponent: Component {
         
         private var component: ItemComponent?
         private weak var state: EmptyComponentState?
+
+        private var dockPosition: CGFloat = 0
+        private var dockLabelAlpha: CGFloat = 1
+
+        func applyDockProgress(_ progress: CGFloat, labelAlpha: CGFloat = 1) {
+            self.dockPosition = progress
+            self.dockLabelAlpha = labelAlpha
+            guard let component = self.component else { return }
+            let titleVisible = component.showsTitle && !component.ggStyle.hidesTitles && !component.isSearchActive
+            self.title.view?.alpha = titleVisible ? labelAlpha : 0
+            let icon = self.imageIcon?.view ?? self.animationIcon?.view
+            let dy = (self.bounds.midY - (icon?.center.y ?? self.bounds.midY)) * progress
+            self.contextContainerView.contentView.layer.sublayerTransform = CATransform3DMakeTranslation(0, dy, 0)
+        }
 
         private var setImageListener: Int?
         private var setSelectedImageListener: Int?
@@ -1604,6 +1743,7 @@ private final class ItemComponent: Component {
             transition.setFrame(view: self.contextContainerView, frame: CGRect(origin: CGPoint(), size: availableSize))
             transition.setFrame(view: self.contextContainerView.contentView, frame: CGRect(origin: CGPoint(), size: availableSize))
             self.contextContainerView.contentRect = CGRect(origin: CGPoint(), size: availableSize)
+            if self.dockPosition > 0 { self.applyDockProgress(self.dockPosition, labelAlpha: self.dockLabelAlpha) }
 
             if component.isUnconstrained {
                 return CGSize(width: titleSize.width, height: availableSize.height)

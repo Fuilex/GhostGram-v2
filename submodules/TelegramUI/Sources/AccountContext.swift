@@ -32,6 +32,7 @@ import WalletConnectScreen
 import AlertUI
 import MetalEngine
 import MessageWidget
+import GGCore
 import GGHooks // GHOST: confirmation before an outgoing call (GGCallHooks)
 import ChatListV2Model
 import SettingsModel
@@ -313,7 +314,11 @@ public final class AccountContextImpl: AccountContext {
     private var audioTranscriptionTrialDisposable: Disposable?
     public private(set) var audioTranscriptionTrial: AudioTranscription.TrialState
     
-    public private(set) var isPremium: Bool
+    private let localPremiumSession: GGLocalPremium.Session?
+    public private(set) var hasServerPremium: Bool
+    public var isPremium: Bool {
+        return self.hasServerPremium || (self.localPremiumSession != nil && GGLocalPremium.enabled.value)
+    }
     
     private var isFrozenDisposable: Disposable?
     public private(set) var isFrozen: Bool
@@ -333,7 +338,9 @@ public final class AccountContextImpl: AccountContext {
         self.userLimits = premium?.userLimits ?? EngineConfiguration.UserLimits(UserLimitsConfiguration.defaultValue)
         self.peerNameColors = PeerNameColors.with(availableReplyColors: availableReplyColors, availableProfileColors: availableProfileColors)
         self.audioTranscriptionTrial = AudioTranscription.TrialState.defaultValue
-        self.isPremium = premium?.isPremium ?? false
+        self.hasServerPremium = premium?.isPremium ?? false
+        self.localPremiumSession = sharedContext.applicationBindings.isMainApp && !temp
+            ? GGLocalPremium.Session(id: account.peerId.toInt64()) : nil
         self.isFrozen = false
         
         self.downloadedMediaStoreManager = DownloadedMediaStoreManagerImpl(postbox: account.postbox, accountManager: sharedContext.accountManager)
@@ -611,19 +618,24 @@ public final class AccountContextImpl: AccountContext {
             strongSelf.tonGiftStickersPromise.set(.single(stickers))
         })
         
-        self.userLimitsConfigurationDisposable = (self.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId))
-        |> mapToSignal { peer -> Signal<(Bool, EngineConfiguration.UserLimits), NoError> in
-            let isPremium = peer?.isPremium ?? false
-            return self.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: isPremium))
+        let localMode: Signal<Bool, NoError> = self.localPremiumSession == nil ? .single(false) : GGLocalPremium.enabled.signal
+        let limitsEngine = self.engine
+        self.userLimitsConfigurationDisposable = (combineLatest(
+            limitsEngine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId)),
+            localMode |> distinctUntilChanged
+        )
+        |> mapToSignal { peer, local -> Signal<(Bool, EngineConfiguration.UserLimits), NoError> in
+            let server = peer?.hasServerPremium ?? false
+            return limitsEngine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: server || local))
             |> map { userLimits in
-                return (isPremium, userLimits)
+                return (server, userLimits)
             }
         }
         |> deliverOnMainQueue).startStrict(next: { [weak self] isPremium, userLimits in
             guard let self = self else {
                 return
             }
-            self.isPremium = isPremium
+            self.hasServerPremium = isPremium
             self.userLimits = userLimits
         })
         
@@ -640,7 +652,7 @@ public final class AccountContextImpl: AccountContext {
         
         self.audioTranscriptionTrialDisposable = (self.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId))
         |> mapToSignal { peer -> Signal<AudioTranscription.TrialState, NoError> in
-            let isPremium = peer?.isPremium ?? false
+            let isPremium = peer?.hasServerPremium ?? false
             if isPremium {
                 return .single(AudioTranscription.TrialState(cooldownUntilTime: nil, remainingCount: 1))
             } else {

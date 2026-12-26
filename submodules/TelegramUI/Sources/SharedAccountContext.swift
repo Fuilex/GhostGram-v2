@@ -761,7 +761,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                                 |> map { configuration, premiumData -> AddedAccountResult in
                                     let (limitsConfiguration, contentSettings, appConfiguration, availableReplyColors, availableProfileColors) = configuration
                                     let (accountPeer, userLimits, premiumUserLimits) = premiumData
-                                    let isPremium = accountPeer?.isPremium ?? false
+                                    let isPremium = accountPeer?.hasServerPremium ?? false
                                     return .ready(id, account, attributes.sortIndex, (limitsConfiguration._asLimits(), contentSettings, appConfiguration, availableReplyColors, availableProfileColors, (isPremium, isPremium ? premiumUserLimits : userLimits)))
                                 }
                             case let .upgrading(progress):

@@ -64,15 +64,15 @@ final class TabBarControllerNode: ASDisplayNode {
     private let contextAction: (Int, ContextExtractedContentContainingView, ContextGesture) -> Void
     
     private let tabBarView = ComponentView<Empty>()
-    private var dockFade: CGFloat = 0
-    private var normalBarAlpha: CGFloat = 1
-
+    var usesMusicDock = false {
+        didSet {
+            if oldValue != self.usesMusicDock { self.layoutResult = nil }
+        }
+    }
     var dockBarFrame: CGRect? { self.tabBarView.view?.frame }
 
-    func setDockFade(_ fade: CGFloat) {
-        guard fade != self.dockFade else { return }
-        self.dockFade = fade
-        self.tabBarView.view?.alpha = self.normalBarAlpha * (1 - fade)
+    func setMusicDock(progress: CGFloat, left: Int, right: Int) {
+        (self.tabBarView.view as? TabBarComponent.View)?.setMusicDock(progress: progress, left: left, right: right)
     }
     
     private let disabledOverlayNode: ASDisplayNode
@@ -277,6 +277,7 @@ final class TabBarControllerNode: ASDisplayNode {
             sideInset = 8.0
         }
 
+        let useDock = self.usesMusicDock && sidePlacement == nil && !isCompact && params.layout.size.width < 600
         let tabBarBottomInset: CGFloat
         let tabBarSideInset: CGFloat
         if isSystemLayout {
@@ -284,10 +285,10 @@ final class TabBarControllerNode: ASDisplayNode {
             // and higher by as much as the safe area reaches past the home affordance's 21pt allowance in a 34pt
             // portrait inset.
             tabBarBottomInset = max(max(21.0, params.layout.insets(options: []).bottom - 13.0) + params.ggStyle.bottomOffset, keyboardBottomInset) // GHOST: tab bar lift
-            tabBarSideInset = params.ggStyle.isWide ? sideInset : 21.0 // GHOST: wide tab bar
+            tabBarSideInset = useDock ? 20 : (params.ggStyle.isWide ? sideInset : 21.0) // GHOST: wide tab bar
         } else {
             tabBarBottomInset = max(panelsBottomInset + params.ggStyle.bottomOffset, keyboardBottomInset) // GHOST: tab bar lift
-            tabBarSideInset = sideInset
+            tabBarSideInset = useDock ? 20 : sideInset
         }
 
         let previousAppliedPlacement = self.tabBarView.view == nil ? nil : self.appliedPlacement
@@ -383,6 +384,7 @@ final class TabBarControllerNode: ASDisplayNode {
                 axis: sidePlacement == nil ? .horizontal : .vertical,
                 isCompact: isCompact,
                 usesSystemLayout: !isWide,
+                usesMusicDock: useDock,
                 ggStyle: params.ggStyle // GHOST: tab bar organizer style
             )),
             environment: {},
@@ -406,8 +408,7 @@ final class TabBarControllerNode: ASDisplayNode {
             if tabBarComponentView.superview == nil {
                 self.view.addSubview(tabBarComponentView)
             }
-            self.normalBarAlpha = params.toolbar == nil ? 1.0 : 0.0
-            let tabBarAlpha = self.normalBarAlpha * (1 - self.dockFade)
+            let tabBarAlpha: CGFloat = params.toolbar == nil ? 1.0 : 0.0
             if let crossfadeDuration, let previousAppliedPlacement, let previousPlacement = previousAppliedPlacement.placement {
                 if !previousAppliedPlacement.isHidden && tabBarComponentView.alpha > 0.0, let snapshotView = tabBarComponentView.snapshotView(afterScreenUpdates: false) {
                     snapshotView.frame = previousPlacement.movedFrame(from: previousAppliedPlacement.containerSize, to: params.layout.size)

@@ -182,7 +182,7 @@
   "appearance.profile.musicCustomEmojiHint": "Enter one or more emoji for the background pattern",
   "appearance.profile.musicAboveButtons": "Player above buttons",
   "appearance.profile.localPremium": "Local Premium",
-  "appearance.profile.localPremiumInfo": "Profile badge, app icons, bio links, existing folders, HD stories and ad filtering on this device",
+  "appearance.profile.localPremiumInfo": "Shows Premium and opens its settings on this device\nServer features may still require a subscription",
   "appearance.profile.musicDisplay": "Profile track display",
   "appearance.profile.musicDisplayCompact": "Compact",
   "appearance.profile.musicDisplayLarge": "Large card",

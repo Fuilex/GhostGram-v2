@@ -514,6 +514,11 @@ public extension EnginePeer {
         return self._asPeer().isVerified
     }
     
+    var hasServerPremium: Bool {
+        if case let .user(user) = self { return user.flags.contains(.isPremium) }
+        return false
+    }
+
     var isPremium: Bool {
         return self._asPeer().isPremium
     }

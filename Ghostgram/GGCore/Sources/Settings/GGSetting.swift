@@ -1,9 +1,37 @@
 import Foundation
 import SwiftSignalKit
 
-/// Client presentation only. Never substitutes for server account flags or limits.
+/// Local presentation only. The API flags and stored user records always retain server values.
 public enum GGLocalPremium {
     public static let enabled = GGSetting<Bool>("appearance.profile.localPremium", default: false)
+    private static let lock = NSLock()
+    private static var accounts: [Int64: Int] = [:]
+
+    /// Account contexts can overlap during login or logout. Count owners instead of resetting a global id.
+    public final class Session {
+        private let id: Int64
+
+        public init(id: Int64) {
+            self.id = id
+            GGLocalPremium.lock.lock()
+            GGLocalPremium.accounts[id, default: 0] += 1
+            GGLocalPremium.lock.unlock()
+        }
+
+        deinit {
+            GGLocalPremium.lock.lock()
+            let count = (GGLocalPremium.accounts[self.id] ?? 1) - 1
+            GGLocalPremium.accounts[self.id] = count > 0 ? count : nil
+            GGLocalPremium.lock.unlock()
+        }
+    }
+
+    public static func applies(to id: Int64) -> Bool {
+        self.lock.lock()
+        let ownAccount = self.accounts[id] != nil
+        self.lock.unlock()
+        return ownAccount && self.enabled.value
+    }
 }
 
 /// Where a non-account setting is stored.

@@ -180,6 +180,12 @@ public final class LiquidLensView: UIView {
     private let liftedContainerView: UIView
     public let contentView: UIView
     private let restingBackgroundView: RestingBackgroundView
+
+    /// A dock morph keeps the original glass and fades just its selection highlight.
+    public func setDockSelectionOpacity(_ opacity: CGFloat) {
+        self.restingBackgroundView.alpha = opacity
+        self.legacySelectionView?.alpha = opacity
+    }
     /// Cuts `contentView` where the lens is, so that what lies under the glass shows only as the lens's lifted content.
     /// UIKit's own punch-out follows the lens layer's rect through a match-move animation, not the glass UIKit lays out
     /// inside the lens; this one gets the lens's own bounds and animations, so it stays on the glass however it moves.

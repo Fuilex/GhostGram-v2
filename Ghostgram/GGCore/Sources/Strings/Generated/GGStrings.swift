@@ -1474,7 +1474,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.localPremium")
             }
 
-            /// Profile badge, app icons, bio links, existing folders, HD stories and ad filtering on this device
+            /// Shows Premium and opens its settings on this device⏎Server features may still require a subscription
             public static var localPremiumInfo: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.localPremiumInfo")
             }
@@ -9248,7 +9248,7 @@ public enum GGStrings {
         }
 
         public enum About {
-            /// Ghostgram by Fuilex is based on Ghostgram and Telegram for iOS and is distributed under the GNU GPL version 2
+            /// Ghostgram is based on Ghostgram and Telegram for iOS and is distributed under the GNU GPL version 2
             public static var licenseFooter: Swift.String {
                 return GGLocalization.shared.string("menu.about.licenseFooter")
             }
@@ -9688,14 +9688,14 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.root.chat")
             }
 
-            /// Message Developer
+            /// Message me
             public static var developer: Swift.String {
                 return GGLocalization.shared.string("menu.root.developer")
             }
 
-            /// Ghostgram by Fuilex · {version}
-            public static func footer(version: Swift.String) -> Swift.String {
-                return GGLocalization.shared.format("menu.root.footer", [("version", version)])
+            /// Rework by @Fuilex
+            public static var footer: Swift.String {
+                return GGLocalization.shared.string("menu.root.footer")
             }
 
             /// Forum
@@ -9713,9 +9713,9 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.root.searchPlaceholder")
             }
 
-            /// v2 by Fuilex · {version}
-            public static func version(version: Swift.String) -> Swift.String {
-                return GGLocalization.shared.format("menu.root.version", [("version", version)])
+            /// v2
+            public static var version: Swift.String {
+                return GGLocalization.shared.string("menu.root.version")
             }
         }
 
