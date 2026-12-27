@@ -532,9 +532,9 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
             }
             items.append(TabBarComponent.Item(content: content, action: { _ in }, doubleTapAction: nil, contextAction: nil))
         }
-        let sideInset: CGFloat = useDock ? 20.0 : (isWide ? 8.0 : 12.0)
+        let sideInset: CGFloat = standardDock ? 20.0 : (isWide ? 8.0 : 12.0)
         let bottomInset: CGFloat = 12.0 + style.bottomOffset
-        let showSearch = !dockPlayerActive && InterfaceSettings.tabBarSearch.value
+        let showSearch = InterfaceSettings.tabBarSearch.value
         let barSize = self.tabBar.update(
             transition: .immediate,
             component: AnyComponent(TabBarComponent(

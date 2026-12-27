@@ -282,6 +282,7 @@ final class TabBarControllerNode: ASDisplayNode {
             sideInset = 8.0
         }
 
+        let useStandardDock = self.usesStandardDockSize && sidePlacement == nil && !isCompact && params.layout.size.width < 600
         let useDock = (self.usesStandardDockSize || self.usesMusicDock) && sidePlacement == nil && !isCompact && params.layout.size.width < 600
         let tabBarBottomInset: CGFloat
         let tabBarSideInset: CGFloat
@@ -290,10 +291,10 @@ final class TabBarControllerNode: ASDisplayNode {
             // and higher by as much as the safe area reaches past the home affordance's 21pt allowance in a 34pt
             // portrait inset.
             tabBarBottomInset = max(max(21.0, params.layout.insets(options: []).bottom - 13.0) + params.ggStyle.bottomOffset, keyboardBottomInset) // GHOST: tab bar lift
-            tabBarSideInset = params.ggStyle.isWide ? sideInset : (useDock ? 20 : 21.0) // GHOST: wide tab bar
+            tabBarSideInset = useStandardDock ? 20.0 : (params.ggStyle.isWide ? sideInset : 21.0) // GHOST: Qiwi Spotify 20pt standard dock vs wide/default tab bar
         } else {
             tabBarBottomInset = max(panelsBottomInset + params.ggStyle.bottomOffset, keyboardBottomInset) // GHOST: tab bar lift
-            tabBarSideInset = params.ggStyle.isWide ? sideInset : (useDock ? 20 : sideInset)
+            tabBarSideInset = useStandardDock ? 20.0 : sideInset
         }
 
         let previousAppliedPlacement = self.tabBarView.view == nil ? nil : self.appliedPlacement
