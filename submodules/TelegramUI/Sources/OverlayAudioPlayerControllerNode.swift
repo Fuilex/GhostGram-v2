@@ -18,6 +18,7 @@ import MultilineTextComponent
 import GlassControls
 import PhotoResources
 import InstantPageUI
+import GGCore
 import GGAppearanceSettings
 
 final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestureRecognizerDelegate {
@@ -60,7 +61,16 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     private var floatingHeaderOffset: CGFloat?
     weak var dockSource: GGDockMiniPlayerOverlay?
     private var dockOrigin: CGRect = .zero
-    private let dockMask = CAShapeLayer()
+    private var morphSheetView: UIView?
+    private var morphFieldFill: UIView?
+    private var morphRimLayer: CALayer?
+    private var morphMaskView: UIView?
+    private var barRiderWrap: UIView?
+    private var barRiderView: UIImageView?
+    private var morphStartSheet: CGRect?
+    private var morphStartRadius: CGFloat?
+    private var pendingDismissDragY: CGFloat = 0.0
+    private var pendingDismissVelocityY: CGFloat = 0.0
     private var ggSpringLink: SharedDisplayLinkDriver.Link?
     private var ggSpring: GGSpring1D?
     private var ggSpringCompletion: (() -> Void)?
@@ -628,13 +638,18 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     
     deinit {
         self.ggSpringLink?.invalidate()
-        if let dockSource = self.dockSource {
-            if Thread.isMainThread {
-                dockSource.setPlaylistProgress(0.0)
-            } else {
-                DispatchQueue.main.async {
-                    dockSource.setPlaylistProgress(0.0)
-                }
+        let morphSheet = self.morphSheetView
+        let barRider = self.barRiderWrap
+        let dockSource = self.dockSource
+        if Thread.isMainThread {
+            morphSheet?.removeFromSuperview()
+            barRider?.removeFromSuperview()
+            dockSource?.setPlaylistProgress(0.0)
+        } else {
+            DispatchQueue.main.async {
+                morphSheet?.removeFromSuperview()
+                barRider?.removeFromSuperview()
+                dockSource?.setPlaylistProgress(0.0)
             }
         }
         self.presentationDataDisposable?.dispose()
@@ -1011,8 +1026,12 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         
         insets.top = max(0.0, listNodeSize.height - floor(62.0 * 3.5))
         
+        let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && GGDockSettings.playlistSize.value == "standard"
         var itemOffsetInsets = insets
-        if let playlistLocation = self.playlistLocation as? PeerMessagesPlaylistLocation, case let .savedMusic(_, _, canReorder) = playlistLocation, canReorder {
+        if useStandardFullSize || (self.playlistLocation as? PeerMessagesPlaylistLocation).flatMap({ location -> Bool in
+            if case let .savedMusic(_, _, canReorder) = location { return canReorder }
+            return false
+        }) == true {
             itemOffsetInsets.top = 0.0
             itemOffsetInsets.bottom = 0.0
             insets = itemOffsetInsets
@@ -1198,28 +1217,212 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         self.dimNode.layer.animatePosition(from: CGPoint(), to: CGPoint(x: 0.0, y: -self.bounds.size.height), duration: 0.3, timingFunction: kCAMediaTimingFunctionSpring, removeOnCompletion: false, additive: true)
     }
 
-    /// Qiwi Spotify exact closed-form 1D damped spring player open/close animation (120 Hz ProMotion).
+    /// Apple Music / Qiwi Spotify spatial card <-> full player morph (120 Hz ProMotion):
+    /// - Unified frosted Liquid Glass card (`morphSheetView`) expanding/collapsing cleanly at scale = 1.0
+    /// - Blooming opaque sheet fill (`morphFieldFill`) + subtle specular glass rim (`morphRimLayer`)
+    /// - Crisp unstretched mini-player snapshot (`barRiderView`) riding inside the card so folding back
+    ///   into the dock pill is completely seamless with zero blink or double-draw.
+    private func resolvedTargetSheet() -> (rect: CGRect, radius: CGFloat) {
+        let full = self.bounds
+        let layoutTopInset = max(self.validLayout?.statusBarHeight ?? 0.0, self.validLayout?.safeInsets.top ?? 0.0)
+        let sheetTop: CGFloat
+        if self.historyFrameNode.frame.height > 0.0 && self.historyFrameNode.frame.minY < full.height - 80.0 {
+            sheetTop = max(0.0, min(self.historyFrameNode.frame.minY, self.controlsNode.frame.minY))
+        } else if GGDockSettings.dockMiniPlayer.value && GGDockSettings.playlistSize.value == "standard" {
+            sheetTop = layoutTopInset
+        } else {
+            sheetTop = max(layoutTopInset, full.height * 0.35)
+        }
+        let rect = CGRect(x: 0.0, y: sheetTop, width: full.width, height: max(120.0, full.height - sheetTop))
+        let screenCorner = max(22.0, self.validLayout?.deviceMetrics.screenCornerRadius ?? 38.0)
+        let radius: CGFloat = sheetTop <= layoutTopInset + 4.0 ? screenCorner : 38.0
+        return (rect, radius)
+    }
+
+    private func setupMorphHierarchyIfNeeded(opening: Bool, startRect: CGRect, startRadius: CGFloat) {
+        let full = self.bounds
+        guard full.width > 0.0, full.height > 0.0 else {
+            return
+        }
+        let isDark = self.presentationData.theme.overallDarkAppearance
+        let sheetColor = self.hasAnyHistoryMessages == true
+            ? self.presentationData.theme.list.modalBlocksBackgroundColor
+            : self.presentationData.theme.list.modalPlainBackgroundColor
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        UIView.performWithoutAnimation {
+            if self.morphSheetView == nil {
+                let sheet: UIView
+                if UIAccessibility.isReduceTransparencyEnabled {
+                    let solid = UIView(frame: startRect)
+                    solid.backgroundColor = isDark ? UIColor(white: 0.14, alpha: 0.96) : UIColor(white: 0.96, alpha: 0.96)
+                    sheet = solid
+                } else {
+                    let blur = UIVisualEffectView(effect: UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight))
+                    blur.frame = startRect
+                    sheet = blur
+                }
+                sheet.layer.cornerCurve = .continuous
+                sheet.layer.cornerRadius = startRadius
+                sheet.clipsToBounds = true
+                sheet.isUserInteractionEnabled = false
+                self.view.insertSubview(sheet, belowSubview: self.containerContainingNode.view)
+                self.morphSheetView = sheet
+
+                let sheetContent = (sheet as? UIVisualEffectView)?.contentView ?? sheet
+                let fill = UIView(frame: sheetContent.bounds)
+                fill.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                fill.isUserInteractionEnabled = false
+                fill.backgroundColor = sheetColor
+                fill.alpha = opening ? 0.0 : 1.0
+                sheetContent.addSubview(fill)
+                self.morphFieldFill = fill
+
+                if !UIAccessibility.isReduceTransparencyEnabled {
+                    let rim = CALayer()
+                    rim.frame = sheet.bounds
+                    rim.cornerCurve = .continuous
+                    rim.cornerRadius = startRadius
+                    rim.borderWidth = 0.5
+                    rim.borderColor = UIColor(white: 1.0, alpha: 1.0).cgColor
+                    rim.opacity = 0.0
+                    sheet.layer.addSublayer(rim)
+                    self.morphRimLayer = rim
+                }
+            } else {
+                self.morphFieldFill?.backgroundColor = sheetColor
+            }
+
+            if self.morphMaskView == nil {
+                let mask = UIView(frame: startRect)
+                mask.backgroundColor = .black
+                mask.layer.cornerCurve = .continuous
+                mask.layer.cornerRadius = startRadius
+                self.morphMaskView = mask
+            }
+            self.containerContainingNode.view.mask = self.morphMaskView
+
+            let barSnapshot = self.dockSource?.captureMiniBarSnapshot()
+            if self.barRiderWrap == nil {
+                let wrap = UIView(frame: startRect)
+                wrap.isUserInteractionEnabled = false
+                wrap.clipsToBounds = true
+                wrap.layer.cornerCurve = .continuous
+                wrap.layer.cornerRadius = startRadius
+                self.view.insertSubview(wrap, aboveSubview: self.containerContainingNode.view)
+                self.barRiderWrap = wrap
+
+                let rider = UIImageView(image: barSnapshot)
+                rider.isUserInteractionEnabled = false
+                rider.contentMode = .scaleAspectFit
+                rider.alpha = opening ? 1.0 : 0.0
+                wrap.addSubview(rider)
+                self.barRiderView = rider
+            } else if let barSnapshot {
+                self.barRiderView?.image = barSnapshot
+            }
+        }
+        CATransaction.commit()
+    }
+
+    private func teardownMorphHierarchy(restoreContainerTransform: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        UIView.performWithoutAnimation {
+            if self.containerContainingNode.view.mask === self.morphMaskView {
+                self.containerContainingNode.view.mask = nil
+            }
+            self.containerContainingNode.layer.mask = nil
+            self.containerContainingNode.layer.sublayerTransform = CATransform3DIdentity
+            self.contentNode.layer.transform = CATransform3DIdentity
+            self.contentNode.alpha = 1.0
+            self.controlsNode.layer.transform = CATransform3DIdentity
+            self.controlsNode.alpha = 1.0
+            self.morphSheetView?.removeFromSuperview()
+            self.barRiderWrap?.removeFromSuperview()
+            self.morphSheetView = nil
+            self.morphFieldFill = nil
+            self.morphRimLayer = nil
+            self.morphMaskView = nil
+            self.barRiderWrap = nil
+            self.barRiderView = nil
+            self.morphStartSheet = nil
+            self.morphStartRadius = nil
+            if restoreContainerTransform {
+                self.dimNode.alpha = 1.0
+                self.updateContainerContainingNodeTransform(transition: .immediate)
+            }
+        }
+        CATransaction.commit()
+    }
+
     private func startGGSpringTransition(opening: Bool, completion: (() -> Void)?) {
         self.ggSpringLink?.invalidate()
         self.ggSpringLink = nil
         self.ggSpringCompletion = completion
+
+        let dragY = opening ? 0.0 : self.pendingDismissDragY
+        let releaseVelY = opening ? 0.0 : self.pendingDismissVelocityY
+        self.pendingDismissDragY = 0.0
+        self.pendingDismissVelocityY = 0.0
 
         if !opening {
             var bounds = self.contentNode.bounds
             bounds.origin.y = 0.0
             self.contentNode.bounds = bounds
         }
+
         if let source = self.dockSource, self.bounds.width > 0.0 {
             let liveFrame = source.transitionFrame(in: self.view)
             if liveFrame.width > 20.0 && liveFrame.height > 20.0 {
                 self.dockOrigin = liveFrame
             }
         }
+
+        let target = self.resolvedTargetSheet()
+        let startOriginRect: CGRect
+        if self.dockOrigin.width > 20.0 && self.dockOrigin.height > 20.0 {
+            startOriginRect = self.dockOrigin
+        } else {
+            startOriginRect = CGRect(x: 14.0, y: max(0.0, self.bounds.height - 120.0), width: max(120.0, self.bounds.width - 28.0), height: 48.0)
+        }
+        let cardRadius = startOriginRect.height * 0.5
+
+        if !opening && dragY > 1.0 {
+            let dragged = CGRect(
+                x: target.rect.minX,
+                y: min(startOriginRect.minY, target.rect.minY + dragY),
+                width: target.rect.width,
+                height: max(startOriginRect.height, target.rect.height - dragY)
+            )
+            self.morphStartSheet = dragged
+            self.morphStartRadius = target.radius
+        } else if opening {
+            self.morphStartSheet = nil
+            self.morphStartRadius = nil
+        }
+
+        let initialRect = opening ? startOriginRect : (self.morphStartSheet ?? target.rect)
+        let initialRadius = opening ? cardRadius : (self.morphStartRadius ?? target.radius)
+        self.setupMorphHierarchyIfNeeded(opening: opening, startRect: initialRect, startRadius: initialRadius)
+
         let initialPos = self.ggSpring?.position ?? (opening ? 0.0 : 1.0)
         let targetPos: Double = opening ? 1.0 : 0.0
-        let response = opening ? GGSpring1D.openResponse : GGSpring1D.closeResponse
-        let damping = opening ? GGSpring1D.openDamping : GGSpring1D.closeDamping
-        self.ggSpring = GGSpring1D(position: initialPos, velocity: self.ggSpring?.velocity ?? (opening ? 0.65 : -0.4), target: targetPos, response: response, damping: damping)
+        let usedRelease = !opening && (dragY > 1.0 || releaseVelY > 150.0)
+        let response = opening ? GGSpring1D.openResponse : (usedRelease ? GGSpring1D.releaseCloseResponse : GGSpring1D.closeResponse)
+        let damping = opening ? GGSpring1D.openDamping : (usedRelease ? GGSpring1D.releaseCloseDamping : GGSpring1D.closeDamping)
+        let initialVel: Double
+        if let prevVel = self.ggSpring?.velocity {
+            initialVel = prevVel
+        } else if usedRelease {
+            let travel = max(180.0, abs(startOriginRect.minY - initialRect.minY))
+            initialVel = -min(4.8, max(0.35, Double(releaseVelY / travel)))
+        } else {
+            initialVel = 0.0
+        }
+
+        self.ggSpring = GGSpring1D(position: initialPos, velocity: initialVel, target: targetPos, response: response, damping: damping)
         self.applyGGSpringProgress(CGFloat(initialPos))
 
         var elapsed: Double = 0.0
@@ -1231,22 +1434,18 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             self.ggSpring = spring
             self.applyGGSpringProgress(CGFloat(spring.position))
 
-            if spring.isSettled || elapsed >= 1.25 {
+            if spring.isSettled || elapsed >= 1.35 {
                 self.ggSpringLink?.invalidate()
                 self.ggSpringLink = nil
                 self.ggSpring = nil
                 self.applyGGSpringProgress(CGFloat(targetPos))
                 if opening {
-                    self.containerContainingNode.layer.mask = nil
-                    self.containerContainingNode.layer.sublayerTransform = CATransform3DIdentity
-                    self.contentNode.layer.transform = CATransform3DIdentity
-                    self.contentNode.layer.cornerRadius = 0.0
-                    self.contentNode.layer.masksToBounds = false
-                    self.contentNode.alpha = 1.0
-                    self.dimNode.alpha = 1.0
-                    self.updateContainerContainingNodeTransform(transition: .immediate)
+                    self.teardownMorphHierarchy(restoreContainerTransform: true)
                 } else {
                     self.dockSource?.setPlaylistProgress(0.0)
+                    self.teardownMorphHierarchy(restoreContainerTransform: false)
+                    self.dimNode.alpha = 0.0
+                    self.contentNode.alpha = 0.0
                 }
                 let done = self.ggSpringCompletion
                 self.ggSpringCompletion = nil
@@ -1260,47 +1459,92 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         guard full.width > 0.0, full.height > 0.0 else {
             return
         }
-        let p = max(0.0, min(1.06, rawP))
-        let clampedP = max(0.0, min(1.0, p))
-        let sheetTop: CGFloat
-        if self.historyFrameNode.frame.height > 0.0 && self.historyFrameNode.frame.minY < full.height - 60.0 {
-            sheetTop = max(0.0, min(self.historyFrameNode.frame.minY, self.controlsNode.frame.minY))
-        } else {
-            sheetTop = max(self.validLayout?.safeInsets.top ?? 0.0, full.height * 0.35)
-        }
-        let sheetFrame = CGRect(x: 0.0, y: sheetTop, width: full.width, height: max(120.0, full.height - sheetTop))
+        let p = max(0.0, min(1.0, rawP))
+        let travelY = max(-0.012, min(1.012, rawP))
+
+        let target = self.resolvedTargetSheet()
+        let topSheet = self.morphStartSheet ?? target.rect
+        let topRadius = self.morphStartRadius ?? target.radius
+
         let start: CGRect
         if self.dockOrigin.width > 20.0 && self.dockOrigin.height > 20.0 {
             start = self.dockOrigin
         } else {
-            start = CGRect(x: 14.0, y: full.height - 120.0, width: full.width - 28.0, height: 48.0)
+            start = CGRect(x: 14.0, y: max(0.0, full.height - 120.0), width: max(120.0, full.width - 28.0), height: 48.0)
         }
-        let x = start.minX + (sheetFrame.minX - start.minX) * p
-        let y = start.minY + (sheetFrame.minY - start.minY) * p
-        let width = max(24.0, start.width + (sheetFrame.width - start.width) * p)
-        let height = max(24.0, start.height + (sheetFrame.height - start.height) * p)
-        let rect = CGRect(x: x, y: y, width: width, height: height)
-        let cornerRadius = max(0.0, (start.height * 0.5) * (1.0 - clampedP) + 22.0 * clampedP)
+        let startRadius = start.height * 0.5
+
+        let sheet = CGRect(
+            x: start.minX + (topSheet.minX - start.minX) * p,
+            y: start.minY + (topSheet.minY - start.minY) * travelY,
+            width: max(24.0, start.width + (topSheet.width - start.width) * p),
+            height: max(24.0, start.height + (topSheet.height - start.height) * p)
+        )
+        let radius = max(0.0, startRadius + (topRadius - startRadius) * p)
+
+        // Material & choreography curves calibrated from Apple Music / Qiwi Spotify PlayerMorph.x
+        let fieldAlpha = GGSpring1D.smoothstep(0.36, 0.90, p)
+        let rimAlpha = Float(0.12 * GGSpring1D.smoothstep(0.0, 0.24, p) * (1.0 - GGSpring1D.smoothstep(0.30, 0.82, p)))
+        let miniAlpha = 1.0 - GGSpring1D.smoothstep(0.17, 0.58, p)
+        let contentAlpha = GGSpring1D.smoothstep(0.28, 0.82, p)
+        let controlsAlpha = GGSpring1D.smoothstep(0.36, 0.88, p)
+        let controlsLiftY = 14.0 * (1.0 - GGSpring1D.smoothstep(0.48, 1.0, p))
+
+        // Pure 1:1 translation (scale = 1.0): zero text blur, zero glass distortion.
+        let shiftX = sheet.midX - target.rect.midX
+        let shiftY = sheet.minY - target.rect.minY
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let container = self.containerContainingNode.layer
-        container.transform = CATransform3DIdentity
-        self.dockMask.frame = container.bounds
-        self.dockMask.path = UIBezierPath(roundedRect: rect, cornerRadius: cornerRadius).cgPath
-        if container.mask !== self.dockMask {
-            container.mask = self.dockMask
+
+        // 1. Background dimming scrim
+        self.dimNode.alpha = p
+
+        // 2. Frosted glass card + blooming sheet fill + glass specular rim
+        if let sheetView = self.morphSheetView {
+            sheetView.frame = sheet
+            sheetView.layer.cornerRadius = radius
+            self.morphFieldFill?.alpha = fieldAlpha
+            if let rim = self.morphRimLayer {
+                rim.frame = sheetView.bounds
+                rim.cornerRadius = radius
+                rim.opacity = rimAlpha
+            }
         }
-        container.sublayerTransform = CATransform3DIdentity
-        let scale = 0.92 + 0.08 * clampedP
-        let dx = rect.midX - sheetFrame.midX
-        let dy = rect.maxY - sheetFrame.maxY
-        var contentTransform = CATransform3DMakeTranslation(dx, dy, 0.0)
-        contentTransform = CATransform3DScale(contentTransform, scale, scale, 1.0)
-        self.contentNode.layer.transform = contentTransform
-        self.contentNode.alpha = GGSpring1D.smoothstep(0.04, 0.42, clampedP)
-        self.dimNode.alpha = GGSpring1D.smoothstep(0.0, 0.58, clampedP)
-        self.dockSource?.setPlaylistProgress(clampedP)
+
+        // 3. Live playlist container masked identically to `sheet` at native 1.0 scale
+        self.containerContainingNode.layer.transform = CATransform3DIdentity
+        self.containerContainingNode.layer.sublayerTransform = CATransform3DIdentity
+        if let mask = self.morphMaskView {
+            mask.frame = sheet
+            mask.layer.cornerRadius = radius
+            if self.containerContainingNode.view.mask !== mask {
+                self.containerContainingNode.view.mask = mask
+            }
+        }
+
+        self.contentNode.layer.transform = CATransform3DMakeTranslation(shiftX, shiftY, 0.0)
+        self.contentNode.alpha = contentAlpha
+        self.controlsNode.layer.transform = CATransform3DMakeTranslation(0.0, controlsLiftY, 0.0)
+        self.controlsNode.alpha = controlsAlpha
+
+        // 4. Crisp unstretched mini-player content pinned to the top edge of the morphing card
+        if let wrap = self.barRiderWrap, let rider = self.barRiderView {
+            wrap.frame = sheet
+            wrap.layer.cornerRadius = radius
+            let riderLift = 2.0 * GGSpring1D.smoothstep(0.0, 0.35, p)
+            rider.frame = CGRect(
+                x: (sheet.width - start.width) * 0.5,
+                y: -riderLift,
+                width: start.width,
+                height: start.height
+            )
+            rider.alpha = miniAlpha
+        }
+
+        // 5. Real dock pill stays hidden while morph owns the pixels; restores seamlessly at p == 0
+        self.dockSource?.setPlaylistProgress(p)
+
         CATransaction.commit()
     }
     
@@ -1374,6 +1618,8 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
                 let velocity = recognizer.velocity(in: self.contentNode.view)
                 
                 if (bounds.minY < -60.0 || velocity.y > 300.0) {
+                    self.pendingDismissDragY = max(0.0, translation.y)
+                    self.pendingDismissVelocityY = max(0.0, velocity.y)
                     self.requestDismiss()
                 } else {
                     let previousBounds = self.bounds
@@ -1501,8 +1747,12 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             
             insets.top = max(0.0, listNodeSize.height - floor(62.0 * 3.5))
             
+            let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && GGDockSettings.playlistSize.value == "standard"
             var itemOffsetInsets = insets
-            if let playlistLocation = self.playlistLocation as? PeerMessagesPlaylistLocation, case let .savedMusic(_, _, canReorder) = playlistLocation, canReorder {
+            if useStandardFullSize || (self.playlistLocation as? PeerMessagesPlaylistLocation).flatMap({ location -> Bool in
+                if case let .savedMusic(_, _, canReorder) = location { return canReorder }
+                return false
+            }) == true {
                 itemOffsetInsets.top = 0.0
                 itemOffsetInsets.bottom = 0.0
                 insets = itemOffsetInsets
@@ -1601,8 +1851,12 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
                 
                 insets.top = max(0.0, listNodeSize.height - floor(62.0 * 3.5))
                 
+                let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && GGDockSettings.playlistSize.value == "standard"
                 var itemOffsetInsets = insets
-                if let playlistLocation = self.playlistLocation as? PeerMessagesPlaylistLocation, case let .savedMusic(_, _, canReorder) = playlistLocation, canReorder {
+                if useStandardFullSize || (self.playlistLocation as? PeerMessagesPlaylistLocation).flatMap({ location -> Bool in
+                    if case let .savedMusic(_, _, canReorder) = location { return canReorder }
+                    return false
+                }) == true {
                     itemOffsetInsets.top = 0.0
                     itemOffsetInsets.bottom = 0.0
                     insets = itemOffsetInsets

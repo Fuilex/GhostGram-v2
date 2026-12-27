@@ -52,12 +52,20 @@ enum GGSideloadPushMenu {
             searchKeywords: { [GGStrings.SideloadPush.Menu.keywords] }
         ))
         GGMenuRegistry.register(GGMenuRow(
-            id: "sideloadPush.hidePreview",
+            id: "sideloadPush.showSenderName",
             section: local,
             order: 200,
-            title: { GGStrings.SideloadPush.Menu.hidePreview },
-            subtitle: { GGStrings.SideloadPush.Menu.hidePreviewInfo },
-            kind: .toggle(.global(GGSideloadPushSettings.hidePreview))
+            title: { GGStrings.SideloadPush.Menu.showSenderName },
+            subtitle: { GGStrings.SideloadPush.Menu.showSenderNameInfo },
+            kind: .toggle(.global(GGSideloadPushSettings.showSenderName))
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.showMessageText",
+            section: local,
+            order: 250,
+            title: { GGStrings.SideloadPush.Menu.showMessageText },
+            subtitle: { GGStrings.SideloadPush.Menu.showMessageTextInfo },
+            kind: .toggle(.global(GGSideloadPushSettings.showMessageText))
         ))
         GGMenuRegistry.register(GGMenuRow(
             id: "sideloadPush.includeMuted",
@@ -99,17 +107,9 @@ enum GGSideloadPushMenu {
             isVisible: keepAliveOn
         ))
         GGMenuRegistry.register(GGMenuRow(
-            id: "sideloadPush.showSenderName",
-            section: localOptions,
-            order: 300,
-            title: { GGStrings.SideloadPush.Menu.showSenderName },
-            kind: .toggle(.global(GGSideloadPushSettings.showSenderName)),
-            isVisible: keepAliveOn
-        ))
-        GGMenuRegistry.register(GGMenuRow(
             id: "sideloadPush.soundEnabled",
             section: localOptions,
-            order: 400,
+            order: 300,
             title: { GGStrings.SideloadPush.Menu.soundEnabled },
             kind: .toggle(.global(GGSideloadPushSettings.soundEnabled)),
             isVisible: keepAliveOn

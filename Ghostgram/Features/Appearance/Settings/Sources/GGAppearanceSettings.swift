@@ -168,8 +168,10 @@ public enum GGAppearanceSettings {
     public static let profileMusicCardStyle = GGSetting<String>("appearance.profile.musicCardStyle", default: "telegram")
     /// "auto" (upright Telegram planes for standard users, profile background custom emoji for Premium) | "planes" | "custom" | "none".
     public static let profileMusicPattern = GGSetting<String>("appearance.profile.musicPattern", default: "auto")
-    /// Custom emoji string when `profileMusicPattern == "custom"`.
+    /// Custom emoji string when `profileMusicPattern == "custom"` (legacy fallback).
     public static let profileMusicCustomEmoji = GGSetting<String>("appearance.profile.musicCustomEmoji", default: "🎵")
+    /// Custom Telegram gift/profile pattern icon fileId when `profileMusicPattern == "custom"`.
+    public static let profileMusicCustomEmojiId = GGSetting<Int64>("appearance.profile.musicCustomEmojiId", default: 0)
     /// Pattern intensity %, 20…150.
     public static let profileMusicPatternOpacity = GGSetting<Double>("appearance.profile.musicPatternOpacity", default: 100.0)
     /// Card corner radius, 8…28 pt.
@@ -179,10 +181,10 @@ public enum GGAppearanceSettings {
     public static let profileMusicGradientColor2 = GGSetting<String>("appearance.profile.musicGradientColor2", default: "")
     /// Playing animation: "none" | "equalizer" | "pulse" | "vinyl" | "wave".
     public static let profileMusicAnimation = GGSetting<String>("appearance.profile.musicAnimation", default: "equalizer")
-    /// Beta: Qiwi Spotify-style dock bar mini-player + spring player open animation.
-    public static let dockMiniPlayerBeta = GGSetting<Bool>("appearance.beta.dockMiniPlayer", default: false)
-    /// Keep the bottom dock bar at Qiwi Spotify's fixed standard size (on by default; turn off to let size vary).
-    public static let dockStandardSize = GGSetting<Bool>("appearance.beta.dockStandardSize", default: true)
+    /// Forwarding aliases to `GGDockSettings` (now managed under Appearance -> Panels).
+    public static let dockMiniPlayerBeta = GGDockSettings.dockMiniPlayer
+    public static let dockStandardSize = GGDockSettings.dockStandardSize
+    public static let selectedAppIcon = GGDockSettings.selectedAppIcon
 
     /// Touches every declaration so the registry knows them before export, search and migrations.
     public static func declare() {
@@ -271,13 +273,13 @@ public enum GGAppearanceSettings {
         let _ = GGAppearanceSettings.profileMusicCardStyle
         let _ = GGAppearanceSettings.profileMusicPattern
         let _ = GGAppearanceSettings.profileMusicCustomEmoji
+        let _ = GGAppearanceSettings.profileMusicCustomEmojiId
         let _ = GGAppearanceSettings.profileMusicPatternOpacity
         let _ = GGAppearanceSettings.profileMusicCornerRadius
         let _ = GGAppearanceSettings.profileMusicGradientColor1
         let _ = GGAppearanceSettings.profileMusicGradientColor2
         let _ = GGAppearanceSettings.profileMusicAnimation
-        let _ = GGAppearanceSettings.dockMiniPlayerBeta
-        let _ = GGAppearanceSettings.dockStandardSize
+        GGDockSettings.declare()
     }
 }
 

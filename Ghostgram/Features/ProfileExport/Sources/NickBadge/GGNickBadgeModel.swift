@@ -13,6 +13,7 @@ enum GGNickBadgeKind: UInt8 {
     case supporter = 0
     case team = 1
     case custom = 2
+    case developer = 3
 }
 
 /// One row of the table: what is drawn next to a name.

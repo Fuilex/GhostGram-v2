@@ -2,7 +2,10 @@ import Foundation
 import UIKit
 import Display
 import ItemListUI
+import TelegramCore
 import TelegramPresentationData
+import EmojiStatusSelectionComponent
+import EntityKeyboard
 import GGCore
 import GGSettingsUI
 import GGAppearanceSettings
@@ -42,7 +45,6 @@ enum GGAppearanceMenu {
     // Sections of «Плеер в профиле» (dedicated tab).
     static let profileMusicPattern = GGMenuSectionID("appearance.profileMusic.pattern")
     static let profileMusicAnim = GGMenuSectionID("appearance.profileMusic.animation")
-    static let profileMusicBeta = GGMenuSectionID("appearance.profileMusic.beta")
     // The font tab.
     static let fontTab = GGMenuTabID("appearance.font")
     static let fontSystem = GGMenuSectionID("appearance.font.systemDesigns")
@@ -675,23 +677,55 @@ enum GGAppearanceMenu {
             GGMenuChoiceOption(value: "none", title: { GGStrings.Appearance.Profile.musicPatternNone })
         ]), isVisible: isLarge))
         GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicCustomEmoji", section: GGAppearanceMenu.profileMusicPattern, order: 200, title: { GGStrings.Appearance.Profile.musicCustomEmoji }, kind: .action({ context in
-            let alert = UIAlertController(title: GGStrings.Appearance.Profile.musicCustomEmoji, message: GGStrings.Appearance.Profile.musicCustomEmojiHint, preferredStyle: .alert)
-            alert.addTextField { field in
-                field.text = GGAppearanceSettings.profileMusicCustomEmoji.value
-                field.placeholder = "🎵"
-                field.clearButtonMode = .whileEditing
+            let currentId = GGAppearanceSettings.profileMusicCustomEmojiId.value
+            let currentFileId: Int64? = currentId != 0 ? currentId : nil
+            var selectedItems = Set<EngineMedia.Id>()
+            if let currentFileId {
+                selectedItems.insert(EngineMedia.Id(namespace: Namespaces.Media.CloudFile, id: currentFileId))
             }
-            alert.addAction(UIAlertAction(title: context.presentationData.strings.Common_Cancel, style: .cancel, handler: nil))
-            alert.addAction(UIAlertAction(title: context.presentationData.strings.Common_Done, style: .default, handler: { _ in
-                let raw = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                GGAppearanceSettings.profileMusicCustomEmoji.set(raw.isEmpty ? "🎵" : String(raw.prefix(4)))
-            }))
-            context.presentNative(alert)
+            guard let sourceView = context.navigationController?.view else {
+                return
+            }
+            let accentColor = context.presentationData.theme.list.itemAccentColor
+            let selection = EmojiStatusSelectionController(
+                context: context.context,
+                mode: .backgroundSelection(completion: { file in
+                    if let file {
+                        GGAppearanceSettings.profileMusicCustomEmojiId.set(file.fileId.id)
+                    } else {
+                        GGAppearanceSettings.profileMusicCustomEmojiId.set(0)
+                    }
+                }),
+                sourceView: sourceView,
+                emojiContent: EmojiPagerContentComponent.emojiInputData(
+                    context: context.context,
+                    animationCache: context.context.animationCache,
+                    animationRenderer: context.context.animationRenderer,
+                    isStandalone: false,
+                    subject: .backgroundIcon,
+                    hasTrending: false,
+                    topReactionItems: [],
+                    areUnicodeEmojiEnabled: false,
+                    areCustomEmojiEnabled: true,
+                    chatPeerId: context.context.account.peerId,
+                    selectedItems: selectedItems,
+                    topStatusTitle: nil,
+                    backgroundIconColor: accentColor
+                ),
+                currentSelection: currentFileId,
+                color: accentColor,
+                destinationItemView: {
+                    return nil
+                }
+            )
+            context.present(selection)
         }), isVisible: { _ in
             GGAppearanceSettings.profileMusicDisplay.value == "large" && GGAppearanceSettings.profileMusicPattern.value == "custom"
         }, label: { _ in
-            let v = GGAppearanceSettings.profileMusicCustomEmoji.value.trimmingCharacters(in: .whitespacesAndNewlines)
-            return v.isEmpty ? "🎵" : v
+            if GGAppearanceSettings.profileMusicCustomEmojiId.value != 0 {
+                return GGStrings.Appearance.Background.isSet
+            }
+            return GGStrings.Appearance.Background.notSet
         }))
         GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.musicPatternOpacity", section: GGAppearanceMenu.profileMusicPattern, order: 300, title: { GGStrings.Appearance.Profile.musicPatternOpacity }, kind: .slider(.global(GGAppearanceSettings.profileMusicPatternOpacity), range: 20.0 ... 150.0, step: 10.0, format: GGAppearanceMenu.percent), isVisible: { _ in
             GGAppearanceSettings.profileMusicDisplay.value == "large" && GGAppearanceSettings.profileMusicPattern.value != "none"
@@ -706,10 +740,5 @@ enum GGAppearanceMenu {
             GGMenuChoiceOption(value: "vinyl", title: { GGStrings.Appearance.Profile.musicAnimVinyl }),
             GGMenuChoiceOption(value: "wave", title: { GGStrings.Appearance.Profile.musicAnimWave })
         ]), isVisible: isLarge))
-
-        // Beta: Qiwi Dock Mini-Player + Spring Player Open
-        GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileMusicBeta, screen: .tab(tab), order: 500, header: { GGStrings.Appearance.Profile.betaDockHeader }, footer: { _ in GGStrings.Appearance.Profile.betaDockFooter }))
-        GGMenuRegistry.register(GGMenuRow(id: "appearance.beta.dockMiniPlayer", section: GGAppearanceMenu.profileMusicBeta, order: 100, title: { GGStrings.Appearance.Profile.betaDockToggle }, subtitle: { GGStrings.Appearance.Profile.betaDockInfo }, kind: .toggle(.global(GGAppearanceSettings.dockMiniPlayerBeta)), searchKeywords: { [GGStrings.Appearance.Profile.betaDockKeywords] }))
-        GGMenuRegistry.register(GGMenuRow(id: "appearance.beta.dockStandardSize", section: GGAppearanceMenu.profileMusicBeta, order: 200, title: { GGStrings.Appearance.Profile.betaDockStandardSize }, subtitle: { GGStrings.Appearance.Profile.betaDockStandardSizeInfo }, kind: .toggle(.global(GGAppearanceSettings.dockStandardSize)), searchKeywords: { [GGStrings.Appearance.Profile.betaDockKeywords] }))
     }
 }

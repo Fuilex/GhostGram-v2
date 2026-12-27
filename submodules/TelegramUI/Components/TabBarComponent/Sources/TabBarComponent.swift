@@ -874,8 +874,13 @@ public final class TabBarComponent: Component {
             let valid = component.usesMusicDock && component.search == nil && left != right
                 && component.items.indices.contains(left) && component.items.indices.contains(right)
                 && self.dockFrames.count == component.items.count
-            let t: CGFloat = valid ? min(1, max(0, progress)) : 0
-            guard t > 0 || !self.dockTravel.isEmpty else { return }
+            let t: CGFloat = (valid && progress > 0.002) ? min(1, max(0, progress)) : 0
+            guard t > 0 || !self.dockTravel.isEmpty || self.dockProgress > 0 else { return }
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+
             let selected = component.selectedId
             func movingItem(_ index: Int) -> (ItemComponent.View, ItemComponent.View)? {
                 let id = component.items[index].id
@@ -931,19 +936,22 @@ public final class TabBarComponent: Component {
             let peel = 0.60 * t + 0.40 * ramp(0, 1, t)
             let labelFade = 1 - ramp(0.03, 0.42, t)
             let otherFade = 1 - ramp(0.045, 0.50, t)
+            let selectionFade = 1 - ramp(0.0, 0.16, t)
             let selectedIndex = component.items.firstIndex(where: { $0.id == selected })
             let selectedFrame = selectedIndex.flatMap { self.dockFrames.indices.contains($0) ? self.dockFrames[$0] : nil }
             let selection = tabBarLensSelectionFrame(axis: component.axis, barSize: size, selectedItemFrame: selectedFrame, drag: nil)
             let lensWidth = min(selection.width, max(0, leftWidth - 8))
             let lensHeight = min(selection.height, max(0, height - 8))
-            let lensX = max(4, min(leftWidth - lensWidth - 4, selection.minX * (1 - peel) + 4 * peel))
+            // Keep selection pill pinned to its resting tab X (clamped only to capsule width) so it never jumps across tabs.
+            let lensX = max(4, min(leftWidth - lensWidth - 4, selection.minX))
+            self.liquidLensView.setDockSelectionOpacity(selectionFade)
             self.liquidLensView.frame = frame
             self.liquidLensView.update(size: frame.size, cornerRadius: nil,
                 selectionOrigin: t == 0 ? selection.origin : CGPoint(x: lensX, y: (height - lensHeight) / 2),
                 selectionSize: t == 0 ? selection.size : CGSize(width: lensWidth, height: lensHeight),
                 inset: 4, isDark: component.theme.overallDarkAppearance, isLifted: false,
                 isCollapsed: false, transition: .immediate)
-            self.liquidLensView.setDockSelectionOpacity(otherFade)
+            self.liquidLensView.resetDockLensMotion()
             self.dockTail.isHidden = t == 0
             self.dockTail.alpha = ramp(0, 0.15, t)
             if t > 0 {

@@ -168,6 +168,18 @@ enum InterfaceMenu {
 
         let main = InterfaceMenu.panelsTabBar
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: main, screen: .tab(tab), order: 250))
+        let dockPlayerOn: (GGMenuContext) -> Bool = { _ in GGDockSettings.dockMiniPlayer.value }
+        let allowTabBarResize: (GGMenuContext) -> Bool = { _ in !GGDockSettings.dockMiniPlayer.value && !GGDockSettings.dockStandardSize.value }
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.dockStandardSize", section: main, order: 50, title: { GGStrings.Interface.Menu.dockStandardSize }, subtitle: { GGStrings.Interface.Menu.dockStandardSizeInfo }, kind: .toggle(.global(GGDockSettings.dockStandardSize)), searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.dockMiniPlayer", section: main, order: 75, title: { GGStrings.Interface.Menu.dockMiniPlayer }, subtitle: { GGStrings.Interface.Menu.dockMiniPlayerInfo }, kind: .toggle(.global(GGDockSettings.dockMiniPlayer)), searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.playlistAnimation", section: main, order: 85, title: { GGStrings.Interface.Menu.playlistAnimation }, kind: .choice(.global(GGDockSettings.playlistAnimation), options: [
+            GGMenuChoiceOption(value: "morph", title: { GGStrings.Interface.Menu.playlistAnimationMorph }),
+            GGMenuChoiceOption(value: "telegram", title: { GGStrings.Interface.Menu.playlistAnimationTelegram })
+        ]), isVisible: dockPlayerOn, searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.playlistSize", section: main, order: 90, title: { GGStrings.Interface.Menu.playlistSize }, kind: .choice(.global(GGDockSettings.playlistSize), options: [
+            GGMenuChoiceOption(value: "compact", title: { GGStrings.Interface.Menu.playlistSizeCompact }),
+            GGMenuChoiceOption(value: "standard", title: { GGStrings.Interface.Menu.playlistSizeStandard })
+        ]), isVisible: dockPlayerOn, searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.organizer", section: main, order: 100, title: { GGStrings.Interface.TabBar.organizerTitle }, subtitle: { GGStrings.Interface.Menu.tabOrganizerInfo }, kind: .action({ menu in
             menu.push(GGTabBarScreens.makeOrganizer(context: menu.context))
         }), searchKeywords: { [GGStrings.Interface.Menu.tabKeywords] }, label: { _ in
@@ -175,11 +187,11 @@ enum InterfaceMenu {
             return changed ? GGStrings.Interface.Menu.changedLabel : nil
         }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.hideTitles", section: main, order: 200, title: { GGStrings.Interface.Menu.hideTabTitles }, subtitle: { GGStrings.Interface.Menu.hideTabTitlesInfo }, kind: .toggle(.global(InterfaceSettings.hideTabTitles))))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.wide", section: main, order: 300, title: { GGStrings.Interface.Menu.wideTabBar }, kind: .toggle(.global(InterfaceSettings.wideTabBar))))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.search", section: main, order: 350, title: { GGStrings.Interface.Menu.tabBarSearch }, subtitle: { GGStrings.Interface.Menu.tabBarSearchInfo }, kind: .toggle(.global(InterfaceSettings.tabBarSearch)), searchKeywords: { [GGStrings.Interface.Menu.tabKeywords] }))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.hide", section: main, order: 400, title: { GGStrings.Interface.Menu.hideTabBar }, subtitle: { GGStrings.Interface.Menu.hideTabBarInfo }, kind: .toggle(.global(InterfaceSettings.hideTabBar))))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.heightOffset", section: main, order: 500, title: { GGStrings.Interface.Menu.tabBarHeight }, kind: .slider(.global(InterfaceSettings.tabBarHeightOffset), range: GGTabBarLayout.heightOffsetRange, step: 1.0, format: InterfaceMenu.points), isVisible: { _ in !InterfaceSettings.hideTabBar.value }))
-        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.bottomOffset", section: main, order: 600, title: { GGStrings.Interface.Menu.tabBarLift }, kind: .slider(.global(InterfaceSettings.tabBarBottomOffset), range: GGTabBarLayout.bottomOffsetRange, step: 1.0, format: InterfaceMenu.points), isVisible: { _ in !InterfaceSettings.hideTabBar.value }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.wide", section: main, order: 300, title: { GGStrings.Interface.Menu.wideTabBar }, kind: .toggle(.global(InterfaceSettings.wideTabBar)), isVisible: allowTabBarResize))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.search", section: main, order: 350, title: { GGStrings.Interface.Menu.tabBarSearch }, subtitle: { GGStrings.Interface.Menu.tabBarSearchInfo }, kind: .toggle(.global(InterfaceSettings.tabBarSearch)), isVisible: { _ in !GGDockSettings.dockMiniPlayer.value }, searchKeywords: { [GGStrings.Interface.Menu.tabKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.hide", section: main, order: 400, title: { GGStrings.Interface.Menu.hideTabBar }, subtitle: { GGStrings.Interface.Menu.hideTabBarInfo }, kind: .toggle(.global(InterfaceSettings.hideTabBar)), isVisible: { _ in !GGDockSettings.dockMiniPlayer.value }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.heightOffset", section: main, order: 500, title: { GGStrings.Interface.Menu.tabBarHeight }, kind: .slider(.global(InterfaceSettings.tabBarHeightOffset), range: GGTabBarLayout.heightOffsetRange, step: 1.0, format: InterfaceMenu.points), isVisible: { ctx in allowTabBarResize(ctx) && !InterfaceSettings.hideTabBar.value }))
+        GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.bottomOffset", section: main, order: 600, title: { GGStrings.Interface.Menu.tabBarLift }, kind: .slider(.global(InterfaceSettings.tabBarBottomOffset), range: GGTabBarLayout.bottomOffsetRange, step: 1.0, format: InterfaceMenu.points), isVisible: { ctx in allowTabBarResize(ctx) && !InterfaceSettings.hideTabBar.value }))
 
         // Input field
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: InterfaceMenu.panelsInputPreview, screen: .tab(tab), order: 290, header: { GGStrings.Interface.Menu.inputHeader }))

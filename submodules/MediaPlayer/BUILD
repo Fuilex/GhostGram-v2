@@ -28,7 +28,8 @@ swift_library(
         "//submodules/TextFormat:TextFormat",
         "//submodules/ManagedFile",
         "//submodules/HLSPlayback:HLSPlayback",
-        # GHOST: playback equalizer DSP (W3-1)
+        # GHOST: playback equalizer DSP (W3-1) & live audio meter
+        "//Ghostgram/GGCore:GGCore",
         "//Ghostgram/Features/Voice:GGVoiceDSP",
         "//submodules/AudioFeatureExtraction",
     ],

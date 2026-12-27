@@ -20,13 +20,28 @@ enum GGAppIconScreens {
 
     static func currentIconDisplayName(context: AccountContext) -> String {
         let icons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
-        let activeName = context.sharedContext.applicationBindings.getAlternateIconName()
+        let activeName = GGAppIconScreens.resolvedActiveIconName(context: context, icons: icons)
         let current = icons.first(where: { $0.name == activeName }) ?? icons.first(where: { $0.isDefault })
         guard let current else {
             return GGStrings.Interface.Menu.ghostIconName
         }
         let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
         return GGAppIconScreens.iconDisplayName(current, strings: strings)
+    }
+
+    static func resolvedActiveIconName(context: AccountContext, icons: [PresentationAppIcon]) -> String {
+        if let systemActive = context.sharedContext.applicationBindings.getAlternateIconName(),
+           icons.contains(where: { $0.name == systemActive }) {
+            return systemActive
+        }
+        let saved = GGDockSettings.selectedAppIcon.value
+        if !saved.isEmpty, icons.contains(where: { $0.name == saved }) {
+            return saved
+        }
+        if let defaultIcon = icons.first(where: { $0.isDefault }) {
+            return defaultIcon.name
+        }
+        return icons.first?.name ?? "Ghost"
     }
 
     static func iconDisplayName(_ icon: PresentationAppIcon, strings: PresentationStrings) -> String {
@@ -497,13 +512,7 @@ private final class GGAppIconController: ViewController {
     private func reloadIconsState() {
         self.allIcons = self.context.sharedContext.applicationBindings.getAvailableAlternateIcons()
         self.savedGalleryIcon = GGCustomAppIconStore.load()
-        if let active = self.context.sharedContext.applicationBindings.getAlternateIconName(), self.allIcons.contains(where: { $0.name == active }) {
-            self.selectedIconName = active
-        } else if let defaultIcon = self.allIcons.first(where: { $0.isDefault }) {
-            self.selectedIconName = defaultIcon.name
-        } else if let first = self.allIcons.first {
-            self.selectedIconName = first.name
-        }
+        self.selectedIconName = GGAppIconScreens.resolvedActiveIconName(context: self.context, icons: self.allIcons)
     }
 
     override func loadDisplayNode() {
@@ -622,7 +631,7 @@ private final class GGAppIconController: ViewController {
             return
         }
 
-        GGAppIconProfileServer.shared.serveAndOpen(profileData: profileData) { [weak self] opened in
+        GGAppIconProfileServer.shared.serveAndOpen(profileData: profileData, label: label) { [weak self] opened in
             guard let self else {
                 return
             }
@@ -667,6 +676,7 @@ private final class GGAppIconController: ViewController {
                     return
                 }
                 if success {
+                    GGDockSettings.selectedAppIcon.set(icon.name)
                     self.present(ggToast(context: self.context, text: GGStrings.Interface.AppIcon.applied), in: .window(.root))
                 } else {
                     self.selectedIconName = previous

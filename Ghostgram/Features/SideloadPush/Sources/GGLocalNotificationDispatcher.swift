@@ -290,22 +290,24 @@ final class GGLocalNotificationDispatcher {
         }
 
         let isSilent = (filterDecision == .silent) || isServerMuted || !GGSideloadPushSettings.soundEnabled.value
-        let hidesText = GGSideloadPushSettings.hidePreview.value || GGContentPrivacyHooks.hidesContent(accountId: accountId, peerId: peerId)
+        let privacyHidden = GGContentPrivacyHooks.hidesContent(accountId: accountId, peerId: peerId)
+        let showsSender = !privacyHidden && GGSideloadPushSettings.showSenderName.value
+        let showsText = !privacyHidden && GGSideloadPushSettings.showMessageText.value
 
         guard let chatTitle = self.resolveChatTitle(for: message) else { return }
         guard !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
               message.media.contains(where: { !($0 is TelegramMediaAction) }) else { return }
-        let authorTitle = GGSideloadPushSettings.showSenderName.value ? self.resolveAuthorTitle(for: message, chatTitle: chatTitle) : nil
+        let authorTitle = showsSender ? self.resolveAuthorTitle(for: message, chatTitle: chatTitle) : nil
         let bodyText: String
-        if hidesText {
-            bodyText = GGStrings.SideloadPush.Notification.hiddenBody
-        } else {
+        if showsText {
             bodyText = self.formatMessageBody(message)
+        } else {
+            bodyText = GGStrings.SideloadPush.Notification.hiddenBody
         }
 
         let content = UNMutableNotificationContent()
-        content.title = hidesText ? "Ghostgram" : chatTitle
-        if !hidesText {
+        content.title = showsSender ? chatTitle : "Ghostgram"
+        if showsSender {
             if let threadTitle = threadData?.info.title, !threadTitle.isEmpty {
                 content.subtitle = authorTitle.map { "\(threadTitle) · \($0)" } ?? threadTitle
             } else if let authorTitle {
@@ -352,8 +354,8 @@ final class GGLocalNotificationDispatcher {
         taskLock.unlock()
 
         var delivered: UNNotificationContent = content
-        // Never expose hidden previews, secret chats or their avatars to Siri.
-        if #available(iOS 15.0, *), !hidesText, GGSideloadPushSettings.showAvatars.value, peerId.namespace != Namespaces.Peer.SecretChat,
+        // Never expose hidden senders, locked chats or secret chat avatars to Siri.
+        if #available(iOS 15.0, *), showsSender, GGSideloadPushSettings.showAvatars.value, peerId.namespace != Namespaces.Peer.SecretChat,
            let peer = message.peers[peerId],
            let image = self.cachedAvatarImage(peer: peer, peerId: peerId, mediaBox: mediaBox) {
             let sender = INPerson(personHandle: INPersonHandle(value: content.threadIdentifier, type: .unknown),

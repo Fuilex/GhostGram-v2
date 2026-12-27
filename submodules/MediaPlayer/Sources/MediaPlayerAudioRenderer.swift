@@ -6,6 +6,7 @@ import CoreAudio
 import AVFoundation
 import TelegramCore
 import TelegramAudio
+import GGCore
 
 private enum AudioPlayerRendererState {
     case paused
@@ -136,8 +137,12 @@ private func rendererInputProc(refCon: UnsafeMutableRawPointer, ioActionFlags: U
                                 // GHOST: playback equalizer, in place (44.1 kHz stereo Int16) (GGPlaybackEqualizer)
                                 context.ggEqualizer?.process(samples: bufferData.advanced(by: dataOffset), byteCount: actualConsumedCount, channels: 2, sampleRate: 44100)
                                 
+                                let frameCount = actualConsumedCount / 4
                                 var samplePtr = bufferData.advanced(by: dataOffset).assumingMemoryBound(to: Int16.self)
-                                for _ in 0 ..< actualConsumedCount / 4 {
+                                if frameCount > 0 {
+                                    GGAudioMeter.shared.feedPCM16Stereo(samplePtr, frameCount: frameCount)
+                                }
+                                for _ in 0 ..< frameCount {
                                     var sample: Int16 = samplePtr.pointee
                                     if sample < 0 {
                                         if sample <= -32768 {

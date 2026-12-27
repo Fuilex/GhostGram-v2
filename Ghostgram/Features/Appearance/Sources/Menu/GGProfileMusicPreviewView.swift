@@ -1,11 +1,14 @@
 import Foundation
 import UIKit
 import Display
+import SwiftSignalKit
 import ComponentFlow
 import TelegramCore
 import TelegramPresentationData
+import AccountContext
 import GlassBackgroundComponent
 import WallpaperBackgroundNode
+import EmojiTextAttachmentView
 import GGCore
 import GGSettingsUI
 import GGAppearanceSettings
@@ -28,16 +31,33 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
     private let waveLayer = CAGradientLayer()
 
     private let vinylDisc = UIView()
+    private let vinylRing = UIView()
+    private let artworkGlow = UIView()
     private let artworkView = UIView()
     private let artworkIcon = UIImageView()
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
-    private let eqBars: [UIView] = [UIView(), UIView(), UIView()]
+    private let eqBars: [UIView] = [UIView(), UIView(), UIView(), UIView(), UIView()]
 
     private var patternCacheKey: String?
+    private var currentEmojiId: Int64?
+    private var resolvedEmojiImage: UIImage?
+    private var emojiFileDisposable: Disposable?
+    private var emojiImageDisposable: Disposable?
+    private var lastPatternArgs: (size: CGSize, isDarkText: Bool, mode: String, customEmoji: String, opacity: CGFloat)?
+
     private var currentAnimationMode: String = ""
     private var lastAnimatedWidth: CGFloat = 0.0
+    private var lastCardHeight: CGFloat = 72.0
+    private var lastArtworkFrame: CGRect = .zero
     private var lastContext: GGMenuContext?
+    private var animDisplayLink: SharedDisplayLinkDriver.Link?
+    private var animPhase: Double = 0.0
+    private var vinylAngle: CGFloat = 0.0
+    private var wavePhase: CGFloat = 0.0
+    private var smoothedBands: [CGFloat] = [0.2, 0.3, 0.4, 0.3, 0.2]
+    private var smoothedBass: CGFloat = 0.0
+    private var smoothedBeat: CGFloat = 0.0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -86,6 +106,16 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
         self.vinylDisc.isHidden = true
         self.cardContainer.addSubview(self.vinylDisc)
 
+        self.vinylRing.layer.borderWidth = 1.0
+        self.vinylRing.layer.borderColor = UIColor(white: 1.0, alpha: 0.22).cgColor
+        self.vinylRing.backgroundColor = .clear
+        self.vinylDisc.addSubview(self.vinylRing)
+
+        self.artworkGlow.layer.cornerRadius = 14.0
+        self.artworkGlow.alpha = 0.0
+        self.artworkGlow.isUserInteractionEnabled = false
+        self.cardContainer.addSubview(self.artworkGlow)
+
         self.artworkView.layer.cornerRadius = 11.0
         self.artworkView.clipsToBounds = true
         self.cardContainer.addSubview(self.artworkView)
@@ -102,13 +132,29 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
         self.cardContainer.addSubview(self.artistLabel)
 
         for bar in self.eqBars {
-            bar.layer.cornerRadius = 1.5
+            bar.layer.cornerRadius = 1.25
             self.cardContainer.addSubview(bar)
         }
     }
 
     required init?(coder: NSCoder) {
         preconditionFailure()
+    }
+
+    deinit {
+        self.animDisplayLink?.invalidate()
+        self.emojiFileDisposable?.dispose()
+        self.emojiImageDisposable?.dispose()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if self.window == nil {
+            self.animDisplayLink?.invalidate()
+            self.animDisplayLink = nil
+        } else if !self.currentAnimationMode.isEmpty && self.currentAnimationMode != "none" {
+            self.startAnimDisplayLinkIfNeeded()
+        }
     }
 
     func update(context: GGMenuContext) {
@@ -239,37 +285,43 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
         let secondaryColor: UIColor = isDarkText ? theme.list.itemSecondaryTextColor : UIColor(white: 1.0, alpha: 0.68)
 
         self.patternImageView.frame = innerBounds
+        let customIconId = GGAppearanceSettings.profileMusicCustomEmojiId.value
+        let targetEmojiId: Int64? = (patternMode == "custom" && customIconId != 0) ? customIconId : nil
+        self.updateCustomEmojiIfNeeded(context: context.context, emojiId: targetEmojiId)
+        self.lastPatternArgs = (size: innerBounds.size, isDarkText: isDarkText, mode: patternMode, customEmoji: customEmoji, opacity: CGFloat(patternOpacity))
         if patternMode == "none" {
             self.patternImageView.isHidden = true
         } else {
             self.patternImageView.isHidden = false
-            let key = "\(Int(innerBounds.width))x\(Int(innerBounds.height))|\(isDarkText)|\(patternMode)|\(customEmoji)|\(Int(patternOpacity * 100))"
-            if key != self.patternCacheKey {
-                self.patternCacheKey = key
-                self.patternImageView.image = GGProfileMusicPreviewView.renderPattern(
-                    size: innerBounds.size,
-                    isDarkText: isDarkText,
-                    mode: patternMode,
-                    customEmoji: customEmoji,
-                    opacityMultiplier: CGFloat(patternOpacity)
-                )
-            }
+            self.refreshPatternImage()
         }
 
         let artworkSide: CGFloat = 52.0
         let artworkFrame = CGRect(x: 10.0, y: floor((cardHeight - artworkSide) * 0.5), width: artworkSide, height: artworkSide)
-        self.artworkView.frame = artworkFrame
+        self.lastArtworkFrame = artworkFrame
+        self.lastCardHeight = cardHeight
+        let glowFrame = artworkFrame.insetBy(dx: -4.0, dy: -4.0)
+        self.artworkGlow.bounds = CGRect(origin: .zero, size: glowFrame.size)
+        self.artworkGlow.center = CGPoint(x: glowFrame.midX, y: glowFrame.midY)
+        self.artworkGlow.backgroundColor = theme.list.itemAccentColor
+        self.artworkView.bounds = CGRect(origin: .zero, size: artworkFrame.size)
+        self.artworkView.center = CGPoint(x: artworkFrame.midX, y: artworkFrame.midY)
         self.artworkView.backgroundColor = isDarkText ? UIColor(white: 0.0, alpha: 0.08) : UIColor(white: 1.0, alpha: 0.14)
         self.artworkIcon.frame = CGRect(origin: .zero, size: artworkFrame.size)
         let sym = UIImage.SymbolConfiguration(pointSize: 22.0, weight: .semibold)
         self.artworkIcon.image = UIImage(systemName: "music.note", withConfiguration: sym)?.withTintColor(primaryColor, renderingMode: .alwaysOriginal)
 
-        self.vinylDisc.frame = artworkFrame.offsetBy(dx: 8.0, dy: 0.0).insetBy(dx: 2.0, dy: 2.0)
-        self.vinylDisc.layer.cornerRadius = self.vinylDisc.bounds.height * 0.5
+        let discFrame = artworkFrame.offsetBy(dx: 10.0, dy: 0.0).insetBy(dx: 2.0, dy: 2.0)
+        self.vinylDisc.bounds = CGRect(origin: .zero, size: discFrame.size)
+        self.vinylDisc.center = CGPoint(x: discFrame.midX, y: discFrame.midY)
+        self.vinylDisc.layer.cornerRadius = discFrame.height * 0.5
         self.vinylDisc.backgroundColor = UIColor(rgb: 0x111114)
         self.vinylDisc.layer.borderColor = UIColor(white: 1.0, alpha: 0.25).cgColor
+        let innerRingSide = discFrame.height * 0.58
+        self.vinylRing.frame = CGRect(x: (discFrame.width - innerRingSide) * 0.5, y: (discFrame.height - innerRingSide) * 0.5, width: innerRingSide, height: innerRingSide)
+        self.vinylRing.layer.cornerRadius = innerRingSide * 0.5
 
-        let eqReserve: CGFloat = animMode == "equalizer" ? 28.0 : 0.0
+        let eqReserve: CGFloat = animMode == "equalizer" ? 34.0 : 0.0
         let textX = artworkFrame.maxX + 12.0
         let textWidth = max(10.0, innerBounds.width - textX - 16.0 - eqReserve)
         let titleH = ceil(self.titleLabel.font.lineHeight)
@@ -280,93 +332,221 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
         self.titleLabel.frame = CGRect(x: textX, y: startY, width: textWidth, height: titleH)
         self.artistLabel.frame = CGRect(x: textX, y: startY + titleH + 2.0, width: textWidth, height: artistH)
 
-        let eqX = innerBounds.width - 28.0
+        let eqX = innerBounds.width - 36.0
         let eqCenterY = cardHeight * 0.5
         for (i, bar) in self.eqBars.enumerated() {
-            bar.backgroundColor = primaryColor.withAlphaComponent(0.85)
-            let h: CGFloat = i == 1 ? 16.0 : 10.0
-            bar.frame = CGRect(x: eqX + CGFloat(i) * 5.0, y: eqCenterY - h * 0.5, width: 3.0, height: h)
+            bar.backgroundColor = primaryColor.withAlphaComponent(0.88)
+            bar.frame = CGRect(x: eqX + CGFloat(i) * 4.5, y: eqCenterY - 5.0, width: 2.5, height: 10.0)
         }
         self.waveLayer.frame = CGRect(x: -innerBounds.width, y: 0.0, width: innerBounds.width, height: innerBounds.height)
 
         self.applyPreviewAnimation(mode: animMode, cardWidth: innerBounds.width)
     }
 
+    private func updateCustomEmojiIfNeeded(context: AccountContext, emojiId: Int64?) {
+        if self.currentEmojiId == emojiId {
+            return
+        }
+        self.currentEmojiId = emojiId
+        self.emojiFileDisposable?.dispose()
+        self.emojiFileDisposable = nil
+        self.emojiImageDisposable?.dispose()
+        self.emojiImageDisposable = nil
+        self.resolvedEmojiImage = nil
+
+        guard let emojiId else {
+            return
+        }
+        self.emojiFileDisposable = (context.engine.stickers.resolveInlineStickers(fileIds: [emojiId])
+        |> deliverOnMainQueue).startStrict(next: { [weak self] files in
+            guard let self, self.currentEmojiId == emojiId, let file = files[emojiId] else {
+                return
+            }
+            let fetch = animationCacheFetchFile(
+                context: context,
+                userLocation: .other,
+                userContentType: .sticker,
+                resource: .media(media: .standalone(media: file), resource: file.resource),
+                type: AnimationCacheAnimationType(file: file),
+                keyframeOnly: false,
+                customColor: .white
+            )
+            self.emojiImageDisposable = context.animationRenderer.loadFirstFrameAsImage(
+                cache: context.animationCache,
+                itemId: file.resource.id.stringRepresentation,
+                size: CGSize(width: 64.0, height: 64.0),
+                fetch: fetch,
+                completion: { [weak self] cgImage in
+                    Queue.mainQueue().async {
+                        guard let self, self.currentEmojiId == emojiId, let cgImage else {
+                            return
+                        }
+                        self.resolvedEmojiImage = UIImage(cgImage: cgImage)
+                        self.patternCacheKey = nil
+                        self.refreshPatternImage()
+                    }
+                }
+            )
+        })
+    }
+
+    private func refreshPatternImage() {
+        guard let args = self.lastPatternArgs else {
+            return
+        }
+        let emojiHash = self.resolvedEmojiImage.map { ObjectIdentifier($0).hashValue } ?? 0
+        let key = "\(Int(args.size.width))x\(Int(args.size.height))|\(args.isDarkText)|\(args.mode)|\(args.customEmoji)|\(Int(args.opacity * 100))|\(emojiHash)"
+        if key == self.patternCacheKey {
+            return
+        }
+        self.patternCacheKey = key
+        self.patternImageView.image = GGProfileMusicPreviewView.renderPattern(
+            size: args.size,
+            isDarkText: args.isDarkText,
+            mode: args.mode,
+            customEmoji: args.customEmoji,
+            iconImage: self.resolvedEmojiImage,
+            opacityMultiplier: args.opacity
+        )
+    }
+
     private func stopAnimations() {
-        self.artworkView.layer.removeAllAnimations()
-        self.vinylDisc.layer.removeAllAnimations()
-        self.waveLayer.removeAllAnimations()
+        self.animDisplayLink?.invalidate()
+        self.animDisplayLink = nil
+        self.artworkView.transform = .identity
+        self.artworkGlow.alpha = 0.0
+        self.vinylDisc.transform = .identity
         self.vinylDisc.isHidden = true
         self.waveLayer.isHidden = true
         for bar in self.eqBars {
-            bar.layer.removeAllAnimations()
             bar.isHidden = true
         }
         self.currentAnimationMode = ""
     }
 
+    private func startAnimDisplayLinkIfNeeded() {
+        guard self.animDisplayLink == nil, self.window != nil else {
+            return
+        }
+        self.animDisplayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
+            self?.tickAudioReactive(Double(dt))
+        })
+    }
+
     private func applyPreviewAnimation(mode: String, cardWidth: CGFloat) {
-        if self.currentAnimationMode == mode && abs(self.lastAnimatedWidth - cardWidth) < 1.0 {
+        self.lastAnimatedWidth = cardWidth
+        if self.currentAnimationMode == mode {
+            if mode != "none" && !mode.isEmpty {
+                self.startAnimDisplayLinkIfNeeded()
+            }
             return
         }
         self.stopAnimations()
         self.currentAnimationMode = mode
-        self.lastAnimatedWidth = cardWidth
 
         switch mode {
         case "equalizer":
-            let durations: [CFTimeInterval] = [0.46, 0.38, 0.52]
-            for (i, bar) in self.eqBars.enumerated() {
+            for bar in self.eqBars {
                 bar.isHidden = false
-                let anim = CABasicAnimation(keyPath: "transform.scale.y")
-                anim.fromValue = 0.35
-                anim.toValue = 1.25
-                anim.duration = durations[i]
-                anim.autoreverses = true
-                anim.repeatCount = .infinity
-                anim.isRemovedOnCompletion = false
-                anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                bar.layer.add(anim, forKey: "ggEq")
             }
+            self.startAnimDisplayLinkIfNeeded()
         case "pulse":
-            let anim = CABasicAnimation(keyPath: "transform.scale")
-            anim.fromValue = 0.96
-            anim.toValue = 1.05
-            anim.duration = 0.72
-            anim.autoreverses = true
-            anim.repeatCount = .infinity
-            anim.isRemovedOnCompletion = false
-            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            self.artworkView.layer.add(anim, forKey: "ggPulse")
+            self.startAnimDisplayLinkIfNeeded()
         case "vinyl":
             self.vinylDisc.isHidden = false
-            let rot = CABasicAnimation(keyPath: "transform.rotation.z")
-            rot.fromValue = 0.0
-            rot.toValue = CGFloat.pi * 2.0
-            rot.duration = 3.2
-            rot.repeatCount = .infinity
-            rot.isRemovedOnCompletion = false
-            self.vinylDisc.layer.add(rot, forKey: "ggVinyl")
+            self.startAnimDisplayLinkIfNeeded()
         case "wave":
             self.waveLayer.isHidden = false
-            let slide = CABasicAnimation(keyPath: "position.x")
-            slide.fromValue = -cardWidth * 0.5
-            slide.toValue = cardWidth * 1.5
-            slide.duration = 2.2
-            slide.repeatCount = .infinity
-            animFix(slide)
-            self.waveLayer.add(slide, forKey: "ggWave")
+            self.startAnimDisplayLinkIfNeeded()
         default:
             break
         }
     }
 
-    private func animFix(_ anim: CABasicAnimation) {
-        anim.isRemovedOnCompletion = false
-        anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    private func tickAudioReactive(_ rawDt: Double) {
+        let dt = min(max(0.001, rawDt), 0.05)
+        self.animPhase += dt
+        let live = GGAudioMeter.shared.sample()
+
+        let rawBands: [CGFloat]
+        let rawLevel: CGFloat
+        let rawBass: CGFloat
+        let rawBeat: CGFloat
+        if live.isActive {
+            rawBands = live.bands.map { CGFloat($0) }
+            rawLevel = CGFloat(live.level)
+            rawBass = CGFloat(live.bass)
+            rawBeat = CGFloat(live.beat)
+        } else {
+            // Rhythmic synthetic demo pulse while browsing Settings with no track playing.
+            let t = self.animPhase
+            let kick = pow(max(0.0, sin(t * 6.2)), 4.0)
+            let groove = 0.5 + 0.5 * sin(t * 3.1)
+            rawBands = [
+                CGFloat(min(1.0, 0.25 + 0.72 * kick)),
+                CGFloat(min(1.0, 0.22 + 0.55 * (0.5 + 0.5 * sin(t * 7.8 + 0.7)))),
+                CGFloat(min(1.0, 0.20 + 0.62 * (0.5 + 0.5 * sin(t * 9.4 + 1.5)))),
+                CGFloat(min(1.0, 0.18 + 0.52 * (0.5 + 0.5 * sin(t * 11.2 + 2.4)))),
+                CGFloat(min(1.0, 0.16 + 0.45 * groove * (0.5 + 0.5 * sin(t * 13.5 + 0.3))))
+            ]
+            rawBass = rawBands[0]
+            rawBeat = CGFloat(kick)
+            rawLevel = (rawBands[0] + rawBands[1] + rawBands[2] + rawBands[3] + rawBands[4]) * 0.2
+        }
+
+        let attack = min(1.0, CGFloat(dt) * 28.0)
+        let release = min(1.0, CGFloat(dt) * 9.5)
+        for i in 0 ..< min(self.smoothedBands.count, rawBands.count) {
+            let target = rawBands[i]
+            let rate = target > self.smoothedBands[i] ? attack : release
+            self.smoothedBands[i] += (target - self.smoothedBands[i]) * rate
+        }
+        self.smoothedBass += (rawBass - self.smoothedBass) * (rawBass > self.smoothedBass ? attack : release)
+        self.smoothedBeat += (rawBeat - self.smoothedBeat) * (rawBeat > self.smoothedBeat ? attack : release)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        switch self.currentAnimationMode {
+        case "equalizer":
+            let eqX = self.lastAnimatedWidth - 36.0
+            let eqCenterY = self.lastCardHeight * 0.5
+            for (i, bar) in self.eqBars.enumerated() {
+                let amp = i < self.smoothedBands.count ? self.smoothedBands[i] : 0.2
+                let h = 4.0 + amp * 19.0
+                bar.frame = CGRect(x: eqX + CGFloat(i) * 4.5, y: eqCenterY - h * 0.5, width: 2.5, height: h)
+                bar.alpha = 0.62 + 0.38 * amp
+            }
+        case "pulse":
+            let scale = 0.96 + 0.10 * self.smoothedBass + 0.05 * self.smoothedBeat
+            self.artworkView.transform = CGAffineTransform(scaleX: scale, y: scale)
+            self.artworkGlow.transform = CGAffineTransform(scaleX: 0.98 + 0.14 * self.smoothedBass, y: 0.98 + 0.14 * self.smoothedBass)
+            self.artworkGlow.alpha = min(0.45, 0.08 + 0.34 * self.smoothedBass + 0.18 * self.smoothedBeat)
+        case "vinyl":
+            self.vinylAngle += CGFloat(dt) * (1.8 + 3.2 * rawLevel + 2.0 * self.smoothedBeat)
+            if self.vinylAngle > CGFloat.pi * 2.0 {
+                self.vinylAngle -= CGFloat.pi * 2.0
+            }
+            let nudgeX = 10.0 + 3.0 * self.smoothedBass
+            let discFrame = self.lastArtworkFrame.offsetBy(dx: nudgeX, dy: 0.0).insetBy(dx: 2.0, dy: 2.0)
+            self.vinylDisc.center = CGPoint(x: discFrame.midX, y: discFrame.midY)
+            self.vinylDisc.transform = CGAffineTransform(rotationAngle: self.vinylAngle)
+            self.vinylDisc.layer.borderColor = UIColor(white: 1.0, alpha: 0.22 + 0.38 * self.smoothedBeat).cgColor
+        case "wave":
+            let width = max(100.0, self.lastAnimatedWidth)
+            self.wavePhase += CGFloat(dt) * (0.42 + 0.72 * rawLevel)
+            if self.wavePhase > 1.0 {
+                self.wavePhase -= 1.0
+            }
+            let posX = -width * 0.5 + self.wavePhase * (width * 2.0)
+            self.waveLayer.position = CGPoint(x: posX, y: self.lastCardHeight * 0.5)
+            self.waveLayer.opacity = Float(0.28 + 0.72 * max(rawLevel, self.smoothedBeat))
+        default:
+            break
+        }
+        CATransaction.commit()
     }
 
-    private static func renderPattern(size: CGSize, isDarkText: Bool, mode: String, customEmoji: String, opacityMultiplier: CGFloat) -> UIImage? {
+    private static func renderPattern(size: CGSize, isDarkText: Bool, mode: String, customEmoji: String, iconImage: UIImage?, opacityMultiplier: CGFloat) -> UIImage? {
         guard size.width > 1.0, size.height > 1.0 else {
             return nil
         }
@@ -376,7 +556,8 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
             let startX = size.width * 0.44
             let stepX: CGFloat = 34.0
             let stepY: CGFloat = 28.0
-            let useEmoji = mode == "custom" && !customEmoji.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let useIcon = mode == "custom" && iconImage != nil
+            let useEmoji = mode == "custom" && iconImage == nil && !customEmoji.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let planeConfig = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .regular)
             let planeImage = UIImage(systemName: "paperplane.fill", withConfiguration: planeConfig)
 
@@ -392,7 +573,11 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
                     cg.saveGState()
                     cg.translateBy(x: x, y: y)
                     cg.rotate(by: -0.12)
-                    if useEmoji {
+                    if useIcon, let iconImage {
+                        let tint = isDarkText ? UIColor.black : UIColor.white
+                        let tinted = generateTintedImage(image: iconImage, color: tint) ?? iconImage
+                        tinted.draw(in: CGRect(x: -9.0, y: -9.0, width: 18.0, height: 18.0), blendMode: .normal, alpha: min(1.0, alpha * 1.45))
+                    } else if useEmoji {
                         let attr: [NSAttributedString.Key: Any] = [
                             .font: UIFont.systemFont(ofSize: 15.0)
                         ]

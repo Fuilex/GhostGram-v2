@@ -1,4 +1,5 @@
 {
+  "nickBadge.bulletin.developer": "{name}, розробник GhostGram v2 (@Fuilex)",
   "nickBadge.bulletin.someone": "Ця людина",
   "nickBadge.bulletin.supporter": "{name} підтримує розробку GCONNECT",
   "nickBadge.bulletin.team": "{name}, команда GCONNECT",
@@ -18,6 +19,7 @@
   "nickBadge.screen.statusHeader": "Статус",
   "nickBadge.screen.title": "Значок біля ніка",
   "nickBadge.status.active": "Активний",
+  "nickBadge.status.developer": "Розробник",
   "nickBadge.status.none": "Немає",
   "nickBadge.status.off": "Показ вимкнено",
   "nickBadge.status.team": "Команда GCONNECT"

@@ -564,6 +564,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
     var appIcons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
     if let alternateIconName = context.sharedContext.applicationBindings.getAlternateIconName() {
         currentAppIcon = appIcons.filter { $0.name == alternateIconName }.first
+    } else if !GGAppearanceSettings.selectedAppIcon.value.isEmpty, let saved = appIcons.first(where: { $0.name == GGAppearanceSettings.selectedAppIcon.value }) {
+        currentAppIcon = saved
     } else {
         currentAppIcon = appIcons.filter { $0.isDefault }.first
     }
@@ -679,7 +681,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                 pushControllerImpl?(controller)
             } else {
                 currentAppIconName.set(icon.name)
-                context.sharedContext.applicationBindings.requestSetAlternateIconName(icon.isDefault ? nil : icon.name, { _ in
+                context.sharedContext.applicationBindings.requestSetAlternateIconName(icon.isDefault ? nil : icon.name, { success in
+                    if success {
+                        GGAppearanceSettings.selectedAppIcon.set(icon.name)
+                    }
                 })
             }
         })

@@ -87,11 +87,17 @@ class GGPanelsPreviewBase: UIView {
 
 /// «Панели» › tab bar: Telegram's own bar (`TabBarComponent`) with the account's real tabs — their icons,
 /// the avatar of «Настройки», the unread badges, the selection lens — in the user's order, names and
-/// style, over a chat list, as on screen (owner, build 189: the drawn bar on the wallpaper did not look
-/// like the real one). Updated on every rebuild (slider ticks included); the chat list is rebuilt only
-/// when the theme, the text size or the width change.
+/// style, over a chat list, as on screen. When Dock Mini-Player is enabled, animates the real tab bar
+/// collapsing and expanding together with a floating Liquid Glass mini-player pill (auto-cycles and
+/// responds immediately to taps).
 final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
     static let height: CGFloat = 184.0
+
+    private struct DockPose {
+        var tabs: Double = 0.0
+        var squeeze: Double = 0.0
+        var drop: Double = 0.0
+    }
 
     private var listNode: GGPreviewChatListNode?
     private var listKey: (theme: ObjectIdentifier, fontSize: PresentationFontSize, width: CGFloat)?
@@ -103,9 +109,106 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
     private var lastContext: GGMenuContext?
     private var isUpdating = false
 
+    // Live dock mini-player preview elements
+    private let dockGlassContainer = GlassBackgroundContainerView(spacing: 6.0)
+    private let dockGlassView = GlassBackgroundView()
+    private let dockPillHost = UIView()
+    private let dockPillClip = UIView()
+    private let dockArtBox = UIView()
+    private let dockArtIcon = UIImageView()
+    private let dockTitle = UILabel()
+    private let dockArtist = UILabel()
+    private let dockPlayIcon = UIImageView()
+    private let dockNextIcon = UIImageView()
+    private let dockCloseIcon = UIImageView()
+    private let dockProgressTrack = UIView()
+    private let dockProgressFill = UIView()
+
+    private var dockDisplayLink: SharedDisplayLinkDriver.Link?
+    private var dockEnabled = false
+    private var dockIsDark = true
+    private var dockBarRect = CGRect.zero
+    private var dockLeftIndex = 0
+    private var dockRightIndex = 0
+    private var dockTabCount = 0
+
+    private var isCompact = false
+    private var currentPose = DockPose()
+    private var animFromPose = DockPose()
+    private var initialVelocity = DockPose()
+    private var animVelocity = DockPose()
+    private var animElapsed: Double = 0.0
+    private var animDuration: Double = 0.0
+    private var isAnimatingDock = false
+    private var buttonProgress: CGFloat = 0.0
+    private var buttonStartProgress: CGFloat = 0.0
+    private var idleCycleElapsed: Double = 0.0
+    private var trackProgressPhase: Double = 0.34
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.clipsToBounds = true
+
+        self.dockGlassContainer.isUserInteractionEnabled = false
+        self.dockGlassContainer.isHidden = true
+        self.addSubview(self.dockGlassContainer)
+        self.dockGlassContainer.contentView.addSubview(self.dockGlassView)
+
+        self.dockPillHost.clipsToBounds = false
+        self.dockPillHost.isHidden = true
+        self.dockPillHost.isUserInteractionEnabled = false
+        self.dockPillHost.layer.shadowColor = UIColor.black.cgColor
+        self.dockPillHost.layer.shadowOpacity = 0.22
+        self.dockPillHost.layer.shadowRadius = 12.0
+        self.dockPillHost.layer.shadowOffset = CGSize(width: 0.0, height: 5.0)
+        self.addSubview(self.dockPillHost)
+
+        self.dockPillClip.clipsToBounds = true
+        self.dockPillClip.layer.cornerCurve = .continuous
+        self.dockPillHost.addSubview(self.dockPillClip)
+
+        self.dockArtBox.layer.cornerRadius = 9.0
+        self.dockArtBox.clipsToBounds = true
+        self.dockPillClip.addSubview(self.dockArtBox)
+
+        self.dockArtIcon.contentMode = .center
+        self.dockArtBox.addSubview(self.dockArtIcon)
+
+        self.dockTitle.font = Font.semibold(13.5)
+        self.dockTitle.text = "Take My Time/Rifles"
+        self.dockTitle.numberOfLines = 1
+        self.dockTitle.lineBreakMode = .byTruncatingTail
+        self.dockPillClip.addSubview(self.dockTitle)
+
+        self.dockArtist.font = Font.regular(11.5)
+        self.dockArtist.text = "Black Rebel Motorcycle Club"
+        self.dockArtist.numberOfLines = 1
+        self.dockArtist.lineBreakMode = .byTruncatingTail
+        self.dockPillClip.addSubview(self.dockArtist)
+
+        let playSym = UIImage.SymbolConfiguration(pointSize: 20.0, weight: .semibold)
+        self.dockPlayIcon.contentMode = .center
+        self.dockPlayIcon.image = UIImage(systemName: "pause.fill", withConfiguration: playSym)
+        self.dockPillClip.addSubview(self.dockPlayIcon)
+
+        let nextSym = UIImage.SymbolConfiguration(pointSize: 19.5, weight: .semibold)
+        self.dockNextIcon.contentMode = .center
+        self.dockNextIcon.image = UIImage(systemName: "forward.fill", withConfiguration: nextSym)
+        self.dockPillClip.addSubview(self.dockNextIcon)
+
+        let closeSym = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)
+        self.dockCloseIcon.contentMode = .center
+        self.dockCloseIcon.image = UIImage(systemName: "xmark", withConfiguration: closeSym)
+        self.dockPillClip.addSubview(self.dockCloseIcon)
+
+        self.dockProgressTrack.clipsToBounds = true
+        self.dockProgressTrack.layer.cornerRadius = 1.0
+        self.dockPillClip.addSubview(self.dockProgressTrack)
+        self.dockProgressFill.layer.cornerRadius = 1.0
+        self.dockProgressTrack.addSubview(self.dockProgressFill)
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(self.previewTapped))
+        self.addGestureRecognizer(tap)
     }
 
     required init?(coder: NSCoder) {
@@ -114,6 +217,208 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
 
     deinit {
         self.callsDisposable?.dispose()
+        self.dockDisplayLink?.invalidate()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if self.window == nil {
+            self.stopDockAnimation()
+        } else if self.dockEnabled {
+            self.startDockAnimationIfNeeded()
+        }
+    }
+
+    @objc private func previewTapped() {
+        guard self.dockEnabled else {
+            return
+        }
+        self.idleCycleElapsed = 0.0
+        self.setCompact(!self.isCompact)
+    }
+
+    private func startDockAnimationIfNeeded() {
+        guard self.dockDisplayLink == nil, self.window != nil else {
+            return
+        }
+        self.dockDisplayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
+            self?.tickDock(Double(dt))
+        })
+    }
+
+    private func stopDockAnimation() {
+        self.dockDisplayLink?.invalidate()
+        self.dockDisplayLink = nil
+    }
+
+    private static func dockRamp(_ begin: Double, _ end: Double, _ t: Double) -> Double {
+        let u = max(0.0, min(1.0, (t - begin) / (end - begin)))
+        return u * u * (3.0 - 2.0 * u)
+    }
+
+    private static func dockDuration(from: DockPose, compact: Bool) -> Double {
+        let goal: Double = compact ? 1.0 : 0.0
+        let dist = max(abs(goal - from.tabs), max(abs(goal - from.squeeze), abs(goal - from.drop)))
+        return 0.46 * sqrt(min(1.0, dist))
+    }
+
+    private static func dockAxis(x: Double, velocity: Double, goal: Double, time: Double, delay: Double, omega: Double, damping: Double) -> Double {
+        var t = max(0.0, time)
+        if abs(velocity) < 0.01 && abs(x - goal) > 0.999 {
+            t = max(0.0, t - delay)
+        }
+        let decay = omega * damping
+        let freq = omega * sqrt(1.0 - damping * damping)
+        let delta = x - goal
+        return goal + exp(-decay * t) * (delta * cos(freq * t) + (velocity + decay * delta) * sin(freq * t) / freq)
+    }
+
+    private static func dockSample(from: DockPose, velocity: DockPose, compact: Bool, t: Double) -> DockPose {
+        let goal: Double = compact ? 1.0 : 0.0
+        if t <= 0.0 { return from }
+        if t >= 1.0 { return DockPose(tabs: goal, squeeze: goal, drop: goal) }
+        let fullDuration = 0.46
+        let time = t * fullDuration
+        let rate = GGTabBarPreviewView.dockDuration(from: from, compact: compact) / fullDuration
+        let tail = 1.0 - GGTabBarPreviewView.dockRamp(0.78, 1.0, t)
+        let row = dockAxis(x: from.tabs, velocity: velocity.tabs * rate, goal: goal, time: time, delay: 0.0, omega: compact ? 20.9 : 23.0, damping: compact ? 0.94 : 0.985)
+        let width = dockAxis(x: from.squeeze, velocity: velocity.squeeze * rate, goal: goal, time: time, delay: compact ? 0.0 : 0.044, omega: compact ? 16.4 : 16.1, damping: 0.88)
+        let height = dockAxis(x: from.drop, velocity: velocity.drop * rate, goal: goal, time: time, delay: compact ? 0.058 : 0.009, omega: compact ? 16.3 : 21.5, damping: compact ? 0.88 : 0.84)
+        return DockPose(
+            tabs: max(0.0, min(1.0, goal + (row - goal) * tail)),
+            squeeze: goal + (max(-0.014, min(1.014, width)) - goal) * tail,
+            drop: goal + (max(-0.020, min(1.020, height)) - goal) * tail
+        )
+    }
+
+    private func setCompact(_ compact: Bool) {
+        guard compact != self.isCompact else { return }
+        self.isCompact = compact
+        self.animFromPose = self.currentPose
+        self.initialVelocity = self.animVelocity
+        self.buttonStartProgress = self.buttonProgress
+        self.animElapsed = 0.0
+        self.animDuration = max(0.001, GGTabBarPreviewView.dockDuration(from: self.currentPose, compact: compact))
+        self.isAnimatingDock = true
+    }
+
+    private func tickDock(_ rawDt: Double) {
+        guard self.dockEnabled, self.window != nil else {
+            return
+        }
+        let dt = min(max(0.001, rawDt), 0.05)
+        self.trackProgressPhase += dt * 0.04
+        if self.trackProgressPhase > 0.92 {
+            self.trackProgressPhase = 0.14
+        }
+
+        if self.isAnimatingDock {
+            self.animElapsed += dt
+            let t = self.animDuration > 0.001 ? min(1.0, self.animElapsed / self.animDuration) : 1.0
+            let nextPose = GGTabBarPreviewView.dockSample(from: self.animFromPose, velocity: self.initialVelocity, compact: self.isCompact, t: t)
+            let invDt = max(1.0, 1.0 / max(0.004, dt))
+            self.animVelocity = DockPose(
+                tabs: (nextPose.tabs - self.currentPose.tabs) * invDt,
+                squeeze: (nextPose.squeeze - self.currentPose.squeeze) * invDt,
+                drop: (nextPose.drop - self.currentPose.drop) * invDt
+            )
+            self.currentPose = nextPose
+            let smoothT = CGFloat(GGTabBarPreviewView.dockRamp(0.0, 1.0, t))
+            let goalBtn: CGFloat = self.isCompact ? 1.0 : 0.0
+            self.buttonProgress = self.buttonStartProgress + (goalBtn - self.buttonStartProgress) * smoothT
+            if t >= 1.0 {
+                self.isAnimatingDock = false
+                self.animVelocity = DockPose()
+                self.buttonProgress = goalBtn
+                self.idleCycleElapsed = 0.0
+            }
+            self.layoutDockOverlay()
+        } else {
+            self.idleCycleElapsed += dt
+            let holdTime = self.isCompact ? 1.85 : 2.10
+            if self.idleCycleElapsed >= holdTime {
+                self.idleCycleElapsed = 0.0
+                self.setCompact(!self.isCompact)
+            }
+            let trackW = self.dockProgressTrack.bounds.width
+            self.dockProgressFill.frame = CGRect(x: 0.0, y: 0.0, width: trackW * CGFloat(self.trackProgressPhase), height: self.dockProgressTrack.bounds.height)
+        }
+    }
+
+    private func layoutDockOverlay() {
+        let size = self.bounds.size
+        guard self.dockEnabled, size.width > 10.0, self.dockBarRect.width > 40.0 else {
+            return
+        }
+        let row = self.dockBarRect
+        let tabs = CGFloat(max(0.0, min(1.0, self.currentPose.tabs)))
+        let squeeze = CGFloat(self.currentPose.squeeze)
+        let drop = CGFloat(self.currentPose.drop)
+
+        if self.dockTabCount >= 2 {
+            (self.tabBar.view as? TabBarComponent.View)?.setMusicDock(progress: tabs, left: self.dockLeftIndex, right: self.dockRightIndex)
+        }
+
+        let inset = max(0.0, min(8.0, (row.width - 294.0) / 3.5))
+        let gap = 8.0 + 0.75 * inset
+        let circleInset = inset + 48.0 + gap
+        let targetWidth = max(142.0, row.width - 2.0 * circleInset)
+        let fullWidth = min(520.0, size.width - 28.0)
+        let pillWidth = fullWidth + (targetWidth - fullWidth) * squeeze
+        let pillHeight: CGFloat = 48.0
+        let top = row.minY - 8.0 - pillHeight
+        let pillFrame = CGRect(
+            x: row.midX - pillWidth * 0.5,
+            y: top + (row.midY - pillHeight * 0.5 - top) * drop,
+            width: pillWidth,
+            height: pillHeight
+        )
+        self.dockPillHost.frame = pillFrame
+        self.dockPillClip.frame = CGRect(origin: .zero, size: pillFrame.size)
+        self.dockPillClip.layer.cornerRadius = pillHeight * 0.5
+
+        let glassFrame = CGRect(x: 0.0, y: top - 8.0, width: size.width, height: row.maxY - top + 16.0)
+        self.dockGlassContainer.frame = glassFrame
+        self.dockGlassContainer.update(size: glassFrame.size, isDark: self.dockIsDark, transition: .immediate)
+        self.dockGlassView.frame = pillFrame.offsetBy(dx: -glassFrame.minX, dy: -glassFrame.minY)
+        self.dockGlassView.update(size: pillFrame.size, cornerRadius: pillHeight * 0.5, isDark: self.dockIsDark, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
+
+        let artSide = max(30.0, pillHeight - 16.0)
+        let artFrame = CGRect(x: 9.0, y: floor((pillHeight - artSide) * 0.5), width: artSide, height: artSide)
+        self.dockArtBox.frame = artFrame
+        self.dockArtIcon.frame = CGRect(origin: .zero, size: artFrame.size)
+
+        let btnP = max(0.0, min(1.0, self.buttonProgress))
+        let playW: CGFloat = 36.0
+        let nextW: CGFloat = 36.0
+        let closeW: CGFloat = 30.0
+        let btnH: CGFloat = 38.0
+        let btnY = floor((pillHeight - btnH) * 0.5)
+        let rightPad: CGFloat = 8.0
+
+        let secondaryAlpha = 1.0 - CGFloat(GGTabBarPreviewView.dockRamp(0.0, 0.42, Double(btnP)))
+        let expandedPlayX = pillWidth - rightPad - closeW - nextW - playW
+        let compactPlayX = pillWidth - rightPad - playW
+        let playSlide = CGFloat(GGTabBarPreviewView.dockRamp(0.10, 0.90, Double(btnP)))
+        let playX = expandedPlayX + (compactPlayX - expandedPlayX) * playSlide
+
+        self.dockPlayIcon.frame = CGRect(x: playX, y: btnY, width: playW, height: btnH)
+        self.dockNextIcon.frame = CGRect(x: playX + playW, y: btnY, width: nextW, height: btnH)
+        self.dockCloseIcon.frame = CGRect(x: playX + playW + nextW, y: btnY, width: closeW, height: btnH)
+        self.dockNextIcon.alpha = secondaryAlpha
+        self.dockCloseIcon.alpha = secondaryAlpha
+
+        let textX = artFrame.maxX + 9.0
+        let textWidth = max(18.0, playX - 4.0 - textX)
+        let titleH = ceil(self.dockTitle.font.lineHeight)
+        let artistH = ceil(self.dockArtist.font.lineHeight)
+        let textY = floor((pillHeight - (titleH + artistH)) * 0.5)
+        self.dockTitle.frame = CGRect(x: textX, y: textY, width: textWidth, height: titleH)
+        self.dockArtist.frame = CGRect(x: textX, y: textY + titleH, width: textWidth, height: artistH)
+
+        let trackInset: CGFloat = 22.0
+        self.dockProgressTrack.frame = CGRect(x: trackInset, y: pillHeight - 3.5, width: max(10.0, pillWidth - trackInset * 2.0), height: 2.0)
+        self.dockProgressFill.frame = CGRect(x: 0.0, y: 0.0, width: self.dockProgressTrack.bounds.width * CGFloat(self.trackProgressPhase), height: 2.0)
     }
 
     /// Starts following Telegram's «Calls» tab switch once per view; a change redraws the preview.
@@ -154,6 +459,7 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         let presentationData = context.presentationData
         let theme = presentationData.theme
         let strings = presentationData.strings
+        self.dockIsDark = theme.overallDarkAppearance
 
         // The chat list the bar floats over.
         self.backgroundColor = theme.chatList.backgroundColor
@@ -172,15 +478,21 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
             listNode.update(context: context.context, presentationData: presentationData, rows: GGPreviewChatListRow.samples(), width: size.width)
         }
 
-        // The bar: the settings as they are (sliders while dragged), the snapshot's label revision.
-        let isWide = InterfaceSettings.wideTabBar.value
+        // The bar: respect Dock Mini-Player and Standard Dock Size exactly as live TabBarController does.
+        let dockPlayerActive = GGDockSettings.dockMiniPlayer.value
+        let standardDock = GGDockSettings.dockStandardSize.value
+        let useDock = dockPlayerActive || standardDock
+        let isWide = !useDock && InterfaceSettings.wideTabBar.value
+        let hidesBar = !dockPlayerActive && InterfaceSettings.hideTabBar.value
+        let heightOffset: CGFloat = useDock ? 0.0 : CGFloat(GGTabBarLayout.clampHeightOffset(context.displayValue(.global(InterfaceSettings.tabBarHeightOffset))))
+        let bottomOffset: CGFloat = useDock ? 0.0 : CGFloat(GGTabBarLayout.clampBottomOffset(context.displayValue(.global(InterfaceSettings.tabBarBottomOffset))))
         let style = GGTabBarStyle(
             hidesTitles: InterfaceSettings.hideTabTitles.value,
             isWide: isWide,
             fitsItems: !isWide,
-            hidesBar: InterfaceSettings.hideTabBar.value,
-            heightOffset: CGFloat(GGTabBarLayout.clampHeightOffset(context.displayValue(.global(InterfaceSettings.tabBarHeightOffset)))),
-            bottomOffset: CGFloat(GGTabBarLayout.clampBottomOffset(context.displayValue(.global(InterfaceSettings.tabBarBottomOffset)))),
+            hidesBar: hidesBar,
+            heightOffset: heightOffset,
+            bottomOffset: bottomOffset,
             titlesRevision: InterfaceSnapshots.shared.current.tabBarStyle.titlesRevision
         )
         let order = GGTabBarLayout.normalizedOrder(InterfaceSettings.tabOrder.value)
@@ -199,7 +511,9 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         ]
         var items: [TabBarComponent.Item] = []
         var selectedId: AnyHashable?
-        for id in visible {
+        var chatsIndex: Int?
+        var settingsIndex: Int?
+        for (idx, id) in visible.enumerated() {
             let content: TabBarComponent.Item.Content
             let itemId: AnyHashable
             if let tabBarItem = entry?.controller(for: id)?.tabBarItem {
@@ -211,23 +525,29 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
             }
             if id == GGTabBarLayout.chats {
                 selectedId = itemId
+                chatsIndex = idx
+            }
+            if id == GGTabBarLayout.settings {
+                settingsIndex = idx
             }
             items.append(TabBarComponent.Item(content: content, action: { _ in }, doubleTapAction: nil, contextAction: nil))
         }
-        // The bar's own side insets and width rule (TabBarControllerNode), its lift at full scale.
-        let sideInset: CGFloat = isWide ? 8.0 : 12.0
+        let sideInset: CGFloat = useDock ? 20.0 : (isWide ? 8.0 : 12.0)
         let bottomInset: CGFloat = 12.0 + style.bottomOffset
+        let showSearch = !dockPlayerActive && InterfaceSettings.tabBarSearch.value
         let barSize = self.tabBar.update(
             transition: .immediate,
             component: AnyComponent(TabBarComponent(
                 theme: theme,
                 strings: strings,
                 items: items,
-                search: InterfaceSettings.tabBarSearch.value ? TabBarComponent.Search(isActive: false, activate: {}, deactivate: {}) : nil,
+                search: showSearch ? TabBarComponent.Search(isActive: false, activate: {}, deactivate: {}) : nil,
                 selectedId: selectedId,
                 outerInsets: UIEdgeInsets(top: 0.0, left: sideInset, bottom: bottomInset, right: sideInset),
                 axis: .horizontal,
                 isCompact: false,
+                usesSystemLayout: !isWide,
+                usesMusicDock: useDock,
                 ggStyle: style
             )),
             environment: {},
@@ -236,10 +556,53 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         if let barView = self.tabBar.view {
             if barView.superview == nil {
                 barView.isUserInteractionEnabled = false
-                self.addSubview(barView)
+                self.insertSubview(barView, belowSubview: self.dockGlassContainer)
             }
             barView.isHidden = style.hidesBar || items.isEmpty
-            barView.frame = CGRect(origin: CGPoint(x: floor((size.width - barSize.width) * 0.5), y: size.height - bottomInset - barSize.height), size: barSize)
+            let barFrame = CGRect(origin: CGPoint(x: floor((size.width - barSize.width) * 0.5), y: size.height - bottomInset - barSize.height), size: barSize)
+            barView.frame = barFrame
+            self.dockBarRect = barFrame
+        }
+
+        // Theme and toggle the live floating dock mini-player preview.
+        let fg: UIColor = theme.overallDarkAppearance ? .white : theme.list.itemPrimaryTextColor
+        let sec: UIColor = theme.overallDarkAppearance ? UIColor(white: 1.0, alpha: 0.65) : theme.list.itemSecondaryTextColor
+        self.dockTitle.textColor = fg
+        self.dockArtist.textColor = sec
+        self.dockPlayIcon.tintColor = fg
+        self.dockNextIcon.tintColor = fg.withAlphaComponent(0.85)
+        self.dockCloseIcon.tintColor = sec
+        self.dockArtBox.backgroundColor = theme.overallDarkAppearance ? UIColor(white: 1.0, alpha: 0.12) : UIColor(white: 0.0, alpha: 0.08)
+        let noteSym = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
+        self.dockArtIcon.image = UIImage(systemName: "music.note", withConfiguration: noteSym)?.withTintColor(theme.list.itemAccentColor, renderingMode: .alwaysOriginal)
+        self.dockProgressTrack.backgroundColor = fg.withAlphaComponent(0.14)
+        self.dockProgressFill.backgroundColor = theme.list.itemAccentColor
+
+        self.dockTabCount = items.count
+        let rightIdx = settingsIndex ?? max(0, items.count - 1)
+        let fallbackLeft = rightIdx == 0 ? min(1, max(0, items.count - 1)) : 0
+        let leftIdx = (chatsIndex != nil && chatsIndex != rightIdx) ? chatsIndex! : fallbackLeft
+        self.dockLeftIndex = leftIdx
+        self.dockRightIndex = rightIdx
+
+        self.dockEnabled = dockPlayerActive && !items.isEmpty
+        self.dockGlassContainer.isHidden = !self.dockEnabled
+        self.dockPillHost.isHidden = !self.dockEnabled
+
+        if self.dockEnabled {
+            self.bringSubviewToFront(self.dockGlassContainer)
+            self.bringSubviewToFront(self.dockPillHost)
+            self.layoutDockOverlay()
+            self.startDockAnimationIfNeeded()
+        } else {
+            self.stopDockAnimation()
+            self.isAnimatingDock = false
+            self.isCompact = false
+            self.buttonProgress = 0.0
+            self.buttonStartProgress = 0.0
+            self.currentPose = DockPose()
+            self.animVelocity = DockPose()
+            (self.tabBar.view as? TabBarComponent.View)?.setMusicDock(progress: 0.0, left: 0, right: 0)
         }
     }
 }

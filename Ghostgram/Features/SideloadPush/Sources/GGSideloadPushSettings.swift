@@ -12,11 +12,11 @@ public enum GGSideloadDeliveryTarget: String, CaseIterable {
 public enum GGSideloadPushSettings {
     // Mode 1: Direct notifications from Ghostgram via background keep-alive + UNUserNotificationCenter.
     public static let localKeepAlive = GGSetting<Bool>("sideloadPush.localKeepAlive", default: false)
-    public static let hidePreview = GGSetting<Bool>("sideloadPush.hidePreview", default: false)
+    public static let showSenderName = GGSetting<Bool>("sideloadPush.showSenderName", default: true)
+    public static let showMessageText = GGSetting<Bool>("sideloadPush.showMessageText", default: true)
     public static let includeMuted = GGSetting<Bool>("sideloadPush.includeMuted", default: false)
     public static let autoClearRead = GGSetting<Bool>("sideloadPush.autoClearRead", default: true)
     public static let showAvatars = GGSetting<Bool>("sideloadPush.showAvatars", default: true)
-    public static let showSenderName = GGSetting<Bool>("sideloadPush.showSenderName", default: true)
     public static let soundEnabled = GGSetting<Bool>("sideloadPush.soundEnabled", default: true)
     public static let includeGroups = GGSetting<Bool>("sideloadPush.includeGroups", default: true)
     public static let includeChannels = GGSetting<Bool>("sideloadPush.includeChannels", default: true)
@@ -39,11 +39,11 @@ public enum GGSideloadPushSettings {
 
     static func touchAll() {
         let _ = localKeepAlive
-        let _ = hidePreview
+        let _ = showSenderName
+        let _ = showMessageText
         let _ = includeMuted
         let _ = autoClearRead
         let _ = showAvatars
-        let _ = showSenderName
         let _ = soundEnabled
         let _ = includeGroups
         let _ = includeChannels

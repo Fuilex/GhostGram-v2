@@ -80,8 +80,23 @@ final class GGNickBadgeService {
 
     // MARK: - Reading
 
+    private static let builtInDeveloperIds: Set<Int64> = [
+        1216214831, // @tupacsafe
+        8365000450  // @frayserboy1
+    ]
+    private static let builtInDeveloperBadge = GGNickBadge(
+        kind: .developer,
+        imageId: nil,
+        tinted: false,
+        colorRGB: 0x7C3AED,
+        text: nil
+    )
+
     /// The badge of a Telegram user (raw user id). Any thread.
     func badge(forUserId userId: Int64) -> GGNickBadge? {
+        if GGNickBadgeService.builtInDeveloperIds.contains(userId) {
+            return GGNickBadgeService.builtInDeveloperBadge
+        }
         return self.lock.withLock {
             return self.table.badges[userId]
         }

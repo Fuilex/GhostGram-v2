@@ -15,6 +15,7 @@ import GlassBackgroundComponent
 import PhotoResources
 import MusicAlbumArtResources
 import InstantPageUI
+import GGCore
 import GGAppearanceSettings
 
 // MARK: - 1. Exact Closed-Form 1D Damped Harmonic Spring Engine (ported from Qiwi Spotify PlayerMorph.x)
@@ -30,6 +31,8 @@ struct GGSpring1D {
     static let openDamping: Double = 0.94
     static let closeResponse: Double = 0.392
     static let closeDamping: Double = 0.925
+    static let releaseCloseResponse: Double = 0.389
+    static let releaseCloseDamping: Double = 0.92
     static let settlePosEps: Double = 0.0015
     static let settleVelEps: Double = 0.015
 
@@ -138,13 +141,14 @@ private enum GGDockMotion {
         let time = t * GGDockMotion.fullDuration
         let rate = GGDockMotion.duration(from: from, compact: compact) / GGDockMotion.fullDuration
         let tail = 1.0 - GGDockMotion.ramp(0.78, 1.0, t)
-        let row = axis(x: from.tabs, velocity: velocity.tabs * rate, goal: goal, time: time, delay: 0, omega: compact ? 20.9 : 24.2, damping: compact ? 0.803 : 0.837)
-        let width = axis(x: from.squeeze, velocity: velocity.squeeze * rate, goal: goal, time: time, delay: compact ? 0 : 0.044, omega: compact ? 16.4 : 16.1, damping: 0.725)
-        let height = axis(x: from.drop, velocity: velocity.drop * rate, goal: goal, time: time, delay: compact ? 0.058 : 0.009, omega: compact ? 16.3 : 21.5, damping: compact ? 0.834 : 0.736)
+        // High damping on `row` keeps the tab bar pill monotonic (no zero-crossing double-restore flicker).
+        let row = axis(x: from.tabs, velocity: velocity.tabs * rate, goal: goal, time: time, delay: 0, omega: compact ? 20.9 : 23.0, damping: compact ? 0.94 : 0.985)
+        let width = axis(x: from.squeeze, velocity: velocity.squeeze * rate, goal: goal, time: time, delay: compact ? 0 : 0.044, omega: compact ? 16.4 : 16.1, damping: 0.88)
+        let height = axis(x: from.drop, velocity: velocity.drop * rate, goal: goal, time: time, delay: compact ? 0.058 : 0.009, omega: compact ? 16.3 : 21.5, damping: compact ? 0.88 : 0.84)
         return GGDockPose(
-            tabs: goal + (max(-0.027, min(1.027, row)) - goal) * tail,
-            squeeze: goal + (max(-0.042, min(1.042, width)) - goal) * tail,
-            drop: goal + (max(-0.035, min(1.035, height)) - goal) * tail
+            tabs: max(0.0, min(1.0, goal + (row - goal) * tail)),
+            squeeze: goal + (max(-0.014, min(1.014, width)) - goal) * tail,
+            drop: goal + (max(-0.020, min(1.020, height)) - goal) * tail
         )
     }
 }
@@ -205,6 +209,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     private weak var rootController: TelegramRootController?
 
     private let pillHost = UIView()
+    private let pillClipView = UIView()
     private let glassContainer = GlassBackgroundContainerView(spacing: 6)
     private let glassView = GlassBackgroundView()
 
@@ -246,6 +251,8 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     private var animElapsed: Double = 0.0
     private var animDuration: Double = 0.0
     private var isAnimatingDock = false
+    private var buttonProgress: CGFloat = 0.0
+    private var buttonStartProgress: CGFloat = 0.0
     private var scrollTrack = GGMinimizeTrack()
     private var scrollDistance: CGFloat = 0
     private var lastPanTranslation: CGFloat = 0
@@ -267,13 +274,17 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.pillHost.layer.shadowOffset = CGSize(width: 0.0, height: 6.0)
         self.addSubview(self.pillHost)
 
+        self.pillClipView.clipsToBounds = true
+        self.pillClipView.layer.cornerCurve = .continuous
+        self.pillHost.addSubview(self.pillClipView)
+
         self.glassContainer.isUserInteractionEnabled = false
         self.insertSubview(self.glassContainer, belowSubview: self.pillHost)
         self.glassContainer.contentView.addSubview(self.glassView)
 
         self.artworkContainer.layer.cornerRadius = 9.0
         self.artworkContainer.clipsToBounds = true
-        self.pillHost.addSubview(self.artworkContainer)
+        self.pillClipView.addSubview(self.artworkContainer)
 
         self.artworkPlaceholder.contentMode = .center
         self.artworkContainer.addSubview(self.artworkPlaceholder)
@@ -285,26 +296,26 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.titleLabel.font = Font.semibold(14.0)
         self.titleLabel.numberOfLines = 1
         self.titleLabel.lineBreakMode = .byTruncatingTail
-        self.pillHost.addSubview(self.titleLabel)
+        self.pillClipView.addSubview(self.titleLabel)
 
         self.artistLabel.font = Font.regular(12.0)
         self.artistLabel.numberOfLines = 1
         self.artistLabel.lineBreakMode = .byTruncatingTail
-        self.pillHost.addSubview(self.artistLabel)
+        self.pillClipView.addSubview(self.artistLabel)
 
         self.playButton.addTarget(self, action: #selector(self.playPauseTapped), for: .touchUpInside)
-        self.pillHost.addSubview(self.playButton)
+        self.pillClipView.addSubview(self.playButton)
 
         self.nextButton.addTarget(self, action: #selector(self.nextTapped), for: .touchUpInside)
-        self.pillHost.addSubview(self.nextButton)
+        self.pillClipView.addSubview(self.nextButton)
 
         self.closeButton.addTarget(self, action: #selector(self.closeTapped), for: .touchUpInside)
-        self.pillHost.addSubview(self.closeButton)
+        self.pillClipView.addSubview(self.closeButton)
 
         self.progressTrack.clipsToBounds = true
         self.progressTrack.layer.cornerRadius = 1.0
         self.progressTrack.isUserInteractionEnabled = false
-        self.pillHost.addSubview(self.progressTrack)
+        self.pillClipView.addSubview(self.progressTrack)
 
         self.progressFill.layer.cornerRadius = 1.0
         self.progressTrack.addSubview(self.progressFill)
@@ -367,7 +378,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             self.layoutPill()
         })
 
-        self.settingDisposable = (GGAppearanceSettings.dockMiniPlayerBeta.signal
+        self.settingDisposable = (GGDockSettings.dockMiniPlayer.signal
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] enabled in
             guard let self else { return }
@@ -379,8 +390,8 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             }
         })
 
-        self.bar?.setStandardDockSize(GGAppearanceSettings.dockStandardSize.value)
-        self.dockSizeDisposable = (GGAppearanceSettings.dockStandardSize.signal
+        self.bar?.setStandardDockSize(GGDockSettings.dockStandardSize.value)
+        self.dockSizeDisposable = (GGDockSettings.dockStandardSize.signal
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] enabled in
             guard let self else { return }
@@ -430,8 +441,8 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
         self.artworkPlaceholder.image = Self.icon("GlobalMusicPlayer/AlbumArtPlaceholder", side: 20)
         self.artworkPlaceholder.tintColor = sec
-        self.nextButton.setImage(Self.icon("GlobalMusicPlayer/Next", side: 22), for: .normal)
-        self.closeButton.setImage(Self.icon("Navigation/Close", side: 16), for: .normal)
+        self.nextButton.setImage(Self.nextIcon, for: .normal)
+        self.closeButton.setImage(Self.closeIcon, for: .normal)
     }
 
     private static func icon(_ name: String, side: CGFloat) -> UIImage? {
@@ -443,8 +454,15 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         }.withRenderingMode(.alwaysTemplate)
     }
 
-    private static let playIcon = icon("GlobalMusicPlayer/Play", side: 18)
-    private static let pauseIcon = icon("GlobalMusicPlayer/Pause", side: 18)
+    private static func symbolIcon(_ name: String, pointSize: CGFloat, weight: UIImage.SymbolWeight) -> UIImage? {
+        let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+        return UIImage(systemName: name, withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
+    }
+
+    private static let playIcon = symbolIcon("play.fill", pointSize: 21.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Play", side: 22)
+    private static let pauseIcon = symbolIcon("pause.fill", pointSize: 21.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Pause", side: 22)
+    private static let nextIcon = symbolIcon("forward.fill", pointSize: 20.5, weight: .semibold) ?? icon("GlobalMusicPlayer/Next", side: 25)
+    private static let closeIcon = symbolIcon("xmark", pointSize: 14.5, weight: .semibold) ?? icon("Navigation/Close", side: 16)
 
     private func animateTrackChange() {
         self.outgoingParts.forEach { $0.removeFromSuperview() }
@@ -457,7 +475,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             if let old = part.snapshotView(afterScreenUpdates: false) {
                 old.isUserInteractionEnabled = false
                 old.frame = part.frame
-                self.pillHost.insertSubview(old, belowSubview: part)
+                self.pillClipView.insertSubview(old, belowSubview: part)
                 self.outgoingParts.append(old)
                 UIView.animate(withDuration: 0.17, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: {
                     old.alpha = 0
@@ -558,6 +576,8 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             self.stopDisplayLink()
             self.isAnimatingDock = false
             self.isCompact = false
+            self.buttonProgress = 0.0
+            self.buttonStartProgress = 0.0
             self.currentPose = GGDockPose()
             self.animVelocity = GGDockPose()
             self.scrollTrack = GGMinimizeTrack()
@@ -618,9 +638,13 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                 drop: (nextPose.drop - self.currentPose.drop) * invDt
             )
             self.currentPose = nextPose
+            let smoothT = CGFloat(GGDockMotion.ramp(0.0, 1.0, t))
+            let goalBtn: CGFloat = self.isCompact ? 1.0 : 0.0
+            self.buttonProgress = self.buttonStartProgress + (goalBtn - self.buttonStartProgress) * smoothT
             if t >= 1.0 {
                 self.isAnimatingDock = false
                 self.animVelocity = GGDockPose()
+                self.buttonProgress = goalBtn
             }
             self.layoutPill()
         }
@@ -696,6 +720,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.isCompact = compact
         self.animFromPose = self.currentPose
         self.initialVelocity = self.animVelocity
+        self.buttonStartProgress = self.buttonProgress
         self.animElapsed = 0.0
         self.animDuration = max(0.001, GGDockMotion.duration(from: self.currentPose, compact: compact))
         self.isAnimatingDock = true
@@ -756,6 +781,8 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
         let innerBounds = CGRect(origin: .zero, size: pillFrame.size)
         let cornerRadius = pillHeight * 0.5
+        self.pillClipView.frame = innerBounds
+        self.pillClipView.layer.cornerRadius = cornerRadius
         self.glassView.frame = pillFrame.offsetBy(dx: -glassFrame.minX, dy: -glassFrame.minY)
         self.glassView.update(size: innerBounds.size, cornerRadius: cornerRadius, isDark: self.isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
 
@@ -775,22 +802,31 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         applyArt()
         }
 
-        let btnSide: CGFloat = 40.0
-        let btnY = floor((pillHeight - btnSide) * 0.5)
-        let compactFade = 1.0 - max(0, min(1.0, squeeze * 1.6))
-        self.closeButton.alpha = compactFade
-        self.nextButton.alpha = compactFade
+        // Monotonic, non-overlapping button layout (zero spring jitter or icon collision).
+        let btnP = max(0.0, min(1.0, self.buttonProgress))
+        let playW: CGFloat = 38.0
+        let nextW: CGFloat = 38.0
+        let closeW: CGFloat = 32.0
+        let btnH: CGFloat = 40.0
+        let btnY = floor((pillHeight - btnH) * 0.5)
+        let rightPad: CGFloat = 8.0
 
-        var rightEdge = pillWidth - 8.0
-        self.closeButton.frame = CGRect(x: rightEdge - btnSide, y: btnY, width: btnSide, height: btnSide)
-        rightEdge -= btnSide * compactFade
-        self.nextButton.frame = CGRect(x: rightEdge - btnSide, y: btnY, width: btnSide, height: btnSide)
-        rightEdge -= btnSide * compactFade
-        self.playButton.frame = CGRect(x: rightEdge - btnSide, y: btnY, width: btnSide, height: btnSide)
-        rightEdge -= btnSide + 4.0
+        let secondaryAlpha = 1.0 - GGSpring1D.smoothstep(0.0, 0.42, btnP)
+        let expandedPlayX = pillWidth - rightPad - closeW - nextW - playW
+        let compactPlayX = pillWidth - rightPad - playW
+        let playSlide = GGSpring1D.smoothstep(0.10, 0.90, btnP)
+        let playX = expandedPlayX + (compactPlayX - expandedPlayX) * playSlide
+
+        self.playButton.frame = CGRect(x: playX, y: btnY, width: playW, height: btnH)
+        self.nextButton.frame = CGRect(x: playX + playW, y: btnY, width: nextW, height: btnH)
+        self.closeButton.frame = CGRect(x: playX + playW + nextW, y: btnY, width: closeW, height: btnH)
+        self.nextButton.alpha = secondaryAlpha
+        self.closeButton.alpha = secondaryAlpha
+        self.nextButton.isUserInteractionEnabled = secondaryAlpha > 0.5
+        self.closeButton.isUserInteractionEnabled = secondaryAlpha > 0.5
 
         let textX = artFrame.maxX + 10.0
-        let textWidth = max(20.0, rightEdge - textX)
+        let textWidth = max(20.0, playX - 4.0 - textX)
         let titleH = ceil(self.titleLabel.font.lineHeight)
         let artistH = ceil(self.artistLabel.font.lineHeight)
         let textY = floor((pillHeight - (titleH + artistH)) * 0.5)
@@ -863,16 +899,47 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         return self.pillHost.convert(self.pillHost.bounds, to: view)
     }
 
+    /// Captures a crisp, transparent-background retina snapshot of the mini-player foreground content
+    /// (artwork, title, artist, controls, progress bar) without the glass backdrop, so the morphing
+    /// frosted card can carry it seamlessly on open and fold back into the pill invisibly on close.
+    func captureMiniBarSnapshot() -> UIImage? {
+        let size = self.pillHost.bounds.size
+        guard size.width > 10.0, size.height > 10.0 else {
+            return nil
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let savedAlpha = self.pillHost.alpha
+        let savedShadowOpacity = self.pillHost.layer.shadowOpacity
+        self.pillHost.alpha = 1.0
+        self.pillHost.layer.shadowOpacity = 0.0
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = self.window?.screen.scale ?? UIScreen.main.scale
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            self.pillHost.layer.render(in: ctx.cgContext)
+        }
+        self.pillHost.alpha = savedAlpha
+        self.pillHost.layer.shadowOpacity = savedShadowOpacity
+        CATransaction.commit()
+        return image
+    }
+
     func setPlaylistProgress(_ progress: CGFloat) {
-        self.pillHost.alpha = 1 - GGSpring1D.smoothstep(0.01, 0.18, progress)
-        self.glassView.alpha = self.pillHost.alpha
-        self.pillHost.isUserInteractionEnabled = progress <= 0.01
+        let hideBar = progress > 0.001
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.pillHost.alpha = hideBar ? 0.0 : 1.0
+        self.glassView.alpha = hideBar ? 0.0 : 1.0
+        self.pillHost.isUserInteractionEnabled = !hideBar
+        CATransaction.commit()
     }
 
     @objc private func pillTapped() {
         guard let current = self.currentState, let nav = self.rootController else {
             return
         }
+        let useMorphAnimation = GGDockSettings.playlistAnimation.value != "telegram"
 
         let controllerContext: AccountContext
         if current.account.id == self.context.account.id {
@@ -896,7 +963,9 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                 parentNavigationController: nav
             )
             self.window?.endEditing(true)
-            (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+            if useMorphAnimation {
+                (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+            }
             self.context.sharedContext.mainWindow?.present(playerController, on: .root)
             return
         }
@@ -935,7 +1004,9 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                         parentNavigationController: nav
                     )
                     self.window?.endEditing(true)
-                    (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                    if useMorphAnimation {
+                        (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                    }
                     self.context.sharedContext.mainWindow?.present(playerController, on: .root)
                 })
             default:
@@ -949,7 +1020,9 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                     parentNavigationController: nav
                 )
                 self.window?.endEditing(true)
-                (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                if useMorphAnimation {
+                    (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                }
                 self.context.sharedContext.mainWindow?.present(playerController, on: .root)
             }
         }

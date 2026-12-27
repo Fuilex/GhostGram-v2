@@ -28,6 +28,10 @@ enum GGNickBadgeArt {
         let halfPoints = max(12, Int((height * 2.0).rounded()))
         let rgb = badge.colorRGB
         switch badge.kind {
+        case .developer:
+            return GGNickBadgeArt.cached(GGNickBadgeArtKey(kind: 3, halfPoints: halfPoints, rgb: rgb, imageId: nil)) {
+                GGNickBadgeArt.drawDeveloper(height: CGFloat(halfPoints) / 2.0)
+            }
         case .team:
             return GGNickBadgeArt.cached(GGNickBadgeArtKey(kind: 1, halfPoints: halfPoints, rgb: rgb, imageId: nil)) {
                 GGNickBadgeArt.drawTeam(height: CGFloat(halfPoints) / 2.0, rgb: rgb)
@@ -163,6 +167,122 @@ enum GGNickBadgeArt {
     }
 
     // MARK: - Badges
+
+    /// Premium glossy gradient pill with a crisp 4-point sparkle + bold DEV lettering.
+    private static func drawDeveloper(height: CGFloat) -> UIImage {
+        let width = (height * 2.38 * 2.0).rounded() / 2.0
+        let canvas = CGSize(width: width, height: height)
+        let inset = max(0.5, height * 0.04)
+        let pillRect = CGRect(x: inset, y: inset, width: width - inset * 2.0, height: height - inset * 2.0)
+        let cornerRadius = pillRect.height * 0.44
+        let pillPath = UIBezierPath(roundedRect: pillRect, cornerRadius: cornerRadius)
+
+        return GGNickBadgeArt.render(size: canvas) { context in
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+            // Subtle outer ambient shadow for separation on both pure light and AMOLED backgrounds.
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0.0, height: max(0.5, height * 0.04)), blur: max(1.0, height * 0.08), color: UIColor(white: 0.0, alpha: 0.30).cgColor)
+            context.setFillColor(UIColor(red: 0.31, green: 0.27, blue: 0.90, alpha: 1.0).cgColor)
+            context.addPath(pillPath.cgPath)
+            context.fillPath()
+            context.restoreGState()
+
+            // Diagonal jewel gradient fill: Indigo -> Electric Violet -> Cyan.
+            context.saveGState()
+            context.addPath(pillPath.cgPath)
+            context.clip()
+            let gradientColors: [CGColor] = [
+                UIColor(red: 0.31, green: 0.27, blue: 0.90, alpha: 1.0).cgColor,
+                UIColor(red: 0.54, green: 0.23, blue: 0.96, alpha: 1.0).cgColor,
+                UIColor(red: 0.06, green: 0.72, blue: 0.88, alpha: 1.0).cgColor
+            ]
+            if let gradient = CGGradient(colorsSpace: colorSpace, colors: gradientColors as CFArray, locations: [0.0, 0.52, 1.0]) {
+                context.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: pillRect.minX, y: pillRect.minY),
+                    end: CGPoint(x: pillRect.maxX, y: pillRect.maxY),
+                    options: []
+                )
+            }
+
+            // Soft top glass sheen across the upper half of the pill.
+            let sheenColors: [CGColor] = [
+                UIColor(white: 1.0, alpha: 0.34).cgColor,
+                UIColor(white: 1.0, alpha: 0.0).cgColor
+            ]
+            if let sheen = CGGradient(colorsSpace: colorSpace, colors: sheenColors as CFArray, locations: [0.0, 1.0]) {
+                context.drawLinearGradient(
+                    sheen,
+                    start: CGPoint(x: pillRect.midX, y: pillRect.minY),
+                    end: CGPoint(x: pillRect.midX, y: pillRect.minY + pillRect.height * 0.54),
+                    options: []
+                )
+            }
+            context.restoreGState()
+
+            // Crisp luminous glass rim.
+            context.saveGState()
+            let borderWidth = max(0.65, height * 0.045)
+            let borderPath = UIBezierPath(roundedRect: pillRect.insetBy(dx: borderWidth * 0.5, dy: borderWidth * 0.5), cornerRadius: max(1.0, cornerRadius - borderWidth * 0.5))
+            context.setStrokeColor(UIColor(white: 1.0, alpha: 0.36).cgColor)
+            context.setLineWidth(borderWidth)
+            context.addPath(borderPath.cgPath)
+            context.strokePath()
+            context.restoreGState()
+
+            // Content layout: 4-point sparkle glyph + bold "DEV" centered as a single unit.
+            let fontSize = pillRect.height * 0.57
+            let baseFont = UIFont.systemFont(ofSize: fontSize, weight: .heavy)
+            let font: UIFont
+            if let descriptor = baseFont.fontDescriptor.withDesign(.rounded) {
+                font = UIFont(descriptor: descriptor, size: fontSize)
+            } else {
+                font = baseFont
+            }
+            let textShadow = NSShadow()
+            textShadow.shadowColor = UIColor(white: 0.0, alpha: 0.32)
+            textShadow.shadowOffset = CGSize(width: 0.0, height: max(0.5, height * 0.04))
+            textShadow.shadowBlurRadius = max(0.5, height * 0.05)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: UIColor.white,
+                .kern: fontSize * 0.06,
+                .shadow: textShadow
+            ]
+            let label = NSAttributedString(string: "DEV", attributes: attrs)
+            let labelSize = label.size()
+
+            let starSide = pillRect.height * 0.42
+            let gap = pillRect.height * 0.14
+            let totalWidth = starSide + gap + labelSize.width
+            let startX = pillRect.midX - totalWidth * 0.5
+
+            // 4-point vector sparkle on the left.
+            let starCenter = CGPoint(x: startX + starSide * 0.5, y: pillRect.midY)
+            let rOut = starSide * 0.5
+            let rIn = rOut * 0.28
+            let star = UIBezierPath()
+            star.move(to: CGPoint(x: starCenter.x, y: starCenter.y - rOut))
+            star.addQuadCurve(to: CGPoint(x: starCenter.x + rOut, y: starCenter.y), controlPoint: CGPoint(x: starCenter.x + rIn, y: starCenter.y - rIn))
+            star.addQuadCurve(to: CGPoint(x: starCenter.x, y: starCenter.y + rOut), controlPoint: CGPoint(x: starCenter.x + rIn, y: starCenter.y + rIn))
+            star.addQuadCurve(to: CGPoint(x: starCenter.x - rOut, y: starCenter.y), controlPoint: CGPoint(x: starCenter.x - rIn, y: starCenter.y + rIn))
+            star.addQuadCurve(to: CGPoint(x: starCenter.x, y: starCenter.y - rOut), controlPoint: CGPoint(x: starCenter.x - rIn, y: starCenter.y - rIn))
+            star.close()
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0.0, height: max(0.4, height * 0.03)), blur: max(0.5, height * 0.05), color: UIColor(white: 0.0, alpha: 0.28).cgColor)
+            context.setFillColor(UIColor.white.cgColor)
+            context.addPath(star.cgPath)
+            context.fillPath()
+            context.restoreGState()
+
+            let textOrigin = CGPoint(
+                x: startX + starSide + gap,
+                y: pillRect.midY - labelSize.height * 0.5
+            )
+            label.draw(at: textOrigin)
+        }
+    }
 
     private static func drawSupporter(height: CGFloat, rgb: UInt32) -> UIImage {
         let rim = GGNickBadgeArt.rim(for: rgb, height: height)

@@ -135,7 +135,7 @@ final class GGWebPushRegistrar {
             targetEndpoint: targetEndpoint,
             targetToken: GGSideloadPushSettings.targetToken.value.trimmingCharacters(in: .whitespacesAndNewlines),
             shareDecryptKey: GGSideloadPushSettings.shareDecryptKey.value,
-            hidePreview: GGSideloadPushSettings.hidePreview.value
+            hidePreview: !GGSideloadPushSettings.showMessageText.value
         ) { [weak self] relayOk in
             guard let self else {
                 return

@@ -1,4 +1,5 @@
 {
+  "nickBadge.bulletin.developer": "{name}، مطوّر GhostGram v2 (@Fuilex)",
   "nickBadge.bulletin.someone": "هذا الشخص",
   "nickBadge.bulletin.supporter": "يدعم {name} تطوير GCONNECT",
   "nickBadge.bulletin.team": "ينتمي {name} إلى فريق GCONNECT",
@@ -18,6 +19,7 @@
   "nickBadge.screen.statusHeader": "الحالة",
   "nickBadge.screen.title": "شارة الاسم",
   "nickBadge.status.active": "مفعّلة",
+  "nickBadge.status.developer": "مطوّر",
   "nickBadge.status.none": "لا يوجد",
   "nickBadge.status.off": "الإظهار متوقف",
   "nickBadge.status.team": "فريق GCONNECT"

@@ -190,6 +190,8 @@ func ggNickBadgeCaption(badge: GGNickBadge, name: String) -> String {
         return text.replacingOccurrences(of: "{name}", with: resolvedName)
     }
     switch badge.kind {
+    case .developer:
+        return GGStrings.NickBadge.Bulletin.developer(name: resolvedName)
     case .team:
         return GGStrings.NickBadge.Bulletin.team(name: resolvedName)
     case .supporter, .custom:

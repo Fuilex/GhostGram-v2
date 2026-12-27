@@ -1,4 +1,5 @@
 {
+  "nickBadge.bulletin.developer": "{name}, GhostGram v2 Developer (@Fuilex)",
   "nickBadge.bulletin.someone": "This person",
   "nickBadge.bulletin.supporter": "{name} supports GCONNECT development",
   "nickBadge.bulletin.team": "{name} is on the GCONNECT team",
@@ -18,6 +19,7 @@
   "nickBadge.screen.statusHeader": "Status",
   "nickBadge.screen.title": "Nickname Badge",
   "nickBadge.status.active": "Active",
+  "nickBadge.status.developer": "Developer",
   "nickBadge.status.none": "None",
   "nickBadge.status.off": "Turned off",
   "nickBadge.status.team": "GCONNECT team"

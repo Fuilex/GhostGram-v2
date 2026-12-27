@@ -31,7 +31,14 @@ func ggMakeNickBadgeScreen(context: AccountContext) -> ViewController {
         if !isEnabled {
             status = GGStrings.NickBadge.Status.off
         } else if let badge = badge {
-            status = badge.kind == .team ? GGStrings.NickBadge.Status.team : GGStrings.NickBadge.Status.active
+            switch badge.kind {
+            case .developer:
+                status = GGStrings.NickBadge.Status.developer
+            case .team:
+                status = GGStrings.NickBadge.Status.team
+            case .supporter, .custom:
+                status = GGStrings.NickBadge.Status.active
+            }
         } else {
             status = GGStrings.NickBadge.Status.none
         }

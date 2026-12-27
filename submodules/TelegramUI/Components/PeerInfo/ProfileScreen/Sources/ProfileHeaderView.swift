@@ -16,6 +16,7 @@ import AppBundle
 import TelegramStringFormatting
 import ImageBlur
 import PeerInfoPaneNode
+import GGNickBadgeSlot
 
 final class ProfileHeaderView: UIView {
     struct Colors: Equatable {
@@ -181,6 +182,7 @@ final class ProfileHeaderView: UIView {
     /// three slots.
     private let statusMark = ComponentView<Empty>()
     private let verificationMark = ComponentView<Empty>()
+    private var ggNickBadgeView: GGNickBadgeView?
     let statusLabel = ProfileTintText()
     private let level = ComponentView<Empty>()
     /// The colours last applied: a change under an animated transition is a theme update (a coloured profile's look
@@ -240,7 +242,7 @@ final class ProfileHeaderView: UIView {
 
     /// The views beside the name and the status that move with them (the badge, the level).
     var nameFollowers: [UIView] {
-        return [self.verificationMark.view, self.statusMark.view, self.badge.view].compactMap { view in
+        return [self.verificationMark.view, self.statusMark.view, self.badge.view, self.ggNickBadgeView].compactMap { view in
             guard let view, !view.isHidden else {
                 return nil
             }
@@ -757,6 +759,27 @@ final class ProfileHeaderView: UIView {
             self.badge.view?.isHidden = true
         }
 
+        let ggBadgePeerId: EnginePeer.Id?
+        if let peer, case .user = peer {
+            ggBadgePeerId = peer.id
+        } else {
+            ggBadgePeerId = nil
+        }
+        let ggBadgeOriginX: CGFloat
+        if let badgeView = self.badge.view, !badgeView.isHidden {
+            ggBadgeOriginX = badgeView.frame.maxX
+        } else if let statusView = self.statusMark.view, !statusView.isHidden {
+            ggBadgeOriginX = statusView.frame.maxX
+        } else {
+            ggBadgeOriginX = lastLineMaxX
+        }
+        GGNickBadgeSlot.update(&self.ggNickBadgeView, peerId: ggBadgePeerId, context: context, container: self, originX: ggBadgeOriginX, centerY: lastLineCenterY, height: 21.0, spacing: 6.0)
+        if let ggBadgeView = self.ggNickBadgeView, !ggBadgeView.isHidden {
+            ggBadgeView.transform = .identity
+            ggBadgeView.alpha = 1.0
+            self.rest.markCenters[ObjectIdentifier(ggBadgeView)] = CGPoint(x: ggBadgeView.frame.midX, y: ggBadgeView.frame.midY)
+        }
+
         // Status, shifted right of the band centre when a level badge sits left of it (and left when "when?" follows it).
         let statusWidth = ProfileHeaderView.statusWidth(snapshot)
         self.statusLabel.update(text: ProfileHeaderView.statusDrawnText(snapshot, color: colors.status), color: colors.status, transition: colorTransition, accessibilityLabel: snapshot.statusText)
@@ -1032,7 +1055,7 @@ final class ProfileHeaderView: UIView {
         writer.center(self.titleLineLabel, CGPoint(x: rest.bandMidX + titles.titleShift - titles.nameCenter.x + nameSize.width / 2.0, y: nameSize.height / 2.0))
         writer.transform(self.titleLineLabel, CGAffineTransform(scaleX: titles.titleLineScale, y: titles.titleLineScale))
         writer.alpha(self.titleLineLabel, titles.titleLineAlpha)
-        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view] {
+        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view, self.ggNickBadgeView] {
             guard let view, let markRest = rest.markCenters[ObjectIdentifier(view)] else {
                 continue
             }

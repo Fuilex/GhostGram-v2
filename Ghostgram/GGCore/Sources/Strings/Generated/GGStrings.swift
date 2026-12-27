@@ -1384,41 +1384,6 @@ public enum GGStrings {
         }
 
         public enum Profile {
-            /// Moves the active audio bar into a floating Liquid Glass mini-player above the dock bar with scroll-driven spring motion and replaces the audio player open tr...
-            public static var betaDockFooter: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.betaDockFooter")
-            }
-
-            /// Beta: Dock mini-player
-            public static var betaDockHeader: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.betaDockHeader")
-            }
-
-            /// Floating mini-player in the dock bar and fluid spring player transition
-            public static var betaDockInfo: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.betaDockInfo")
-            }
-
-            /// beta dock mini player spotify qiwi spring animation tabbar
-            public static var betaDockKeywords: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.betaDockKeywords")
-            }
-
-            /// Standard Dock Size
-            public static var betaDockStandardSize: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.betaDockStandardSize")
-            }
-
-            /// Keeps the dock bar at standard Qiwi Spotify dimensions. Turn off to resize via Tab Bar settings
-            public static var betaDockStandardSizeInfo: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.betaDockStandardSizeInfo")
-            }
-
-            /// Dock Mini-Player (Beta)
-            public static var betaDockToggle: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.betaDockToggle")
-            }
-
             /// Channel created
             public static var channelCreatedLabel: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.channelCreatedLabel")
@@ -1544,7 +1509,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.musicAboveButtons")
             }
 
-            /// Equalizer
+            /// Audio equalizer
             public static var musicAnimEqualizer: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.musicAnimEqualizer")
             }
@@ -1609,14 +1574,9 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.musicCornerRadius")
             }
 
-            /// Custom emoji
+            /// Gift / pattern icon
             public static var musicCustomEmoji: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.musicCustomEmoji")
-            }
-
-            /// Enter one or more emoji for the background pattern
-            public static var musicCustomEmojiHint: Swift.String {
-                return GGLocalization.shared.string("appearance.profile.musicCustomEmojiHint")
             }
 
             /// Profile track display
@@ -1634,7 +1594,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.musicDisplayLarge")
             }
 
-            /// Works in both classic profiles and Profile v2⏎Shows album artwork, background style and playback animation
+            /// Works in both classic profiles and Profile v2⏎Shows album artwork, background style and audio-reactive animation
             public static var musicFooter: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.musicFooter")
             }
@@ -1669,7 +1629,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.musicPatternAuto")
             }
 
-            /// Custom emoji
+            /// Custom icon
             public static var musicPatternCustom: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.musicPatternCustom")
             }
@@ -8693,6 +8653,31 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.menu.disableStoryCameraSwipeInfo")
             }
 
+            /// dock mini player playlist animation size tabbar
+            public static var dockKeywords: Swift.String {
+                return GGLocalization.shared.string("interface.menu.dockKeywords")
+            }
+
+            /// Dock Mini-Player
+            public static var dockMiniPlayer: Swift.String {
+                return GGLocalization.shared.string("interface.menu.dockMiniPlayer")
+            }
+
+            /// Floating player above the dock bar with smooth scroll collapse
+            public static var dockMiniPlayerInfo: Swift.String {
+                return GGLocalization.shared.string("interface.menu.dockMiniPlayerInfo")
+            }
+
+            /// Standard Dock Size
+            public static var dockStandardSize: Swift.String {
+                return GGLocalization.shared.string("interface.menu.dockStandardSize")
+            }
+
+            /// Keeps the dock bar at its default size
+            public static var dockStandardSizeInfo: Swift.String {
+                return GGLocalization.shared.string("interface.menu.dockStandardSizeInfo")
+            }
+
             /// Emoji Tab First
             public static var emojiTabFirst: Swift.String {
                 return GGLocalization.shared.string("interface.menu.emojiTabFirst")
@@ -8881,6 +8866,36 @@ public enum GGStrings {
             /// {value}%
             public static func percent(value: Swift.String) -> Swift.String {
                 return GGLocalization.shared.format("interface.menu.percent", [("value", value)])
+            }
+
+            /// Playlist Animation
+            public static var playlistAnimation: Swift.String {
+                return GGLocalization.shared.string("interface.menu.playlistAnimation")
+            }
+
+            /// Fluid Spring
+            public static var playlistAnimationMorph: Swift.String {
+                return GGLocalization.shared.string("interface.menu.playlistAnimationMorph")
+            }
+
+            /// Standard Telegram
+            public static var playlistAnimationTelegram: Swift.String {
+                return GGLocalization.shared.string("interface.menu.playlistAnimationTelegram")
+            }
+
+            /// Playlist Size
+            public static var playlistSize: Swift.String {
+                return GGLocalization.shared.string("interface.menu.playlistSize")
+            }
+
+            /// Compact
+            public static var playlistSizeCompact: Swift.String {
+                return GGLocalization.shared.string("interface.menu.playlistSizeCompact")
+            }
+
+            /// Standard (Full Screen)
+            public static var playlistSizeStandard: Swift.String {
+                return GGLocalization.shared.string("interface.menu.playlistSizeStandard")
             }
 
             /// {value} pt
@@ -9845,11 +9860,6 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.root.developer")
             }
 
-            /// Rework by @Fuilex
-            public static var footer: Swift.String {
-                return GGLocalization.shared.string("menu.root.footer")
-            }
-
             /// Forum
             public static var forum: Swift.String {
                 return GGLocalization.shared.string("menu.root.forum")
@@ -10088,7 +10098,7 @@ public enum GGStrings {
                     return GGLocalization.shared.string("menu.tab.appearance.panels")
                 }
 
-                /// Tab bar, input field and quick buttons
+                /// Tab bar, dock player, input field and quick buttons
                 public static var panelsInfo: Swift.String {
                     return GGLocalization.shared.string("menu.tab.appearance.panelsInfo")
                 }
@@ -10098,7 +10108,7 @@ public enum GGStrings {
                     return GGLocalization.shared.string("menu.tab.appearance.profileMusic")
                 }
 
-                /// Track card, backgrounds, animations and Beta dock player
+                /// Track card, backgrounds, gift icons and audio animations
                 public static var profileMusicInfo: Swift.String {
                     return GGLocalization.shared.string("menu.tab.appearance.profileMusicInfo")
                 }
@@ -10567,6 +10577,11 @@ public enum GGStrings {
 
     public enum NickBadge {
         public enum Bulletin {
+            /// {name}, GhostGram v2 Developer (@Fuilex)
+            public static func developer(name: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("nickBadge.bulletin.developer", [("name", name)])
+            }
+
             /// This person
             public static var someone: Swift.String {
                 return GGLocalization.shared.string("nickBadge.bulletin.someone")
@@ -10666,6 +10681,11 @@ public enum GGStrings {
             /// Active
             public static var active: Swift.String {
                 return GGLocalization.shared.string("nickBadge.status.active")
+            }
+
+            /// Developer
+            public static var developer: Swift.String {
+                return GGLocalization.shared.string("nickBadge.status.developer")
             }
 
             /// None
@@ -11569,16 +11589,6 @@ public enum GGStrings {
                 return GGLocalization.shared.string("sideloadPush.menu.deliveryTarget")
             }
 
-            /// Hide Message Preview
-            public static var hidePreview: Swift.String {
-                return GGLocalization.shared.string("sideloadPush.menu.hidePreview")
-            }
-
-            /// Show only a generic alert without message text
-            public static var hidePreviewInfo: Swift.String {
-                return GGLocalization.shared.string("sideloadPush.menu.hidePreviewInfo")
-            }
-
             /// Notify for Channels
             public static var includeChannels: Swift.String {
                 return GGLocalization.shared.string("sideloadPush.menu.includeChannels")
@@ -11669,9 +11679,24 @@ public enum GGStrings {
                 return GGLocalization.shared.string("sideloadPush.menu.showAvatars")
             }
 
-            /// Show Sender Name in Groups
+            /// Show Message Text
+            public static var showMessageText: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.showMessageText")
+            }
+
+            /// Display the actual message text or media preview in notifications
+            public static var showMessageTextInfo: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.showMessageTextInfo")
+            }
+
+            /// Show Sender Name
             public static var showSenderName: Swift.String {
                 return GGLocalization.shared.string("sideloadPush.menu.showSenderName")
+            }
+
+            /// Display chat title and sender name in notifications
+            public static var showSenderNameInfo: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.showSenderNameInfo")
             }
 
             /// Notification Sound

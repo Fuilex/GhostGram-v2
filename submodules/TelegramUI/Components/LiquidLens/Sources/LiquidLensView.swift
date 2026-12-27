@@ -181,10 +181,36 @@ public final class LiquidLensView: UIView {
     public let contentView: UIView
     private let restingBackgroundView: RestingBackgroundView
 
+    private var dockSelectionOpacity: CGFloat = 1.0
+
     /// A dock morph keeps the original glass and fades just its selection highlight.
     public func setDockSelectionOpacity(_ opacity: CGFloat) {
-        self.restingBackgroundView.alpha = opacity
-        self.legacySelectionView?.alpha = opacity
+        self.dockSelectionOpacity = opacity
+        let baseAlpha: CGFloat
+        if let params = self.params {
+            let isLifted = self.lensView != nil ? self.isLensLifted : params.isLifted
+            baseAlpha = (isLifted || params.isCollapsed) ? 0.0 : 1.0
+        } else {
+            baseAlpha = 1.0
+        }
+        self.restingBackgroundView.alpha = baseAlpha * opacity
+        self.legacySelectionView?.alpha = baseAlpha * opacity
+    }
+
+    /// Clears carried velocity and pending flex/position keyframes when a dock morph ends,
+    /// preventing the selection pill from twitching or blinking after expansion.
+    public func resetDockLensMotion() {
+        self.immediateLensPositions.removeAll()
+        self.lensPlan = nil
+        self.lensSegment = nil
+        if let lensView = self.lensView {
+            lensView.layer.removeAnimation(forKey: "liquidLensPosition")
+            lensView.layer.removeAnimation(forKey: "liquidLensFlex")
+            lensView.layer.transform = CATransform3DIdentity
+        }
+        self.punchoutView.layer.removeAnimation(forKey: "liquidLensPosition")
+        self.punchoutView.layer.removeAnimation(forKey: "liquidLensFlex")
+        self.punchoutView.layer.transform = CATransform3DIdentity
     }
     /// Cuts `contentView` where the lens is, so that what lies under the glass shows only as the lens's lifted content.
     /// UIKit's own punch-out follows the lens layer's rect through a match-move animation, not the glass UIKit lays out
@@ -798,7 +824,7 @@ public final class LiquidLensView: UIView {
             
             legacySelectionView.tintColor = UIColor(white: params.isDark ? 1.0 : 0.0, alpha: params.isDark ? 0.1 : 0.075)
             transition.setFrame(view: legacySelectionView, frame: effectiveLensFrame)
-            transition.setAlpha(view: legacySelectionView, alpha: params.isCollapsed ? 0.0 : 1.0)
+            transition.setAlpha(view: legacySelectionView, alpha: (params.isCollapsed ? 0.0 : 1.0) * self.dockSelectionOpacity)
         }
 
         transition.setFrame(view: self.restingBackgroundView, frame: CGRect(origin: CGPoint(), size: params.size))
@@ -813,6 +839,6 @@ public final class LiquidLensView: UIView {
             return
         }
         let isLifted = self.lensView != nil ? self.isLensLifted : params.isLifted
-        transition.setAlpha(view: self.restingBackgroundView, alpha: (isLifted || params.isCollapsed) ? 0.0 : 1.0)
+        transition.setAlpha(view: self.restingBackgroundView, alpha: ((isLifted || params.isCollapsed) ? 0.0 : 1.0) * self.dockSelectionOpacity)
     }
 }
