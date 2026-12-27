@@ -58,7 +58,7 @@ enum GGRestrictionHandlers {
         })
 
         GGChatScreenHooks.showsAdMessages.register({ _, _ in
-            return (GGLocalPremium.enabled.value || GGMessagesSettings.blockAds.value) ? false : nil
+            return (GGLocalPremium.noAdsEnabled || GGMessagesSettings.blockAds.value) ? false : nil
         })
 
         GGRestrictionHooks.peerRestriction.register({ _ in

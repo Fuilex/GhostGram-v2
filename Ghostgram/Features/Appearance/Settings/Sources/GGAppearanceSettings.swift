@@ -148,6 +148,11 @@ public enum GGAppearanceSettings {
 
     /// On by default, as Swiftgram's `showProfileId` (W6-SGD, owner's decision 2026-10-29).
     public static let localPremium = GGLocalPremium.enabled
+    public static var localPremiumBadgeEnabled: Bool { return GGLocalPremium.badgeEnabled }
+    public static var localPremiumIconsEnabled: Bool { return GGLocalPremium.iconsEnabled }
+    public static var localPremiumAvatarsEnabled: Bool { return GGLocalPremium.avatarsEnabled }
+    public static var localPremiumHdStoriesEnabled: Bool { return GGLocalPremium.hdStoriesEnabled }
+    public static var localPremiumFoldersEnabled: Bool { return GGLocalPremium.foldersEnabled }
     public static let profileShowId = GGSetting<Bool>("appearance.profile.showId", default: true)
     public static let profileShowDataCenter = GGSetting<Bool>("appearance.profile.showDataCenter", default: false)
     /// On by default: Swiftgram's `showCreationDate` is on, and its «mutual contact» and «joined» rows
@@ -176,6 +181,8 @@ public enum GGAppearanceSettings {
     public static let profileMusicAnimation = GGSetting<String>("appearance.profile.musicAnimation", default: "equalizer")
     /// Beta: Qiwi Spotify-style dock bar mini-player + spring player open animation.
     public static let dockMiniPlayerBeta = GGSetting<Bool>("appearance.beta.dockMiniPlayer", default: false)
+    /// Keep the bottom dock bar at Qiwi Spotify's fixed standard size (on by default; turn off to let size vary).
+    public static let dockStandardSize = GGSetting<Bool>("appearance.beta.dockStandardSize", default: true)
 
     /// Touches every declaration so the registry knows them before export, search and migrations.
     public static func declare() {
@@ -245,6 +252,14 @@ public enum GGAppearanceSettings {
         let _ = GGAppearanceSettings.snowIntensity
         let _ = GGAppearanceSettings.snowHideInChats
         let _ = GGAppearanceSettings.localPremium
+        let _ = GGLocalPremium.profileBadge
+        let _ = GGLocalPremium.appIcons
+        let _ = GGLocalPremium.avatarExtras
+        let _ = GGLocalPremium.hdStories
+        let _ = GGLocalPremium.folders
+        let _ = GGLocalPremium.bioLinks
+        let _ = GGLocalPremium.hideAdsAndOffers
+        let _ = GGLocalPremium.hideNewsFeed
         let _ = GGAppearanceSettings.profileShowId
         let _ = GGAppearanceSettings.profileShowDataCenter
         let _ = GGAppearanceSettings.profileShowDates
@@ -262,6 +277,7 @@ public enum GGAppearanceSettings {
         let _ = GGAppearanceSettings.profileMusicGradientColor2
         let _ = GGAppearanceSettings.profileMusicAnimation
         let _ = GGAppearanceSettings.dockMiniPlayerBeta
+        let _ = GGAppearanceSettings.dockStandardSize
     }
 }
 

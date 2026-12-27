@@ -1,5 +1,6 @@
 import Foundation
 import TelegramCore
+import GGCore
 
 public let newsFeedAppConfigurationKey = "news_feed"
 
@@ -37,7 +38,7 @@ public func newsFeedAccess(appConfiguration: AppConfiguration) -> NewsFeedAccess
 /// `premium` with Telegram Premium, `disabled` never, and never without a known `news_feed` (missing, another type, an
 /// unknown string). `apiIsAvailable` is a parameter only so tests can pin the app-config rule in either build.
 public func isNewsFeedEnabled(appConfiguration: AppConfiguration, isPremium: Bool, apiIsAvailable: Bool = newsFeedApiIsAvailable) -> Bool {
-    guard apiIsAvailable else {
+    guard apiIsAvailable, !GGLocalPremium.hideNewsFeed.value else {
         return false
     }
     switch newsFeedAccess(appConfiguration: appConfiguration) {

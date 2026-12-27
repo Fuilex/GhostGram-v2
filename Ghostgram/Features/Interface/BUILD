@@ -61,6 +61,12 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+filegroup(
+    name = "GhostLightAppIcon",
+    srcs = glob(["Assets/AppIcons/GhostLight.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
 swift_library(
     name = "GGInterface",
     module_name = "GGInterface",

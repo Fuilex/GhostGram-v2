@@ -4,6 +4,23 @@ import SwiftSignalKit
 /// Local presentation only. The API flags and stored user records always retain server values.
 public enum GGLocalPremium {
     public static let enabled = GGSetting<Bool>("appearance.profile.localPremium", default: false)
+    public static let profileBadge = GGSetting<Bool>("appearance.profile.localPremium.badge", default: true)
+    public static let appIcons = GGSetting<Bool>("appearance.profile.localPremium.icons", default: true)
+    public static let avatarExtras = GGSetting<Bool>("appearance.profile.localPremium.avatars", default: true)
+    public static let hdStories = GGSetting<Bool>("appearance.profile.localPremium.hdStories", default: true)
+    public static let folders = GGSetting<Bool>("appearance.profile.localPremium.folders", default: true)
+    public static let bioLinks = GGSetting<Bool>("appearance.profile.localPremium.bioLinks", default: true)
+    public static let hideAdsAndOffers = GGSetting<Bool>("appearance.profile.localPremium.noAds", default: true)
+    public static let hideNewsFeed = GGSetting<Bool>("appearance.profile.localPremium.hideNews", default: true)
+
+    public static var badgeEnabled: Bool { return self.enabled.value && self.profileBadge.value }
+    public static var iconsEnabled: Bool { return self.enabled.value && self.appIcons.value }
+    public static var avatarsEnabled: Bool { return self.enabled.value && self.avatarExtras.value }
+    public static var hdStoriesEnabled: Bool { return self.enabled.value && self.hdStories.value }
+    public static var foldersEnabled: Bool { return self.enabled.value && self.folders.value }
+    public static var bioLinksEnabled: Bool { return self.enabled.value && self.bioLinks.value }
+    public static var noAdsEnabled: Bool { return self.enabled.value && self.hideAdsAndOffers.value }
+
     private static let lock = NSLock()
     private static var accounts: [Int64: Int] = [:]
 
@@ -30,7 +47,7 @@ public enum GGLocalPremium {
         self.lock.lock()
         let ownAccount = self.accounts[id] != nil
         self.lock.unlock()
-        return ownAccount && self.enabled.value
+        return ownAccount && self.enabled.value && self.profileBadge.value
     }
 }
 

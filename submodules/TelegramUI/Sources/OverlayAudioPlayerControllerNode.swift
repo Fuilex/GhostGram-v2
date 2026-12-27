@@ -58,17 +58,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     private let title = ComponentView<Empty>()
     
     private var floatingHeaderOffset: CGFloat?
-    weak var dockSource: GGDockMiniPlayerOverlay? {
-        didSet { self.updateDockBackdrop() }
-    }
-
-    private func updateDockBackdrop() {
-        // The list and the floating controls have transparent regions. The mask must
-        // reveal an opaque surface even when the last spring sample has settled.
-        if self.dockSource != nil {
-            self.containerContainingNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(1)
-        }
-    }
+    weak var dockSource: GGDockMiniPlayerOverlay?
     private var dockOrigin: CGRect = .zero
     private let dockMask = CAShapeLayer()
     private var ggSpringLink: SharedDisplayLinkDriver.Link?
@@ -770,7 +760,6 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     
     func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
-        self.updateDockBackdrop()
         
         self.historyBackgroundContentNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.itemModalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
         self.historyFrameLeftOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
@@ -936,6 +925,9 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     }
     
     private func updateContainerContainingNodeTransform(transition: ContainedViewLayoutTransition) {
+        if self.ggSpringLink != nil {
+            return
+        }
         guard let layout = self.validLayout else {
             return
         }
@@ -1212,10 +1204,18 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         self.ggSpringLink = nil
         self.ggSpringCompletion = completion
 
-        if let source = self.dockSource, opening || self.dockOrigin.isEmpty {
-            self.dockOrigin = source.transitionFrame(in: self.view)
+        if !opening {
+            var bounds = self.contentNode.bounds
+            bounds.origin.y = 0.0
+            self.contentNode.bounds = bounds
         }
-        let initialPos = self.ggSpring?.position ?? (opening ? 0 : 1)
+        if let source = self.dockSource, self.bounds.width > 0.0 {
+            let liveFrame = source.transitionFrame(in: self.view)
+            if liveFrame.width > 20.0 && liveFrame.height > 20.0 {
+                self.dockOrigin = liveFrame
+            }
+        }
+        let initialPos = self.ggSpring?.position ?? (opening ? 0.0 : 1.0)
         let targetPos: Double = opening ? 1.0 : 0.0
         let response = opening ? GGSpring1D.openResponse : GGSpring1D.closeResponse
         let damping = opening ? GGSpring1D.openDamping : GGSpring1D.closeDamping
@@ -1239,10 +1239,14 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
                 if opening {
                     self.containerContainingNode.layer.mask = nil
                     self.containerContainingNode.layer.sublayerTransform = CATransform3DIdentity
+                    self.contentNode.layer.transform = CATransform3DIdentity
                     self.contentNode.layer.cornerRadius = 0.0
                     self.contentNode.layer.masksToBounds = false
                     self.contentNode.alpha = 1.0
                     self.dimNode.alpha = 1.0
+                    self.updateContainerContainingNodeTransform(transition: .immediate)
+                } else {
+                    self.dockSource?.setPlaylistProgress(0.0)
                 }
                 let done = self.ggSpringCompletion
                 self.ggSpringCompletion = nil
@@ -1252,24 +1256,51 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     }
 
     private func applyGGSpringProgress(_ rawP: CGFloat) {
-        let p = max(0.0, min(1.08, rawP))
         let full = self.bounds
-        let start = self.dockOrigin.isEmpty ? full : self.dockOrigin
-        let centerX = start.midX + (full.midX - start.midX) * p
-        let centerY = start.midY + (full.midY - start.midY) * p
-        let width = start.width + (full.width - start.width) * p
-        let height = start.height + (full.height - start.height) * p
-        let rect = CGRect(x: centerX - width / 2, y: centerY - height / 2, width: width, height: height)
+        guard full.width > 0.0, full.height > 0.0 else {
+            return
+        }
+        let p = max(0.0, min(1.06, rawP))
+        let clampedP = max(0.0, min(1.0, p))
+        let sheetTop: CGFloat
+        if self.historyFrameNode.frame.height > 0.0 && self.historyFrameNode.frame.minY < full.height - 60.0 {
+            sheetTop = max(0.0, min(self.historyFrameNode.frame.minY, self.controlsNode.frame.minY))
+        } else {
+            sheetTop = max(self.validLayout?.safeInsets.top ?? 0.0, full.height * 0.35)
+        }
+        let sheetFrame = CGRect(x: 0.0, y: sheetTop, width: full.width, height: max(120.0, full.height - sheetTop))
+        let start: CGRect
+        if self.dockOrigin.width > 20.0 && self.dockOrigin.height > 20.0 {
+            start = self.dockOrigin
+        } else {
+            start = CGRect(x: 14.0, y: full.height - 120.0, width: full.width - 28.0, height: 48.0)
+        }
+        let x = start.minX + (sheetFrame.minX - start.minX) * p
+        let y = start.minY + (sheetFrame.minY - start.minY) * p
+        let width = max(24.0, start.width + (sheetFrame.width - start.width) * p)
+        let height = max(24.0, start.height + (sheetFrame.height - start.height) * p)
+        let rect = CGRect(x: x, y: y, width: width, height: height)
+        let cornerRadius = max(0.0, (start.height * 0.5) * (1.0 - clampedP) + 22.0 * clampedP)
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let container = self.containerContainingNode.layer
+        container.transform = CATransform3DIdentity
         self.dockMask.frame = container.bounds
-        self.dockMask.path = UIBezierPath(roundedRect: rect, cornerRadius: 24 * max(0, 1 - p)).cgPath
-        if container.mask !== self.dockMask { container.mask = self.dockMask }
-        container.sublayerTransform = CATransform3DMakeTranslation(centerX - full.midX, centerY - full.midY, 0)
-        self.contentNode.alpha = GGSpring1D.smoothstep(0.10, 0.60, p)
-        self.dimNode.alpha = GGSpring1D.smoothstep(0, 0.58, p)
-        self.dockSource?.setPlaylistProgress(p)
+        self.dockMask.path = UIBezierPath(roundedRect: rect, cornerRadius: cornerRadius).cgPath
+        if container.mask !== self.dockMask {
+            container.mask = self.dockMask
+        }
+        container.sublayerTransform = CATransform3DIdentity
+        let scale = 0.92 + 0.08 * clampedP
+        let dx = rect.midX - sheetFrame.midX
+        let dy = rect.maxY - sheetFrame.maxY
+        var contentTransform = CATransform3DMakeTranslation(dx, dy, 0.0)
+        contentTransform = CATransform3DScale(contentTransform, scale, scale, 1.0)
+        self.contentNode.layer.transform = contentTransform
+        self.contentNode.alpha = GGSpring1D.smoothstep(0.04, 0.42, clampedP)
+        self.dimNode.alpha = GGSpring1D.smoothstep(0.0, 0.58, clampedP)
+        self.dockSource?.setPlaylistProgress(clampedP)
         CATransaction.commit()
     }
     

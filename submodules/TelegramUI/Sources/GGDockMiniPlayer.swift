@@ -220,8 +220,10 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     private let progressFill = UIView()
 
     private var settingDisposable: Disposable?
+    private var dockSizeDisposable: Disposable?
     private var mediaStateDisposable: Disposable?
     private var themeDisposable: Disposable?
+    private var playlistPreloadDisposable: Disposable?
     private var displayLink: SharedDisplayLinkDriver.Link?
 
     private var isEnabled = false
@@ -329,8 +331,10 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
     deinit {
         self.settingDisposable?.dispose()
+        self.dockSizeDisposable?.dispose()
         self.mediaStateDisposable?.dispose()
         self.themeDisposable?.dispose()
+        self.playlistPreloadDisposable?.dispose()
         self.displayLink?.invalidate()
     }
 
@@ -340,6 +344,9 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         }
         for button in [self.activeTab, self.settingsTab] where button.alpha > 0.5 && button.frame.contains(point) {
             return button
+        }
+        guard self.pillHost.alpha > 0.05, self.pillHost.isUserInteractionEnabled else {
+            return nil
         }
         let local = self.convert(point, to: self.pillHost)
         if self.pillHost.bounds.contains(local) {
@@ -370,6 +377,15 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             if changed {
                 self.rootController?.chatListController?.requestLayout(transition: .animated(duration: 0.25, curve: .spring))
             }
+        })
+
+        self.bar?.setStandardDockSize(GGAppearanceSettings.dockStandardSize.value)
+        self.dockSizeDisposable = (GGAppearanceSettings.dockStandardSize.signal
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] enabled in
+            guard let self else { return }
+            self.bar?.setStandardDockSize(enabled)
+            self.layoutPill()
         })
 
         self.mediaStateDisposable = (self.context.sharedContext.mediaManager.globalMediaPlayerState
@@ -881,36 +897,61 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             )
             self.window?.endEditing(true)
             (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
-            playerController.navigationPresentation = .flatModal
-            nav.pushViewController(playerController)
+            self.context.sharedContext.mainWindow?.present(playerController, on: .root)
             return
         }
 
         if let itemId = current.state.item.id as? PeerMessagesMediaPlaylistItemId,
            let playlistLocation = current.state.playlistLocation as? PeerMessagesPlaylistLocation {
-            let chatLocation: ChatLocation
-            let resolvedPlaylistLocation: SharedMediaPlaylistLocation?
             switch playlistLocation {
-            case let .messages(loc, _, _):
-                chatLocation = loc
-                resolvedPlaylistLocation = nil
+            case let .messages(chatLocation, _, _):
+                let signal = self.context.sharedContext.messageFromPreloadedChatHistoryViewForLocation(
+                    id: itemId.messageId,
+                    location: ChatHistoryLocationInput(
+                        content: .InitialSearch(subject: MessageHistoryInitialSearchSubject(location: .id(itemId.messageId)), count: 60, highlight: true, setupReply: false),
+                        id: 0
+                    ),
+                    context: controllerContext,
+                    chatLocation: chatLocation,
+                    subject: nil,
+                    chatLocationContextHolder: Atomic<ChatLocationContextHolder?>(value: nil),
+                    tag: .tag(EngineMessage.Tags.music)
+                )
+                self.playlistPreloadDisposable?.dispose()
+                self.playlistPreloadDisposable = (signal
+                |> filter { $0.0 != nil }
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { [weak self, weak nav] _ in
+                    guard let self, let nav else {
+                        return
+                    }
+                    let playerController = self.context.sharedContext.makeOverlayAudioPlayerController(
+                        context: controllerContext,
+                        chatLocation: chatLocation,
+                        type: .music,
+                        initialMessageId: itemId.messageId,
+                        initialOrder: current.state.order,
+                        playlistLocation: nil,
+                        parentNavigationController: nav
+                    )
+                    self.window?.endEditing(true)
+                    (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                    self.context.sharedContext.mainWindow?.present(playerController, on: .root)
+                })
             default:
-                chatLocation = .peer(id: itemId.messageId.peerId)
-                resolvedPlaylistLocation = playlistLocation
+                let playerController = self.context.sharedContext.makeOverlayAudioPlayerController(
+                    context: controllerContext,
+                    chatLocation: .peer(id: itemId.messageId.peerId),
+                    type: .music,
+                    initialMessageId: itemId.messageId,
+                    initialOrder: current.state.order,
+                    playlistLocation: playlistLocation,
+                    parentNavigationController: nav
+                )
+                self.window?.endEditing(true)
+                (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                self.context.sharedContext.mainWindow?.present(playerController, on: .root)
             }
-            let playerController = self.context.sharedContext.makeOverlayAudioPlayerController(
-                context: controllerContext,
-                chatLocation: chatLocation,
-                type: .music,
-                initialMessageId: itemId.messageId,
-                initialOrder: current.state.order,
-                playlistLocation: resolvedPlaylistLocation,
-                parentNavigationController: nav
-            )
-            self.window?.endEditing(true)
-            (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
-            playerController.navigationPresentation = .flatModal
-            nav.pushViewController(playerController)
         }
     }
 }

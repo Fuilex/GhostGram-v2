@@ -103,7 +103,11 @@ func ggRegisterBuiltInRows() {
             },
             icon: link.icon,
             kind: .action({ menuContext in
-                menuContext.openTelegramLink(url)
+                if url.hasPrefix("https://t.me/") {
+                    menuContext.openTelegramLink(url)
+                } else {
+                    menuContext.context.sharedContext.applicationBindings.openUrl(url)
+                }
             }),
             label: { _ in
                 return username

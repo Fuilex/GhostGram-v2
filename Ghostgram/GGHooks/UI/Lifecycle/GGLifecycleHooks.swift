@@ -27,6 +27,22 @@ public enum GGLifecycleHooks {
     /// local keep-alive mode). Presence stays offline (`shouldKeepOnlinePresence` untouched).
     public static let keepsBackgroundConnection = GGHookPoint<() -> Bool>("lifecycle.keepsBackgroundConnection")
 
+    /// Policy: automatically clear delivered local Keep-Alive notifications when their messages
+    /// are marked read (on this device or synced from another device).
+    public static let autoClearLocalNotifications = GGHookPoint<() -> Bool>("lifecycle.autoClearLocalNotifications")
+
+    public static func shouldAutoClearLocalNotifications() -> Bool {
+        if GGLifecycleHooks.autoClearLocalNotifications.handlers.isEmpty {
+            return true
+        }
+        for handler in GGLifecycleHooks.autoClearLocalNotifications.handlers {
+            if !handler() {
+                return false
+            }
+        }
+        return true
+    }
+
     /// Policy: suppress native Telegram APNs token registration (and actively unregister any
     /// previously registered APNs token on Telegram's server) while Sideload Push handles
     /// notifications, preventing undecryptable "You have a new message" APNs fallback spam.

@@ -21,6 +21,7 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
     private(set) weak var parentNavigationController: NavigationController?
     
     private var animatedIn = false
+    private var isDismissing = false
     
     private var controllerNode: OverlayAudioPlayerControllerNode {
         return self.displayNode as! OverlayAudioPlayerControllerNode
@@ -260,17 +261,23 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
         
         if !self.animatedIn {
             self.animatedIn = true
-            self.controllerNode.animateIn()
             self.controllerNode.alpha = 1
+            self.controllerNode.animateIn()
         }
     }
     
     override public func dismiss(completion: (() -> Void)? = nil) {
+        if self.isDismissing {
+            return
+        }
+        self.isDismissing = true
         self.controllerNode.animateOut(completion: { [weak self] in
-            if let _ = self?.navigationController {
-                self?.dismiss(animated: false, completion: nil)
-            } else {
-                self?.presentingViewController?.dismiss(animated: false, completion: nil)
+            if let strongSelf = self {
+                if let _ = strongSelf.navigationController {
+                    strongSelf.dismiss(animated: false, completion: nil)
+                } else {
+                    strongSelf.presentingViewController?.dismiss(animated: false, completion: nil)
+                }
             }
             completion?()
         })

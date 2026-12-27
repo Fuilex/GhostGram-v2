@@ -92,7 +92,7 @@ extension ProfileSnapshot {
         }
 
         let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
-        let localPremium = user.id == context.account.peerId && GGAppearanceSettings.localPremium.value
+        let localPremium = user.id == context.account.peerId && GGAppearanceSettings.localPremiumBadgeEnabled
         let badges = profileBadges(
             isVerified: peer.isVerified,
             isFake: peer.isFake,

@@ -12,6 +12,7 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//Ghostgram/GGCore:GGCore",
         "//submodules/TelegramCore:TelegramCore",
     ],
     visibility = [

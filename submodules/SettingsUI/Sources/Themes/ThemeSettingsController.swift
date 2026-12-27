@@ -510,7 +510,7 @@ private func themeSettingsControllerEntries(
     
     if availableAppIcons.count > 1 { // GHOST: Ghostgram ships one icon (the ghost) — nothing to choose, no picker
         entries.append(.iconHeader(presentationData.theme, strings.Appearance_AppIcon.uppercased()))
-        entries.append(.iconItem(presentationData.theme, presentationData.strings, availableAppIcons, isPremium || GGAppearanceSettings.localPremium.value, currentAppIconName))
+        entries.append(.iconItem(presentationData.theme, presentationData.strings, availableAppIcons, isPremium || GGAppearanceSettings.localPremiumIconsEnabled, currentAppIconName))
     }
     
     entries.append(.otherHeader(presentationData.theme, strings.Appearance_Other.uppercased()))
@@ -569,7 +569,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
     }
     
     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
-    if (premiumConfiguration.isPremiumDisabled || context.account.testingEnvironment) && !GGAppearanceSettings.localPremium.value {
+    if (premiumConfiguration.isPremiumDisabled || context.account.testingEnvironment) && !GGAppearanceSettings.localPremiumIconsEnabled {
         appIcons = appIcons.filter { !$0.isPremium } 
     }
     
@@ -667,7 +667,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
         |> deliverOnMainQueue).start(next: { peer in
             let isPremium = peer?.isPremium ?? false
-            if icon.isPremium && !isPremium && !GGAppearanceSettings.localPremium.value {
+            if icon.isPremium && !isPremium && !GGAppearanceSettings.localPremiumIconsEnabled {
                 var replaceImpl: ((ViewController) -> Void)?
                 let controller = PremiumDemoScreen(context: context, subject: .appIcons, source: .other, action: {
                     let controller = PremiumIntroScreen(context: context, source: .appIcons)

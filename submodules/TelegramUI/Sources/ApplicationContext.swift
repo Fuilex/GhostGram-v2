@@ -33,6 +33,7 @@ import AttachmentUI
 import MinimizedContainer
 import BrowserUI
 import NewsFeedSupport
+import GGCore
 import GGFeaturesShared // GHOST: Swiftgram-parity settings (W5-SG)
 
 final class UnauthorizedApplicationContext {
@@ -839,9 +840,17 @@ final class AuthorizedApplicationContext {
             return peer?.isPremium ?? false
         }
         |> distinctUntilChanged
-        self.showNewsTabDisposable = (combineLatest(context.appConfiguration, isPremiumSignal)
-        |> map { appConfiguration, isPremium -> Bool in
-            return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isPremium)
+        self.showNewsTabDisposable = (combineLatest(
+            context.appConfiguration,
+            isPremiumSignal,
+            GGLocalPremium.enabled.signal |> distinctUntilChanged,
+            GGLocalPremium.hideNewsFeed.signal |> distinctUntilChanged
+        )
+        |> map { appConfiguration, isPremium, localPremium, hideNews -> Bool in
+            if hideNews {
+                return false
+            }
+            return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isPremium || localPremium)
         }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] value in

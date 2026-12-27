@@ -1014,9 +1014,22 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             self.window?.rootViewController?.dismiss(animated: true, completion: nil)
         }, getAvailableAlternateIcons: {
             if #available(iOS 10.3, *) {
-                // GHOST: client branding — only Ghostgram's ghost; Telegram's icons and the duck are not shipped (owner, 2026-10-27, 2026-10-28)
-                let icons = [PresentationAppIcon(name: "Ghost", imageName: "GhostgramIcon@3x", isDefault: true)]
-                return icons
+                return [
+                    PresentationAppIcon(name: "Ghost", imageName: "GhostgramIcon@3x", isDefault: true),
+                    PresentationAppIcon(name: "GhostLight", imageName: "GhostgramLightIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "BlueClassicIcon", imageName: "BlueClassicIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "BlueFilledIcon", imageName: "BlueFilledIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "BlackClassicIcon", imageName: "BlackClassicIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "BlackFilledIcon", imageName: "BlackFilledIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "WhiteFilledIcon", imageName: "WhiteFilledIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "New1", imageName: "New1@3x", isDefault: false),
+                    PresentationAppIcon(name: "New2", imageName: "New2@3x", isDefault: false),
+                    PresentationAppIcon(name: "Premium", imageName: "Premium@3x", isDefault: false, isPremium: true),
+                    PresentationAppIcon(name: "PremiumBlack", imageName: "PremiumBlack@3x", isDefault: false, isPremium: true),
+                    PresentationAppIcon(name: "PremiumTurbo", imageName: "PremiumTurbo@3x", isDefault: false, isPremium: true)
+                ]
             } else {
                 return []
             }

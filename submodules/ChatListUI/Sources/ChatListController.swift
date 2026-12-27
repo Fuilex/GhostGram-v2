@@ -2013,7 +2013,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             )
             |> map { setting, peer -> Bool in
                 let isPremium = peer?.isPremium ?? false
-                return setting && (isPremium || GGAppearanceSettings.localPremium.value)
+                return setting && (isPremium || GGAppearanceSettings.localPremiumHdStoriesEnabled)
             }
             |> distinctUntilChanged
             
@@ -3965,7 +3965,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             
             let isPremium = peerView.peers[peerView.peerId]?.isPremium
             strongSelf.isPremium = isPremium ?? false
-            let localFolders = GGAppearanceSettings.localPremium.value
+            let localFolders = GGAppearanceSettings.localPremiumFoldersEnabled
             
             let (_, items) = countAndFilterItems
             var filterItems: [ChatListFilterTabEntry] = []

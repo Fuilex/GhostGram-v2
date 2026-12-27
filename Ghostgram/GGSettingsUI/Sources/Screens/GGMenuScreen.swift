@@ -104,8 +104,9 @@ final class GGMenuScreenArguments {
     }
 }
 
-/// The project's public chats: shown on the root and in «О приложении».
+/// The project's public links: shown on the root and in «О приложении».
 let ggMenuLinks: [(id: String, url: String, username: String, icon: GGMenuIcon)] = [
+    (id: "rework", url: "https://github.com/Fuilex/GhostGram-v2", username: "@Fuilex", icon: .bundle("Chat/Context Menu/Globe")),
     (id: "channel", url: "https://t.me/ghostgrama", username: "@ghostgrama", icon: .bundle("Chat/Context Menu/Channels")),
     (id: "chat", url: "https://t.me/ghostgramchat", username: "@ghostgramchat", icon: .bundle("Chat/Context Menu/Groups")),
     (id: "forum", url: "https://t.me/ghostgramforum", username: "@ghostgramforum", icon: .bundle("Chat/Context Menu/Replies")),
@@ -114,6 +115,8 @@ let ggMenuLinks: [(id: String, url: String, username: String, icon: GGMenuIcon)]
 
 func ggMenuLinkTitle(_ id: String) -> String {
     switch id {
+    case "rework":
+        return GGStrings.Menu.Root.rework
     case "developer":
         return GGStrings.Menu.Root.developer
     case "channel":
@@ -192,7 +195,11 @@ private func ggMakeGeneratedMenuScreen(context: AccountContext, screen: GGMenuSc
             }
         case let .link(id):
             if let link = ggMenuLinks.first(where: { $0.id == id }) {
-                handle.openTelegramLink(link.url)
+                if link.url.hasPrefix("https://t.me/") {
+                    handle.openTelegramLink(link.url)
+                } else {
+                    menuContext.context.sharedContext.applicationBindings.openUrl(link.url)
+                }
             }
         case let .result(index):
             guard index < holder.results.count else {
@@ -470,8 +477,8 @@ private func ggBuildMenuEntries(screen: GGMenuScreenID, tab: GGMenuTabDescriptor
 }
 
 private func ggBuildRootEntries(menuContext: GGMenuContext, state: GGMenuScreenState, result: inout GGMenuBuildResult) {
-    // «Версия 13.0 (186)»: the build number follows the version, as on the About screen.
-    result.entries.append(GGMenuEntry(id: .header, key: GGMenuSortKey(section: 0, rank: 1, order: 0, tie: ""), section: 0, payload: .header(title: GGStrings.Menu.title, version: GGStrings.Menu.Root.version), menuContext: menuContext))
+    // «v2 13.5 (20009)»: the version and build number follow v2.
+    result.entries.append(GGMenuEntry(id: .header, key: GGMenuSortKey(section: 0, rank: 1, order: 0, tie: ""), section: 0, payload: .header(title: GGStrings.Menu.title, version: GGStrings.Menu.Root.version(version: ggAppVersionString())), menuContext: menuContext))
     result.entries.append(GGMenuEntry(id: .search, key: GGMenuSortKey(section: 1, rank: 1, order: 0, tie: ""), section: 1, payload: .search(text: state.query, placeholder: GGStrings.Menu.Root.searchPlaceholder), menuContext: menuContext))
 
     let query = state.query.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -218,7 +218,7 @@ enum InterfaceSettings {
     /// "RRGGBB" hex text/icon color; "" = automatic contrast.
     static let islandBadgeTextColor = GGSetting<String>("interface.islandBadge.textColor", default: "")
     /// Match the exact physical Dynamic Island dimensions (hidden in normal use, visible on screenshots).
-    static let islandBadgeFitIsland = GGSetting<Bool>("interface.islandBadge.fitIsland", default: false)
+    static let islandBadgeFitIsland = GGSetting<Bool>("interface.islandBadge.fitIsland", default: true)
     /// Badge size scale %, 80…160.
     static let islandBadgeScale = GGSetting<Double>("interface.islandBadge.scale", default: 115.0)
     /// Ghost logo icon scale %, 70…160.

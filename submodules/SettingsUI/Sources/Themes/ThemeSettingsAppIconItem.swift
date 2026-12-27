@@ -402,7 +402,7 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                                 case "BlackFilledIcon":
                                     name = item.strings.Appearance_AppIconFilledX
                                     bordered = false
-                                case "WhiteFilled":
+                                case "WhiteFilled", "WhiteFilledIcon":
                                     name = "⍺ White"
                                 case "New1":
                                     name = item.strings.Appearance_AppIconNew1
@@ -416,6 +416,8 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                                     name = item.strings.Appearance_AppIconTurbo
                                 case "Ghost": // GHOST: Ghostgram's app icon (W2-5)
                                     name = GGStrings.Interface.Menu.ghostIconName
+                                case "GhostLight":
+                                    name = GGStrings.Interface.Menu.ghostLightIconName
                                 default:
                                     name = icon.name
                             }

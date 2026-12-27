@@ -66,7 +66,7 @@ public final class StoryContentContextImpl: StoryContentContext {
             )
             |> map { setting, peer -> Bool in
                 let isPremium = peer?.isPremium ?? false
-                return setting && (isPremium || GGLocalPremium.enabled.value)
+                return setting && (isPremium || GGLocalPremium.hdStoriesEnabled)
             }
             |> distinctUntilChanged
             
@@ -1192,7 +1192,7 @@ public final class SingleStoryContentContextImpl: StoryContentContext {
         )
         |> map { setting, peer -> Bool in
             let isPremium = peer?.isPremium ?? false
-            return setting && (isPremium || GGLocalPremium.enabled.value)
+            return setting && (isPremium || GGLocalPremium.hdStoriesEnabled)
         }
         |> distinctUntilChanged
         
@@ -1519,7 +1519,7 @@ public final class PeerStoryListContentContextImpl: StoryContentContext {
         )
         |> map { setting, peer -> Bool in
             let isPremium = peer?.isPremium ?? false
-            return setting && (isPremium || GGLocalPremium.enabled.value)
+            return setting && (isPremium || GGLocalPremium.hdStoriesEnabled)
         }
         |> distinctUntilChanged
         
@@ -2014,7 +2014,7 @@ public func waitUntilStoryMediaPreloaded(context: AccountContext, peerId: Engine
     )
     |> map { setting, peer -> Bool in
         let isPremium = peer?.isPremium ?? false
-        return setting && (isPremium || GGLocalPremium.enabled.value)
+        return setting && (isPremium || GGLocalPremium.hdStoriesEnabled)
     }
     |> distinctUntilChanged
     
@@ -2379,7 +2379,7 @@ public final class RepostStoriesContentContextImpl: StoryContentContext {
             )
             |> map { setting, peer -> Bool in
                 let isPremium = peer?.isPremium ?? false
-                return setting && (isPremium || GGLocalPremium.enabled.value)
+                return setting && (isPremium || GGLocalPremium.hdStoriesEnabled)
             }
             |> distinctUntilChanged
             

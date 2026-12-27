@@ -1,6 +1,7 @@
 import Foundation
 import SwiftSignalKit
 import TelegramCore
+import GGHooks
 
 private let messageNotificationKeyExpr = try? NSRegularExpression(pattern: "m([-\\d]+):([-\\d]+):([-\\d]+)_?", options: [])
 
@@ -26,6 +27,17 @@ public enum NotificationManagedNotificationRequestId: Hashable {
                 guard let id = Int32(idString) else {
                     return nil
                 }
+                self = .messageId(EngineMessage.Id(peerId: EnginePeer.Id(peerId), namespace: namespace, id: id))
+                return
+            }
+        }
+        if string.hasPrefix("gg.local."), GGLifecycleHooks.shouldAutoClearLocalNotifications() {
+            let parts = string.split(separator: ".")
+            // Format: gg.local.<accountId>.<peerId>.<namespace>.<id>
+            if parts.count == 6,
+               let peerId = Int64(parts[3]),
+               let namespace = Int32(parts[4]),
+               let id = Int32(parts[5]) {
                 self = .messageId(EngineMessage.Id(peerId: EnginePeer.Id(peerId), namespace: namespace, id: id))
                 return
             }

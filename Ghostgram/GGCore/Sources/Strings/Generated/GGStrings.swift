@@ -1404,6 +1404,16 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.betaDockKeywords")
             }
 
+            /// Standard Dock Size
+            public static var betaDockStandardSize: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.betaDockStandardSize")
+            }
+
+            /// Keeps the dock bar at standard Qiwi Spotify dimensions. Turn off to resize via Tab Bar settings
+            public static var betaDockStandardSizeInfo: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.betaDockStandardSizeInfo")
+            }
+
             /// Dock Mini-Player (Beta)
             public static var betaDockToggle: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.betaDockToggle")
@@ -1474,9 +1484,54 @@ public enum GGStrings {
                 return GGLocalization.shared.string("appearance.profile.localPremium")
             }
 
+            /// Premium Avatar Tools
+            public static var localPremiumAvatars: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumAvatars")
+            }
+
+            /// Premium Badge in Profile
+            public static var localPremiumBadge: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumBadge")
+            }
+
+            /// Extended Bio & Links
+            public static var localPremiumBioLinks: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumBioLinks")
+            }
+
+            /// Extra Folders & Limits
+            public static var localPremiumFolders: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumFolders")
+            }
+
+            /// HD Stories & Options
+            public static var localPremiumHdStories: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumHdStories")
+            }
+
+            /// Hide News Section
+            public static var localPremiumHideNews: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumHideNews")
+            }
+
+            /// Hides the Telegram News feed tab and section
+            public static var localPremiumHideNewsInfo: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumHideNewsInfo")
+            }
+
+            /// Unlock Premium App Icons
+            public static var localPremiumIcons: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumIcons")
+            }
+
             /// Shows Premium and opens its settings on this device⏎Server features may still require a subscription
             public static var localPremiumInfo: Swift.String {
                 return GGLocalization.shared.string("appearance.profile.localPremiumInfo")
+            }
+
+            /// Hide Ads & Premium Promos
+            public static var localPremiumNoAds: Swift.String {
+                return GGLocalization.shared.string("appearance.profile.localPremiumNoAds")
             }
 
             /// Joined “{chat}”
@@ -7556,6 +7611,28 @@ public enum GGStrings {
     }
 
     public enum Interface {
+        public enum AppIcon {
+            /// App icon updated
+            public static var applied: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.applied")
+            }
+
+            /// Could not change the app icon
+            public static var failed: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.failed")
+            }
+
+            /// Ghostgram
+            public static var ghostgramSection: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.ghostgramSection")
+            }
+
+            /// Telegram
+            public static var telegramSection: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.telegramSection")
+            }
+        }
+
         public enum Badge {
             /// + Picture
             public static var addPicture: Swift.String {
@@ -8391,6 +8468,21 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.menu.allChatsTitleLong")
             }
 
+            /// App Icon
+            public static var appIcon: Swift.String {
+                return GGLocalization.shared.string("interface.menu.appIcon")
+            }
+
+            /// Ghostgram Dark, Light and all built-in Telegram icons
+            public static var appIconInfo: Swift.String {
+                return GGLocalization.shared.string("interface.menu.appIconInfo")
+            }
+
+            /// app icon ghost light dark telegram logo
+            public static var appIconKeywords: Swift.String {
+                return GGLocalization.shared.string("interface.menu.appIconKeywords")
+            }
+
             /// Add Telegram's Reactions After Mine
             public static var appendStandardReactions: Swift.String {
                 return GGLocalization.shared.string("interface.menu.appendStandardReactions")
@@ -8584,6 +8676,11 @@ public enum GGStrings {
             /// Ghostgram
             public static var ghostIconName: Swift.String {
                 return GGLocalization.shared.string("interface.menu.ghostIconName")
+            }
+
+            /// Ghostgram Light
+            public static var ghostLightIconName: Swift.String {
+                return GGLocalization.shared.string("interface.menu.ghostLightIconName")
             }
 
             /// {count} hidden
@@ -9708,14 +9805,19 @@ public enum GGStrings {
                 return GGLocalization.shared.string("menu.root.links")
             }
 
+            /// Rework
+            public static var rework: Swift.String {
+                return GGLocalization.shared.string("menu.root.rework")
+            }
+
             /// Search settings
             public static var searchPlaceholder: Swift.String {
                 return GGLocalization.shared.string("menu.root.searchPlaceholder")
             }
 
-            /// v2
-            public static var version: Swift.String {
-                return GGLocalization.shared.string("menu.root.version")
+            /// v2 {version}
+            public static func version(version: Swift.String) -> Swift.String {
+                return GGLocalization.shared.format("menu.root.version", [("version", version)])
             }
         }
 
@@ -9901,7 +10003,7 @@ public enum GGStrings {
                     return GGLocalization.shared.string("menu.tab.appearance.icons")
                 }
 
-                /// Custom icon packs
+                /// App icon and custom icon packs
                 public static var iconsInfo: Swift.String {
                     return GGLocalization.shared.string("menu.tab.appearance.iconsInfo")
                 }
@@ -11397,6 +11499,16 @@ public enum GGStrings {
                 return GGLocalization.shared.string("sideloadPush.menu.actionsHeader")
             }
 
+            /// Auto-Clear Read Notifications
+            public static var autoClearRead: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.autoClearRead")
+            }
+
+            /// Removes delivered notifications automatically once messages are read on this or another device
+            public static var autoClearReadInfo: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.autoClearReadInfo")
+            }
+
             /// Delivery Target
             public static var deliveryTarget: Swift.String {
                 return GGLocalization.shared.string("sideloadPush.menu.deliveryTarget")
@@ -11410,6 +11522,16 @@ public enum GGStrings {
             /// Show only a generic alert without message text
             public static var hidePreviewInfo: Swift.String {
                 return GGLocalization.shared.string("sideloadPush.menu.hidePreviewInfo")
+            }
+
+            /// Notify for Channels
+            public static var includeChannels: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.includeChannels")
+            }
+
+            /// Notify for Groups
+            public static var includeGroups: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.includeGroups")
             }
 
             /// Include Muted Chats
@@ -11447,6 +11569,11 @@ public enum GGStrings {
                 return GGLocalization.shared.string("sideloadPush.menu.notSet")
             }
 
+            /// Notification Filters & Behavior
+            public static var optionsHeader: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.optionsHeader")
+            }
+
             /// Registers a Telegram Web Push subscription (token_type = 10) pointing to your Cloudflare Worker or Node relay⏎Zero battery overhead and works even when Ghost...
             public static var relayFooter: Swift.String {
                 return GGLocalization.shared.string("sideloadPush.menu.relayFooter")
@@ -11480,6 +11607,21 @@ public enum GGStrings {
             /// Send P-256 key to your own relay to show sender and text
             public static var shareDecryptKeyInfo: Swift.String {
                 return GGLocalization.shared.string("sideloadPush.menu.shareDecryptKeyInfo")
+            }
+
+            /// Show Chat Avatars
+            public static var showAvatars: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.showAvatars")
+            }
+
+            /// Show Sender Name in Groups
+            public static var showSenderName: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.showSenderName")
+            }
+
+            /// Notification Sound
+            public static var soundEnabled: Swift.String {
+                return GGLocalization.shared.string("sideloadPush.menu.soundEnabled")
             }
 
             /// Bark Key / Target URL

@@ -6,6 +6,7 @@ import GGSettingsUI
 /// Declarative settings UI inside Settings -> Ghostgram -> More -> Sideload Push.
 enum GGSideloadPushMenu {
     static let localSection = GGMenuSectionID("sideloadPush.local")
+    static let localOptionsSection = GGMenuSectionID("sideloadPush.localOptions")
     static let relaySection = GGMenuSectionID("sideloadPush.relay")
     static let actionsSection = GGMenuSectionID("sideloadPush.actions")
 
@@ -18,6 +19,12 @@ enum GGSideloadPushMenu {
             order: 300,
             header: { GGStrings.SideloadPush.Menu.localHeader },
             footer: { _ in GGStrings.SideloadPush.Menu.localFooter }
+        ))
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
+            id: GGSideloadPushMenu.localOptionsSection,
+            screen: screen,
+            order: 350,
+            header: { GGStrings.SideloadPush.Menu.optionsHeader }
         ))
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(
             id: GGSideloadPushMenu.relaySection,
@@ -69,6 +76,59 @@ enum GGSideloadPushMenu {
                     menuContext.presentToast(ok ? GGStrings.SideloadPush.Test.scheduled : GGStrings.SideloadPush.Test.permissionDenied)
                 }
             })
+        ))
+
+        // MARK: Flexible Local Notification Options
+        let localOptions = GGSideloadPushMenu.localOptionsSection
+        let keepAliveOn: (GGMenuContext) -> Bool = { _ in GGSideloadPushSettings.localKeepAlive.value }
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.autoClearRead",
+            section: localOptions,
+            order: 100,
+            title: { GGStrings.SideloadPush.Menu.autoClearRead },
+            subtitle: { GGStrings.SideloadPush.Menu.autoClearReadInfo },
+            kind: .toggle(.global(GGSideloadPushSettings.autoClearRead)),
+            isVisible: keepAliveOn
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.showAvatars",
+            section: localOptions,
+            order: 200,
+            title: { GGStrings.SideloadPush.Menu.showAvatars },
+            kind: .toggle(.global(GGSideloadPushSettings.showAvatars)),
+            isVisible: keepAliveOn
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.showSenderName",
+            section: localOptions,
+            order: 300,
+            title: { GGStrings.SideloadPush.Menu.showSenderName },
+            kind: .toggle(.global(GGSideloadPushSettings.showSenderName)),
+            isVisible: keepAliveOn
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.soundEnabled",
+            section: localOptions,
+            order: 400,
+            title: { GGStrings.SideloadPush.Menu.soundEnabled },
+            kind: .toggle(.global(GGSideloadPushSettings.soundEnabled)),
+            isVisible: keepAliveOn
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.includeGroups",
+            section: localOptions,
+            order: 500,
+            title: { GGStrings.SideloadPush.Menu.includeGroups },
+            kind: .toggle(.global(GGSideloadPushSettings.includeGroups)),
+            isVisible: keepAliveOn
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.includeChannels",
+            section: localOptions,
+            order: 600,
+            title: { GGStrings.SideloadPush.Menu.includeChannels },
+            kind: .toggle(.global(GGSideloadPushSettings.includeChannels)),
+            isVisible: keepAliveOn
         ))
 
         // MARK: Web Push Relay (token_type = 10 -> Cloudflare Worker -> Bark / ntfy / Webhook)

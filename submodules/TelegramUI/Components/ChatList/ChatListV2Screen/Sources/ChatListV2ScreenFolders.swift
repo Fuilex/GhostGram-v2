@@ -53,7 +53,7 @@ extension ChatListV2Screen {
             let emissionToken = self.folderEmissionTokens.take()
             let isPremium = accountPeer?.isPremium
             self.isPremium = isPremium ?? false
-            let localFolders = GGAppearanceSettings.localPremium.value
+            let localFolders = GGAppearanceSettings.localPremiumFoldersEnabled
 
             var tabEntries: [ChatListFilterTabEntry] = []
             var items: [ChatListV2FolderId] = []
@@ -284,7 +284,7 @@ extension ChatListV2Screen {
                         guard let self, let folders = self.shared.folders else {
                             return
                         }
-                        if folders.isLocked(folderId, isPremium: self.context.isPremium || GGAppearanceSettings.localPremium.value) {
+                        if folders.isLocked(folderId, isPremium: self.context.isPremium || GGAppearanceSettings.localPremiumFoldersEnabled) {
                             self.displayFolderLimit()
                         } else {
                             self.selectTab(id: entry.id)
@@ -294,7 +294,7 @@ extension ChatListV2Screen {
                         guard let self, let folders = self.shared.folders else {
                             return
                         }
-                        self.tabContextGesture(id: folderId.filterId, sourceView: sourceView, gesture: gesture, keepInPlace: false, isDisabled: folders.isLocked(folderId, isPremium: self.context.isPremium || GGAppearanceSettings.localPremium.value))
+                        self.tabContextGesture(id: folderId.filterId, sourceView: sourceView, gesture: gesture, keepInPlace: false, isDisabled: folders.isLocked(folderId, isPremium: self.context.isPremium || GGAppearanceSettings.localPremiumFoldersEnabled))
                     },
                     deleteAction: (!isEditing || isMainTab) ? nil : { [weak self] in
                         if let filterId = folderId.filterId {

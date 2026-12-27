@@ -69,6 +69,11 @@ final class TabBarControllerNode: ASDisplayNode {
             if oldValue != self.usesMusicDock { self.layoutResult = nil }
         }
     }
+    var usesStandardDockSize = true {
+        didSet {
+            if oldValue != self.usesStandardDockSize { self.layoutResult = nil }
+        }
+    }
     var dockBarFrame: CGRect? { self.tabBarView.view?.frame }
 
     func setMusicDock(progress: CGFloat, left: Int, right: Int) {
@@ -277,7 +282,7 @@ final class TabBarControllerNode: ASDisplayNode {
             sideInset = 8.0
         }
 
-        let useDock = self.usesMusicDock && sidePlacement == nil && !isCompact && params.layout.size.width < 600
+        let useDock = (self.usesStandardDockSize || self.usesMusicDock) && sidePlacement == nil && !isCompact && params.layout.size.width < 600
         let tabBarBottomInset: CGFloat
         let tabBarSideInset: CGFloat
         if isSystemLayout {

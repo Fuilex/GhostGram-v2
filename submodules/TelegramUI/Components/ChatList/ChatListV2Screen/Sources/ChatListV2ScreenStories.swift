@@ -58,7 +58,7 @@ extension ChatListV2Screen {
         )
         |> map { setting, peer -> Bool in
             let isPremium = peer?.isPremium ?? false
-            return setting && (isPremium || GGAppearanceSettings.localPremium.value)
+            return setting && (isPremium || GGAppearanceSettings.localPremiumHdStoriesEnabled)
         }
         |> distinctUntilChanged
         self.preloadStorySubscriptionsDisposable = (combineLatest(queue: .mainQueue(),

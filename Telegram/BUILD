@@ -2130,11 +2130,11 @@ ios_application(
         ":UrlTypesInfoPlist",
     ],
     app_icons = [":GhostgramPrimaryAppIcon"], # GHOST: the ghost is the primary icon
-    # GHOST: client branding — Telegram's own icons are not shipped (owner, 2026-10-27), only Ghostgram's
     alternate_icons = [
-        # GHOST: Ghostgram's app icon (Ghost — W2-5; the duck removed by the owner, 2026-10-28); the identifier is the `.alticon` folder name
+        # GHOST: Ghostgram dark and light icons plus all built-in Telegram icons
         "//Ghostgram/Features/Interface:GhostAppIcon",
-    ],
+        "//Ghostgram/Features/Interface:GhostLightAppIcon",
+    ] + [":{}".format(name) for name in alternate_icon_folders],
     resources = [
         ":LaunchScreen",
         #":DefaultAppIcon",

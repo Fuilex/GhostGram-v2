@@ -257,6 +257,14 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         }
     }
 
+    public func setStandardDockSize(_ enabled: Bool) {
+        guard self.tabBarControllerNode.usesStandardDockSize != enabled else { return }
+        self.tabBarControllerNode.usesStandardDockSize = enabled
+        if let layout = self.validLayout {
+            self.containerLayoutUpdated(layout, transition: .immediate)
+        }
+    }
+
     public func setMusicDock(progress: CGFloat, left: Int, right: Int) {
         self.tabBarControllerNode.setMusicDock(progress: progress, left: left, right: right)
     }

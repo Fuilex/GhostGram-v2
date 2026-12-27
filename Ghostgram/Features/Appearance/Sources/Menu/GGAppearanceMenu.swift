@@ -36,6 +36,7 @@ enum GGAppearanceMenu {
     static let themeBackground = GGMenuSectionID("appearance.themeBackground.chatBackground")
     static let themeSnow = GGMenuSectionID("appearance.themeBackground.snow")
     // Sections of «Профиль и Настройки» (the «Настройки» part belongs to the interface feature).
+    static let profileLocalPremium = GGMenuSectionID("appearance.profileSettings.localPremium")
     static let profileInfo = GGMenuSectionID("appearance.profileSettings.profile")
     static let profileBackground = GGMenuSectionID("appearance.profileSettings.profileBackground")
     // Sections of «Плеер в профиле» (dedicated tab).
@@ -580,9 +581,28 @@ enum GGAppearanceMenu {
 
     private static func registerProfile() {
         let tab = GGMenuTabID.appearanceProfileSettings
+
+        // Dedicated flexible Local Premium section (+ Hide News toggle).
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
+            id: GGAppearanceMenu.profileLocalPremium,
+            screen: .tab(tab),
+            order: 250,
+            header: { GGStrings.Appearance.Profile.localPremium },
+            footer: { _ in GGStrings.Appearance.Profile.localPremiumInfo }
+        ))
+        let lpOn: (GGMenuContext) -> Bool = { _ in GGAppearanceSettings.localPremium.value }
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium", section: GGAppearanceMenu.profileLocalPremium, order: 100, title: { GGStrings.Appearance.Profile.localPremium }, kind: .toggle(.global(GGAppearanceSettings.localPremium))))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.hideNews", section: GGAppearanceMenu.profileLocalPremium, order: 150, title: { GGStrings.Appearance.Profile.localPremiumHideNews }, subtitle: { GGStrings.Appearance.Profile.localPremiumHideNewsInfo }, kind: .toggle(.global(GGLocalPremium.hideNewsFeed))))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.badge", section: GGAppearanceMenu.profileLocalPremium, order: 200, title: { GGStrings.Appearance.Profile.localPremiumBadge }, kind: .toggle(.global(GGLocalPremium.profileBadge)), isVisible: lpOn))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.icons", section: GGAppearanceMenu.profileLocalPremium, order: 300, title: { GGStrings.Appearance.Profile.localPremiumIcons }, kind: .toggle(.global(GGLocalPremium.appIcons)), isVisible: lpOn))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.avatars", section: GGAppearanceMenu.profileLocalPremium, order: 400, title: { GGStrings.Appearance.Profile.localPremiumAvatars }, kind: .toggle(.global(GGLocalPremium.avatarExtras)), isVisible: lpOn))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.hdStories", section: GGAppearanceMenu.profileLocalPremium, order: 500, title: { GGStrings.Appearance.Profile.localPremiumHdStories }, kind: .toggle(.global(GGLocalPremium.hdStories)), isVisible: lpOn))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.folders", section: GGAppearanceMenu.profileLocalPremium, order: 600, title: { GGStrings.Appearance.Profile.localPremiumFolders }, kind: .toggle(.global(GGLocalPremium.folders)), isVisible: lpOn))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.bioLinks", section: GGAppearanceMenu.profileLocalPremium, order: 700, title: { GGStrings.Appearance.Profile.localPremiumBioLinks }, kind: .toggle(.global(GGLocalPremium.bioLinks)), isVisible: lpOn))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.noAds", section: GGAppearanceMenu.profileLocalPremium, order: 800, title: { GGStrings.Appearance.Profile.localPremiumNoAds }, kind: .toggle(.global(GGLocalPremium.hideAdsAndOffers)), isVisible: lpOn))
+
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileInfo, screen: .tab(tab), order: 300, header: { GGStrings.Appearance.Profile.header }, footer: { _ in GGStrings.Appearance.Profile.footer }))
         let rows: [(String, () -> String, (() -> String)?, GGSetting<Bool>)] = [
-            ("appearance.profile.localPremium", { GGStrings.Appearance.Profile.localPremium }, { GGStrings.Appearance.Profile.localPremiumInfo }, GGAppearanceSettings.localPremium),
             ("appearance.profile.showId", { GGStrings.Appearance.Profile.showId }, nil, GGAppearanceSettings.profileShowId),
             ("appearance.profile.showDataCenter", { GGStrings.Appearance.Profile.showDataCenter }, { GGStrings.Appearance.Profile.showDataCenterInfo }, GGAppearanceSettings.profileShowDataCenter),
             ("appearance.profile.showDates", { GGStrings.Appearance.Profile.showDates }, { GGStrings.Appearance.Profile.showDatesInfo }, GGAppearanceSettings.profileShowDates),
@@ -690,5 +710,6 @@ enum GGAppearanceMenu {
         // Beta: Qiwi Dock Mini-Player + Spring Player Open
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileMusicBeta, screen: .tab(tab), order: 500, header: { GGStrings.Appearance.Profile.betaDockHeader }, footer: { _ in GGStrings.Appearance.Profile.betaDockFooter }))
         GGMenuRegistry.register(GGMenuRow(id: "appearance.beta.dockMiniPlayer", section: GGAppearanceMenu.profileMusicBeta, order: 100, title: { GGStrings.Appearance.Profile.betaDockToggle }, subtitle: { GGStrings.Appearance.Profile.betaDockInfo }, kind: .toggle(.global(GGAppearanceSettings.dockMiniPlayerBeta)), searchKeywords: { [GGStrings.Appearance.Profile.betaDockKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(id: "appearance.beta.dockStandardSize", section: GGAppearanceMenu.profileMusicBeta, order: 200, title: { GGStrings.Appearance.Profile.betaDockStandardSize }, subtitle: { GGStrings.Appearance.Profile.betaDockStandardSizeInfo }, kind: .toggle(.global(GGAppearanceSettings.dockStandardSize)), searchKeywords: { [GGStrings.Appearance.Profile.betaDockKeywords] }))
     }
 }

@@ -25,6 +25,15 @@ public enum GGSideloadPushModule {
         GGLifecycleHooks.keepsBackgroundConnection.register({
             return GGSideloadPushSettings.localKeepAlive.value
         })
+        GGLifecycleHooks.autoClearLocalNotifications.register({
+            return GGSideloadPushSettings.autoClearRead.value
+        })
+        GGChatScreenHooks.lifecycle.register({ event, screen in
+            guard case .didAppear = event, !screen.isPreview, let peerId = screen.chatLocation.peerId else {
+                return
+            }
+            GGLocalNotificationDispatcher.shared.clearDeliveredNotifications(forPeer: peerId, accountId: screen.context.account.id)
+        })
 
         // Lifecycle transitions for silent background audio keep-alive and instant active-state tracking.
         GGLifecycleHooks.applicationWillResignActive.register({

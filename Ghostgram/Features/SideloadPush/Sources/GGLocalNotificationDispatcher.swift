@@ -24,6 +24,7 @@ final class GGLocalNotificationDispatcher {
         return cache
     }()
     private var disposables: [AccountRecordId: Disposable] = [:]
+    private var readDisposables: [AccountRecordId: Disposable] = [:]
     private var deliveredMessageIds: Set<String> = []
     private var deliveredOrder: [String] = []
     private var isAppActive = true
@@ -66,13 +67,86 @@ final class GGLocalNotificationDispatcher {
             }
         })
         self.disposables[accountId] = disposable
+        self.readDisposables[accountId]?.dispose()
+        let readDisposable = context.account.stateManager.appliedIncomingReadMessages.start(next: { [weak self] ids in
+            guard let self, !ids.isEmpty else {
+                return
+            }
+            self.deliveryQueue.async {
+                self.clearDeliveredNotifications(for: ids, accountId: accountId)
+            }
+        })
+        self.readDisposables[accountId] = readDisposable
         self.lock.unlock()
     }
 
     func detach(accountId: AccountRecordId) {
         self.lock.lock()
         self.disposables.removeValue(forKey: accountId)?.dispose()
+        self.readDisposables.removeValue(forKey: accountId)?.dispose()
         self.lock.unlock()
+    }
+
+    private func clearDeliveredNotifications(for readIds: [MessageId], accountId: AccountRecordId) {
+        guard GGSideloadPushSettings.autoClearRead.value else {
+            return
+        }
+        var maxByPeer: [Int64: MessageId] = [:]
+        for id in readIds {
+            let key = id.peerId.toInt64()
+            if let existing = maxByPeer[key] {
+                if existing < id {
+                    maxByPeer[key] = id
+                }
+            } else {
+                maxByPeer[key] = id
+            }
+        }
+        guard !maxByPeer.isEmpty else {
+            return
+        }
+        let prefix = "gg.local.\(accountId.int64)."
+        UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+            var toRemove: [String] = []
+            for note in notifications {
+                let idString = note.request.identifier
+                guard idString.hasPrefix(prefix) else {
+                    continue
+                }
+                let parts = idString.split(separator: ".")
+                if parts.count == 6,
+                   let peerVal = Int64(parts[3]),
+                   let nsVal = Int32(parts[4]),
+                   let msgVal = Int32(parts[5]),
+                   let maxRead = maxByPeer[peerVal] {
+                    let msgId = MessageId(peerId: PeerId(peerVal), namespace: nsVal, id: msgVal)
+                    if msgId <= maxRead {
+                        toRemove.append(idString)
+                    }
+                }
+            }
+            if !toRemove.isEmpty {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: toRemove)
+            }
+        }
+    }
+
+    func clearDeliveredNotifications(forPeer peerId: PeerId, accountId: AccountRecordId) {
+        guard GGSideloadPushSettings.autoClearRead.value else {
+            return
+        }
+        let prefix = "gg.local.\(accountId.int64).\(peerId.toInt64())."
+        UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+            var toRemove: [String] = []
+            for note in notifications {
+                if note.request.identifier.hasPrefix(prefix) {
+                    toRemove.append(note.request.identifier)
+                }
+            }
+            if !toRemove.isEmpty {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: toRemove)
+            }
+        }
     }
 
     func requestPermissionIfNeeded(completion: ((Bool) -> Void)? = nil) {
@@ -195,14 +269,33 @@ final class GGLocalNotificationDispatcher {
             return
         }
 
-        let isSilent = (filterDecision == .silent) || isServerMuted
         let peerId = message.id.peerId
+        if let peer = message.peers[peerId] {
+            if peer is TelegramGroup {
+                if !GGSideloadPushSettings.includeGroups.value {
+                    return
+                }
+            } else if let channel = peer as? TelegramChannel {
+                switch channel.info {
+                case .broadcast:
+                    if !GGSideloadPushSettings.includeChannels.value {
+                        return
+                    }
+                case .group:
+                    if !GGSideloadPushSettings.includeGroups.value {
+                        return
+                    }
+                }
+            }
+        }
+
+        let isSilent = (filterDecision == .silent) || isServerMuted || !GGSideloadPushSettings.soundEnabled.value
         let hidesText = GGSideloadPushSettings.hidePreview.value || GGContentPrivacyHooks.hidesContent(accountId: accountId, peerId: peerId)
 
         guard let chatTitle = self.resolveChatTitle(for: message) else { return }
         guard !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
               message.media.contains(where: { !($0 is TelegramMediaAction) }) else { return }
-        let authorTitle = self.resolveAuthorTitle(for: message, chatTitle: chatTitle)
+        let authorTitle = GGSideloadPushSettings.showSenderName.value ? self.resolveAuthorTitle(for: message, chatTitle: chatTitle) : nil
         let bodyText: String
         if hidesText {
             bodyText = GGStrings.SideloadPush.Notification.hiddenBody
@@ -260,7 +353,7 @@ final class GGLocalNotificationDispatcher {
 
         var delivered: UNNotificationContent = content
         // Never expose hidden previews, secret chats or their avatars to Siri.
-        if #available(iOS 15.0, *), !hidesText, peerId.namespace != Namespaces.Peer.SecretChat,
+        if #available(iOS 15.0, *), !hidesText, GGSideloadPushSettings.showAvatars.value, peerId.namespace != Namespaces.Peer.SecretChat,
            let peer = message.peers[peerId],
            let image = self.cachedAvatarImage(peer: peer, peerId: peerId, mediaBox: mediaBox) {
             let sender = INPerson(personHandle: INPersonHandle(value: content.threadIdentifier, type: .unknown),

@@ -14,6 +14,12 @@ public enum GGSideloadPushSettings {
     public static let localKeepAlive = GGSetting<Bool>("sideloadPush.localKeepAlive", default: false)
     public static let hidePreview = GGSetting<Bool>("sideloadPush.hidePreview", default: false)
     public static let includeMuted = GGSetting<Bool>("sideloadPush.includeMuted", default: false)
+    public static let autoClearRead = GGSetting<Bool>("sideloadPush.autoClearRead", default: true)
+    public static let showAvatars = GGSetting<Bool>("sideloadPush.showAvatars", default: true)
+    public static let showSenderName = GGSetting<Bool>("sideloadPush.showSenderName", default: true)
+    public static let soundEnabled = GGSetting<Bool>("sideloadPush.soundEnabled", default: true)
+    public static let includeGroups = GGSetting<Bool>("sideloadPush.includeGroups", default: true)
+    public static let includeChannels = GGSetting<Bool>("sideloadPush.includeChannels", default: true)
 
     // Mode 2: Telegram Web Push (token_type = 10) -> user's relay -> Bark / ntfy / webhook / APNs.
     public static let webPushEnabled = GGSetting<Bool>("sideloadPush.webPushEnabled", default: false)
@@ -35,6 +41,12 @@ public enum GGSideloadPushSettings {
         let _ = localKeepAlive
         let _ = hidePreview
         let _ = includeMuted
+        let _ = autoClearRead
+        let _ = showAvatars
+        let _ = showSenderName
+        let _ = soundEnabled
+        let _ = includeGroups
+        let _ = includeChannels
         let _ = webPushEnabled
         let _ = relayUrl
         let _ = relaySecret

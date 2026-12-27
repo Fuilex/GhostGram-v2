@@ -275,8 +275,11 @@ enum InterfaceMenu {
             return GGIconsPreviewView(frame: CGRect())
         }))))
 
-        // No «Иконка приложения» row: Ghostgram ships one app icon, the ghost (the duck was removed by
-        // the owner, 2026-10-28), so there is nothing to choose.
+        GGMenuRegistry.register(GGMenuRow(id: "interface.appIcon", section: main, order: 100, title: { GGStrings.Interface.Menu.appIcon }, subtitle: { GGStrings.Interface.Menu.appIconInfo }, icon: .bundle("Chat/Context Menu/ApplyTheme"), kind: .action({ menu in
+            menu.push(GGAppIconScreens.makeScreen(context: menu.context))
+        }), searchKeywords: { [GGStrings.Interface.Menu.appIconKeywords] }, label: { menu in
+            return GGAppIconScreens.currentIconDisplayName(context: menu.context)
+        }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.iconPacks", section: main, order: 200, title: { GGStrings.Interface.IconPacks.title }, subtitle: { GGStrings.Interface.Menu.iconPacksInfo }, icon: .bundle("Chat/Context Menu/Apps"), kind: .action({ menu in
             menu.push(GGIconPackScreens.makeListScreen(context: menu.context))
         }), searchKeywords: { [GGStrings.Interface.Menu.iconPacksKeywords] }, label: { _ in
