@@ -1,0 +1,87 @@
+name: Export Apple SDKs (apple-sdks.tar.zst)
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: 'macOS runner label (e.g. xcode-27, macos-26, macos-15)'
+        required: true
+        default: 'xcode-27'
+      xcode_version:
+        description: 'Preferred Xcode version (leave empty to auto-select from versions.json or latest installed)'
+        required: false
+        default: ''
+
+jobs:
+  package-sdks:
+    runs-on: ${{ inputs.macos_runner }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository metadata
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            versions.json
+          fetch-depth: 1
+
+      - name: Select Xcode and install zstd
+        id: xcode
+        run: |
+          set -euo pipefail
+          REQ_VER="${{ inputs.xcode_version }}"
+          if [[ -z "$REQ_VER" && -f versions.json ]]; then
+            REQ_VER=$(python3 -c 'import json; print(json.load(open("versions.json")).get("xcode", ""))')
+          fi
+
+          echo "Installed Xcode bundles:"
+          ls -ld /Applications/Xcode*.app || true
+
+          TARGET_XCODE=""
+          if [[ -n "$REQ_VER" && -d "/Applications/Xcode_${REQ_VER}.app" ]]; then
+            TARGET_XCODE="/Applications/Xcode_${REQ_VER}.app"
+          else
+            TARGET_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          fi
+
+          if [[ -z "$TARGET_XCODE" || ! -d "$TARGET_XCODE" ]]; then
+            echo "ERROR: No Xcode.app found in /Applications" >&2
+            exit 1
+          fi
+
+          REAL_XCODE=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$TARGET_XCODE")
+          XCODE_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REAL_XCODE/Contents/version.plist")
+          echo "Selected Xcode: $REAL_XCODE (version $XCODE_VER)"
+          sudo xcode-select -s "$REAL_XCODE/Contents/Developer"
+
+          if ! command -v zstd >/dev/null 2>&1; then
+            brew install zstd
+          fi
+
+          echo "developer_dir=$REAL_XCODE/Contents/Developer" >> "$GITHUB_OUTPUT"
+          echo "xcode_ver=$XCODE_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch rules_applecross (pinned commit)
+        run: |
+          set -euo pipefail
+          COMMIT="ee5496d09a6778f83294283ad559027211ed03f4"
+          curl -fSL --retry 3 -o rules_applecross.tar.gz \
+            "https://codeload.github.com/apple-cross-toolchain/rules_applecross/tar.gz/${COMMIT}"
+          mkdir -p rules_applecross
+          tar -xzf rules_applecross.tar.gz -C rules_applecross --strip-components=1
+
+      - name: Package Apple SDKs into apple-sdks.tar.zst
+        env:
+          DEVELOPER_DIR: ${{ steps.xcode.outputs.developer_dir }}
+        run: |
+          set -euo pipefail
+          ./rules_applecross/tools/package-sdks.sh
+          ls -lh ./rules_applecross/apple-sdks.tar.zst
+          shasum -a 256 ./rules_applecross/apple-sdks.tar.zst
+
+      - name: Upload apple-sdks.tar.zst artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-sdks-xcode-${{ steps.xcode.outputs.xcode_ver }}
+          path: rules_applecross/apple-sdks.tar.zst
+          retention-days: 3
+          compression-level: 0
