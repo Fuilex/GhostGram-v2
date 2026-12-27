@@ -7617,14 +7617,69 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.appIcon.applied")
             }
 
+            /// Crop Icon
+            public static var cropTitle: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.cropTitle")
+            }
+
             /// Could not change the app icon
             public static var failed: Swift.String {
                 return GGLocalization.shared.string("interface.appIcon.failed")
             }
 
+            /// Installs a removable Home Screen icon profile that opens Ghostgram directly with your cropped photo
+            public static var galleryFooter: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.galleryFooter")
+            }
+
+            /// Choose Photo
+            public static var galleryPick: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.galleryPick")
+            }
+
+            /// Install Again
+            public static var galleryReinstall: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.galleryReinstall")
+            }
+
+            /// Custom Icon
+            public static var gallerySection: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.gallerySection")
+            }
+
+            /// Crop any photo and add to Home Screen
+            public static var gallerySubtitle: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.gallerySubtitle")
+            }
+
+            /// From Gallery
+            public static var galleryTitle: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.galleryTitle")
+            }
+
             /// Ghostgram
             public static var ghostgramSection: Swift.String {
                 return GGLocalization.shared.string("interface.appIcon.ghostgramSection")
+            }
+
+            /// Install on Home Screen
+            public static var installAction: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.installAction")
+            }
+
+            /// Icon name (Ghostgram)
+            public static var namePlaceholder: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.namePlaceholder")
+            }
+
+            /// Tap Allow in Safari, then open iOS Settings -> Profile Downloaded -> Install to add the icon to your Home Screen
+            public static var profileHintBody: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.profileHintBody")
+            }
+
+            /// Finish Installation
+            public static var profileHintTitle: Swift.String {
+                return GGLocalization.shared.string("interface.appIcon.profileHintTitle")
             }
 
             /// Telegram
@@ -8473,7 +8528,7 @@ public enum GGStrings {
                 return GGLocalization.shared.string("interface.menu.appIcon")
             }
 
-            /// Ghostgram Dark, Light and all built-in Telegram icons
+            /// Custom gallery icon with crop, Ghostgram Dark/Light and all Telegram icons
             public static var appIconInfo: Swift.String {
                 return GGLocalization.shared.string("interface.menu.appIconInfo")
             }
