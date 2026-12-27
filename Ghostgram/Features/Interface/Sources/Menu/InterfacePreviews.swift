@@ -186,17 +186,17 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         self.dockArtist.lineBreakMode = .byTruncatingTail
         self.dockPillClip.addSubview(self.dockArtist)
 
-        let playSym = UIImage.SymbolConfiguration(pointSize: 20.0, weight: .semibold)
+        let playSym = UIImage.SymbolConfiguration(pointSize: 16.0, weight: .semibold)
         self.dockPlayIcon.contentMode = .center
         self.dockPlayIcon.image = UIImage(systemName: "pause.fill", withConfiguration: playSym)
         self.dockPillClip.addSubview(self.dockPlayIcon)
 
-        let nextSym = UIImage.SymbolConfiguration(pointSize: 19.5, weight: .semibold)
+        let nextSym = UIImage.SymbolConfiguration(pointSize: 15.5, weight: .semibold)
         self.dockNextIcon.contentMode = .center
         self.dockNextIcon.image = UIImage(systemName: "forward.fill", withConfiguration: nextSym)
         self.dockPillClip.addSubview(self.dockNextIcon)
 
-        let closeSym = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)
+        let closeSym = UIImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold)
         self.dockCloseIcon.contentMode = .center
         self.dockCloseIcon.image = UIImage(systemName: "xmark", withConfiguration: closeSym)
         self.dockPillClip.addSubview(self.dockCloseIcon)
@@ -482,10 +482,10 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         let dockPlayerActive = GGDockSettings.dockMiniPlayer.value
         let standardDock = GGDockSettings.dockStandardSize.value
         let useDock = dockPlayerActive || standardDock
-        let isWide = !useDock && InterfaceSettings.wideTabBar.value
-        let hidesBar = !dockPlayerActive && InterfaceSettings.hideTabBar.value
-        let heightOffset: CGFloat = useDock ? 0.0 : CGFloat(GGTabBarLayout.clampHeightOffset(context.displayValue(.global(InterfaceSettings.tabBarHeightOffset))))
-        let bottomOffset: CGFloat = useDock ? 0.0 : CGFloat(GGTabBarLayout.clampBottomOffset(context.displayValue(.global(InterfaceSettings.tabBarBottomOffset))))
+        let isWide = standardDock ? true : InterfaceSettings.wideTabBar.value
+        let hidesBar = InterfaceSettings.hideTabBar.value
+        let heightOffset: CGFloat = standardDock ? 0.0 : CGFloat(GGTabBarLayout.clampHeightOffset(context.displayValue(.global(InterfaceSettings.tabBarHeightOffset))))
+        let bottomOffset: CGFloat = standardDock ? 0.0 : CGFloat(GGTabBarLayout.clampBottomOffset(context.displayValue(.global(InterfaceSettings.tabBarBottomOffset))))
         let style = GGTabBarStyle(
             hidesTitles: InterfaceSettings.hideTabTitles.value,
             isWide: isWide,

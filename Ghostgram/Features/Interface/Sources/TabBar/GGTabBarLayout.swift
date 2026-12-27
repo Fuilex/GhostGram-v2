@@ -190,11 +190,7 @@ enum GGTabBarFeature {
             GGTabBarFeature.rearrangeAll()
         }
         // «Поиск в таббаре»: applied to every built bar on a change, without a restart.
-        // Suppressed automatically while the Dock Mini-Player is active so the dock animation stays intact.
-        GGTabBarFeature.searchDisposable.set((combineLatest(InterfaceSettings.tabBarSearch.signal, GGDockSettings.dockMiniPlayer.signal)
-        |> map { search, dockPlayer in
-            return search && !dockPlayer
-        }
+        GGTabBarFeature.searchDisposable.set((InterfaceSettings.tabBarSearch.signal
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { _ in
             for entry in GGRootRegistry.shared.allEntries {
@@ -211,7 +207,7 @@ enum GGTabBarFeature {
     /// and Settings' own searches, which hide the bar while they are open. «Звонки» get no button: their
     /// `tabBarActivateSearch()` starts a call. Off = `nil`, Telegram's bar.
     static func applySearch(entry: GGRootEntry, transition: ContainedViewLayoutTransition) {
-        let enabled = InterfaceSettings.tabBarSearch.value && !GGDockSettings.dockMiniPlayer.value
+        let enabled = InterfaceSettings.tabBarSearch.value
         let state: ViewController.TabBarSearchState? = enabled ? ViewController.TabBarSearchState(isActive: false) : nil
         for controller in [entry.chatList, entry.contacts, entry.settings] {
             guard let controller, controller.tabBarSearchState != state else {

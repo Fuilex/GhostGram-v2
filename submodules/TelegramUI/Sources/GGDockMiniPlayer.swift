@@ -459,10 +459,10 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         return UIImage(systemName: name, withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
     }
 
-    private static let playIcon = symbolIcon("play.fill", pointSize: 21.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Play", side: 22)
-    private static let pauseIcon = symbolIcon("pause.fill", pointSize: 21.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Pause", side: 22)
-    private static let nextIcon = symbolIcon("forward.fill", pointSize: 20.5, weight: .semibold) ?? icon("GlobalMusicPlayer/Next", side: 25)
-    private static let closeIcon = symbolIcon("xmark", pointSize: 14.5, weight: .semibold) ?? icon("Navigation/Close", side: 16)
+    private static let playIcon = symbolIcon("play.fill", pointSize: 16.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Play", side: 17)
+    private static let pauseIcon = symbolIcon("pause.fill", pointSize: 16.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Pause", side: 17)
+    private static let nextIcon = symbolIcon("forward.fill", pointSize: 15.5, weight: .semibold) ?? icon("GlobalMusicPlayer/Next", side: 18)
+    private static let closeIcon = symbolIcon("xmark", pointSize: 12.5, weight: .semibold) ?? icon("Navigation/Close", side: 14)
 
     private func animateTrackChange() {
         self.outgoingParts.forEach { $0.removeFromSuperview() }
@@ -804,10 +804,10 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
         // Monotonic, non-overlapping button layout (zero spring jitter or icon collision).
         let btnP = max(0.0, min(1.0, self.buttonProgress))
-        let playW: CGFloat = 38.0
-        let nextW: CGFloat = 38.0
-        let closeW: CGFloat = 32.0
-        let btnH: CGFloat = 40.0
+        let playW: CGFloat = 34.0
+        let nextW: CGFloat = 34.0
+        let closeW: CGFloat = 28.0
+        let btnH: CGFloat = 38.0
         let btnY = floor((pillHeight - btnH) * 0.5)
         let rightPad: CGFloat = 8.0
 

@@ -88,12 +88,11 @@ struct GGInterfaceSnapshot: Equatable {
                 titlesRevision = 1
             }
         }
-        let dockPlayerActive = GGDockSettings.dockMiniPlayer.value
         let standardDock = GGDockSettings.dockStandardSize.value
-        let effectiveWide = !dockPlayerActive && !standardDock && InterfaceSettings.wideTabBar.value
-        let effectiveHidesBar = !dockPlayerActive && InterfaceSettings.hideTabBar.value
-        let effectiveHeightOffset: CGFloat = (dockPlayerActive || standardDock) ? 0.0 : CGFloat(GGTabBarLayout.clampHeightOffset(InterfaceSettings.tabBarHeightOffset.value))
-        let effectiveBottomOffset: CGFloat = (dockPlayerActive || standardDock) ? 0.0 : CGFloat(GGTabBarLayout.clampBottomOffset(InterfaceSettings.tabBarBottomOffset.value))
+        let effectiveWide = standardDock ? true : InterfaceSettings.wideTabBar.value
+        let effectiveHidesBar = InterfaceSettings.hideTabBar.value
+        let effectiveHeightOffset: CGFloat = standardDock ? 0.0 : CGFloat(GGTabBarLayout.clampHeightOffset(InterfaceSettings.tabBarHeightOffset.value))
+        let effectiveBottomOffset: CGFloat = standardDock ? 0.0 : CGFloat(GGTabBarLayout.clampBottomOffset(InterfaceSettings.tabBarBottomOffset.value))
         let tabBarStyle = GGTabBarStyle(
             hidesTitles: InterfaceSettings.hideTabTitles.value,
             isWide: effectiveWide,

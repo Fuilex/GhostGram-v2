@@ -290,10 +290,10 @@ final class TabBarControllerNode: ASDisplayNode {
             // and higher by as much as the safe area reaches past the home affordance's 21pt allowance in a 34pt
             // portrait inset.
             tabBarBottomInset = max(max(21.0, params.layout.insets(options: []).bottom - 13.0) + params.ggStyle.bottomOffset, keyboardBottomInset) // GHOST: tab bar lift
-            tabBarSideInset = useDock ? 20 : (params.ggStyle.isWide ? sideInset : 21.0) // GHOST: wide tab bar
+            tabBarSideInset = params.ggStyle.isWide ? sideInset : (useDock ? 20 : 21.0) // GHOST: wide tab bar
         } else {
             tabBarBottomInset = max(panelsBottomInset + params.ggStyle.bottomOffset, keyboardBottomInset) // GHOST: tab bar lift
-            tabBarSideInset = useDock ? 20 : sideInset
+            tabBarSideInset = params.ggStyle.isWide ? sideInset : (useDock ? 20 : sideInset)
         }
 
         let previousAppliedPlacement = self.tabBarView.view == nil ? nil : self.appliedPlacement
