@@ -108,7 +108,20 @@ final class GGAppIconProfileServer {
     }
 
     func serveAndOpen(profileData: Data, label: String, completion: @escaping (Bool) -> Void) {
-        let startOnMain = {
+        if Thread.isMainThread {
+            self.startOnMain(profileData: profileData, label: label, completion: completion)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else {
+                    completion(false)
+                    return
+                }
+                self.startOnMain(profileData: profileData, label: label, completion: completion)
+            }
+        }
+    }
+
+    private func startOnMain(profileData: Data, label: String, completion: @escaping (Bool) -> Void) {
             // Acquire background execution time synchronously BEFORE switching to Safari.
             let bgTask = UIApplication.shared.beginBackgroundTask(withName: "gg.appIconProfile") { [weak self] in
                 self?.stop()
@@ -190,13 +203,6 @@ final class GGAppIconProfileServer {
                     completion(opened)
                 }
             }
-        }
-
-        if Thread.isMainThread {
-            startOnMain()
-        } else {
-            DispatchQueue.main.async(execute: startOnMain)
-        }
     }
 
     private func acceptLoop(listenFd: Int32, generation: UInt64, profileData: Data, htmlData: Data) {
