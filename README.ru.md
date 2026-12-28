@@ -1,9 +1,5 @@
 <div align="center">
-
 <img src="Ghostgram/Features/Interface/Assets/AppIcons/Ghostgram-v2-banner.png" width="100%" alt="Ghostgram v2">
-
-<br><br>
-
 <p>
   Реворк от <b>Fuilex</b> (<a href="https://t.me/frayserboy1">@frayserboy1</a>)<br>
   Неофициальный клиент Telegram на iOS на базе Telegram 13.5 и Ghostgram

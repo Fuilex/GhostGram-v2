@@ -1,9 +1,5 @@
 <div align="center">
-
 <img src="Ghostgram/Features/Interface/Assets/AppIcons/Ghostgram-v2-banner.png" width="100%" alt="Ghostgram v2">
-
-<br><br>
-
 <p>
   Rework by <b>Fuilex</b> (<a href="https://t.me/frayserboy1">@frayserboy1</a>)<br>
   Unofficial Telegram client for iOS based on Telegram 13.5 and Ghostgram
