@@ -229,7 +229,15 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     private var mediaStateDisposable: Disposable?
     private var themeDisposable: Disposable?
     private var playlistPreloadDisposable: Disposable?
-    private var displayLink: SharedDisplayLinkDriver.Link?
+    private var dockAnimLink: SharedDisplayLinkDriver.Link?
+    private var pollTimer: DispatchSourceTimer?
+    private var pollIntervalMs: Int = 0
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    private var isAppActive = true
+    private var lastGlassContainerSize: CGSize = .zero
+    private var lastGlassPillSize: CGSize = .zero
+    private var lastGlassCornerRadius: CGFloat = -1.0
+    private var lastGlassIsDark: Bool?
 
     private var isEnabled = false
     private var isDark = true
@@ -334,6 +342,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.playButton.addTarget(self, action: #selector(self.playUp), for: [.touchCancel, .touchDragExit, .touchUpOutside, .touchUpInside])
 
         self.bindSignals()
+        self.registerLifecycleObservers()
     }
 
     required init?(coder: NSCoder) {
@@ -341,12 +350,44 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     }
 
     deinit {
+        for observer in self.lifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.settingDisposable?.dispose()
         self.dockSizeDisposable?.dispose()
         self.mediaStateDisposable?.dispose()
         self.themeDisposable?.dispose()
         self.playlistPreloadDisposable?.dispose()
-        self.displayLink?.invalidate()
+        self.dockAnimLink?.invalidate()
+        self.pollTimer?.cancel()
+    }
+
+    private func registerLifecycleObservers() {
+        self.isAppActive = UIApplication.shared.applicationState == .active
+        let center = NotificationCenter.default
+        let deactivateNames: [NSNotification.Name] = [
+            UIApplication.willResignActiveNotification,
+            UIApplication.didEnterBackgroundNotification
+        ]
+        for name in deactivateNames {
+            self.lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                self.isAppActive = false
+                self.stopDockAnimLink()
+                self.stopPollTimer()
+            })
+        }
+        self.lifecycleObservers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.isAppActive = true
+            if self.wasVisible {
+                self.updateProgressBar()
+                self.updatePollTimer()
+                if self.isAnimatingDock {
+                    self.startDockAnimLinkIfNeeded()
+                }
+            }
+        })
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -547,6 +588,9 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             ))
         }
         self.updateProgressBar()
+        if self.wasVisible {
+            self.updatePollTimer()
+        }
     }
 
     func updateContainerLayout(_ layout: ContainerViewLayout) {
@@ -570,10 +614,11 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             self.setPlaylistProgress(0)
             self.superview?.addGestureRecognizer(self.scrollPan)
             self.layoutPill()
-            self.startDisplayLinkIfNeeded()
+            self.updatePollTimer()
         } else {
             self.scrollPan.view?.removeGestureRecognizer(self.scrollPan)
-            self.stopDisplayLink()
+            self.stopDockAnimLink()
+            self.stopPollTimer()
             self.isAnimatingDock = false
             self.isCompact = false
             self.buttonProgress = 0.0
@@ -591,30 +636,68 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         })
     }
 
-    private func startDisplayLinkIfNeeded() {
-        guard self.displayLink == nil else { return }
-        self.displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
-            self?.tick(Double(dt))
+    private var isActivelyPlaying: Bool {
+        guard let status = self.currentStatus else { return false }
+        switch status.status {
+        case .playing:
+            return true
+        case let .buffering(_, whilePlaying, _, _):
+            return whilePlaying
+        case .paused:
+            return false
+        }
+    }
+
+    private func startDockAnimLinkIfNeeded() {
+        guard self.dockAnimLink == nil, self.isAppActive, self.wasVisible else { return }
+        self.dockAnimLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
+            self?.tickDockAnim(Double(dt))
         })
     }
 
-    private func stopDisplayLink() {
-        self.displayLink?.invalidate()
-        self.displayLink = nil
+    private func stopDockAnimLink() {
+        self.dockAnimLink?.invalidate()
+        self.dockAnimLink = nil
     }
 
-    private func tick(_ dt: Double) {
+    private func stopPollTimer() {
+        self.pollTimer?.cancel()
+        self.pollTimer = nil
+        self.pollIntervalMs = 0
+    }
+
+    /// Low-power progress & UI sync timer (4 Hz while playing, 1.5 Hz while paused, 0 Hz in background)
+    /// so ProMotion can drop to 10-24 Hz instead of being locked at 120 Hz while idle.
+    private func updatePollTimer() {
+        guard self.wasVisible, self.isAppActive else {
+            self.stopPollTimer()
+            return
+        }
+        let desiredMs = self.isActivelyPlaying ? 250 : 650
+        if self.pollTimer != nil && self.pollIntervalMs == desiredMs {
+            return
+        }
+        self.stopPollTimer()
+        self.pollIntervalMs = desiredMs
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + .milliseconds(desiredMs), repeating: .milliseconds(desiredMs), leeway: .milliseconds(80))
+        timer.setEventHandler { [weak self] in
+            self?.pollSync()
+        }
+        timer.resume()
+        self.pollTimer = timer
+    }
+
+    private func pollSync() {
+        guard self.wasVisible, self.isAppActive, self.window != nil else { return }
         let chats = self.rootController?.chatListController
         let isSearching = self.bar?.currentController === chats && chats?.isSearchActive == true
-        // The dock is already a child of the root tab controller. Let its navigation
-        // transition carry it offscreen and back, including cancelled interactive pops.
         if self.isSearchHidden != isSearching {
             self.isSearchHidden = isSearching
             UIView.animate(withDuration: 0.22, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
                 self.alpha = isSearching ? 0 : 1
             })
         }
-        if self.window == nil { return }
         let controller = (self.bar?.currentController).map { ObjectIdentifier($0) }
         if controller != self.lastController {
             self.lastController = controller
@@ -625,30 +708,38 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         } else if self.previousBarFrame != self.bar?.dockBarFrame {
             self.layoutPill()
         }
-        if self.isAnimatingDock {
-            let hz = self.window?.screen.maximumFramesPerSecond ?? 60
-            let refresh = 1.0 / Double(max(60, min(hz, 120)))
-            self.animElapsed += dt >= 0.25 ? dt : min(dt, 1.35 * refresh)
-            let t = self.animDuration > 0.001 ? min(1.0, self.animElapsed / self.animDuration) : 1.0
-            let nextPose = GGDockMotion.sample(from: self.animFromPose, velocity: self.initialVelocity, compact: self.isCompact, t: t)
-            let invDt = max(1.0, 1.0 / max(0.004, dt))
-            self.animVelocity = GGDockPose(
-                tabs: (nextPose.tabs - self.currentPose.tabs) * invDt,
-                squeeze: (nextPose.squeeze - self.currentPose.squeeze) * invDt,
-                drop: (nextPose.drop - self.currentPose.drop) * invDt
-            )
-            self.currentPose = nextPose
-            let smoothT = CGFloat(GGDockMotion.ramp(0.0, 1.0, t))
-            let goalBtn: CGFloat = self.isCompact ? 1.0 : 0.0
-            self.buttonProgress = self.buttonStartProgress + (goalBtn - self.buttonStartProgress) * smoothT
-            if t >= 1.0 {
-                self.isAnimatingDock = false
-                self.animVelocity = GGDockPose()
-                self.buttonProgress = goalBtn
-            }
-            self.layoutPill()
+        if self.isActivelyPlaying {
+            self.updateProgressBar()
         }
-        self.updateProgressBar()
+    }
+
+    private func tickDockAnim(_ dt: Double) {
+        guard self.window != nil, self.isAnimatingDock else {
+            self.stopDockAnimLink()
+            return
+        }
+        let hz = self.window?.screen.maximumFramesPerSecond ?? 60
+        let refresh = 1.0 / Double(max(60, min(hz, 120)))
+        self.animElapsed += dt >= 0.25 ? dt : min(dt, 1.35 * refresh)
+        let t = self.animDuration > 0.001 ? min(1.0, self.animElapsed / self.animDuration) : 1.0
+        let nextPose = GGDockMotion.sample(from: self.animFromPose, velocity: self.initialVelocity, compact: self.isCompact, t: t)
+        let invDt = max(1.0, 1.0 / max(0.004, dt))
+        self.animVelocity = GGDockPose(
+            tabs: (nextPose.tabs - self.currentPose.tabs) * invDt,
+            squeeze: (nextPose.squeeze - self.currentPose.squeeze) * invDt,
+            drop: (nextPose.drop - self.currentPose.drop) * invDt
+        )
+        self.currentPose = nextPose
+        let smoothT = CGFloat(GGDockMotion.ramp(0.0, 1.0, t))
+        let goalBtn: CGFloat = self.isCompact ? 1.0 : 0.0
+        self.buttonProgress = self.buttonStartProgress + (goalBtn - self.buttonStartProgress) * smoothT
+        if t >= 1.0 {
+            self.isAnimatingDock = false
+            self.animVelocity = GGDockPose()
+            self.buttonProgress = goalBtn
+            self.stopDockAnimLink()
+        }
+        self.layoutPill()
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -724,6 +815,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.animElapsed = 0.0
         self.animDuration = max(0.001, GGDockMotion.duration(from: self.currentPose, compact: compact))
         self.isAnimatingDock = true
+        self.startDockAnimLinkIfNeeded()
     }
 
     private func layoutPill() {
@@ -758,7 +850,10 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.pillHost.frame = pillFrame
         let glassFrame = CGRect(x: 0, y: top - 8, width: layout.size.width, height: row.maxY - top + 16)
         self.glassContainer.frame = glassFrame
-        self.glassContainer.update(size: glassFrame.size, isDark: self.isDark, transition: .immediate)
+        if self.lastGlassContainerSize != glassFrame.size || self.lastGlassIsDark != self.isDark {
+            self.lastGlassContainerSize = glassFrame.size
+            self.glassContainer.update(size: glassFrame.size, isDark: self.isDark, transition: .immediate)
+        }
         if let bar = self.bar, self.wasVisible, bar.controllers.count >= 2 {
             let right = self.settingsIndex(in: bar)
             let chats = self.rootController?.chatListController
@@ -784,7 +879,12 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.pillClipView.frame = innerBounds
         self.pillClipView.layer.cornerRadius = cornerRadius
         self.glassView.frame = pillFrame.offsetBy(dx: -glassFrame.minX, dy: -glassFrame.minY)
-        self.glassView.update(size: innerBounds.size, cornerRadius: cornerRadius, isDark: self.isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+        if self.lastGlassPillSize != innerBounds.size || self.lastGlassCornerRadius != cornerRadius || self.lastGlassIsDark != self.isDark {
+            self.lastGlassPillSize = innerBounds.size
+            self.lastGlassCornerRadius = cornerRadius
+            self.lastGlassIsDark = self.isDark
+            self.glassView.update(size: innerBounds.size, cornerRadius: cornerRadius, isDark: self.isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+        }
 
         let artSide = max(30.0, pillHeight - 16.0)
         let artFrame = CGRect(x: 9.0, y: floor((pillHeight - artSide) * 0.5), width: artSide, height: artSide)
@@ -847,7 +947,11 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             timestamp += (CACurrentMediaTime() - status.generationTimestamp) * status.baseRate
         }
         let fraction = max(0.0, min(1.0, timestamp / status.duration))
-        self.progressFill.frame = CGRect(x: 0.0, y: 0.0, width: self.progressTrack.bounds.width * CGFloat(fraction), height: self.progressTrack.bounds.height)
+        let targetWidth = self.progressTrack.bounds.width * CGFloat(fraction)
+        let targetHeight = self.progressTrack.bounds.height
+        if abs(targetWidth - self.progressFill.frame.width) >= 0.5 || self.progressFill.frame.height != targetHeight {
+            self.progressFill.frame = CGRect(x: 0.0, y: 0.0, width: targetWidth, height: targetHeight)
+        }
     }
 
     // MARK: - Actions

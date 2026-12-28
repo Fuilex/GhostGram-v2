@@ -29,6 +29,9 @@ final class GGLocalNotificationDispatcher {
     private var deliveredOrder: [String] = []
     private var isAppActive = true
     private var pendingPersist: DispatchWorkItem?
+    private var pendingEmptyCleanup: DispatchWorkItem?
+    private var pendingReadClear: DispatchWorkItem?
+    private var pendingReadMaxByAccount: [Int64: [Int64: MessageId]] = [:]
     private let maxTrackedIds = 512
 
     private let historyKey = "gg.sideload.delivered.v1"
@@ -91,44 +94,60 @@ final class GGLocalNotificationDispatcher {
         guard GGSideloadPushSettings.autoClearRead.value else {
             return
         }
-        var maxByPeer: [Int64: MessageId] = [:]
+        let accountKey = accountId.int64
+        var maxByPeer = self.pendingReadMaxByAccount[accountKey] ?? [:]
+        var changed = false
         for id in readIds {
             let key = id.peerId.toInt64()
             if let existing = maxByPeer[key] {
                 if existing < id {
                     maxByPeer[key] = id
+                    changed = true
                 }
             } else {
                 maxByPeer[key] = id
+                changed = true
             }
         }
-        guard !maxByPeer.isEmpty else {
+        guard changed else {
             return
         }
-        let prefix = "gg.local.\(accountId.int64)."
-        UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
-            var toRemove: [String] = []
-            for note in notifications {
-                let idString = note.request.identifier
-                guard idString.hasPrefix(prefix) else {
-                    continue
-                }
-                let parts = idString.split(separator: ".")
-                if parts.count == 6,
-                   let peerVal = Int64(parts[3]),
-                   let nsVal = Int32(parts[4]),
-                   let msgVal = Int32(parts[5]),
-                   let maxRead = maxByPeer[peerVal] {
-                    let msgId = MessageId(peerId: PeerId(peerVal), namespace: nsVal, id: msgVal)
-                    if msgId <= maxRead {
-                        toRemove.append(idString)
+        self.pendingReadMaxByAccount[accountKey] = maxByPeer
+        if self.pendingReadClear != nil {
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingReadClear = nil
+            let batch = self.pendingReadMaxByAccount
+            self.pendingReadMaxByAccount.removeAll()
+            guard !batch.isEmpty else { return }
+            UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+                var toRemove: [String] = []
+                for note in notifications {
+                    let idString = note.request.identifier
+                    guard idString.hasPrefix("gg.local.") else { continue }
+                    let parts = idString.split(separator: ".")
+                    if parts.count == 6,
+                       let accVal = Int64(parts[2]),
+                       let peerVal = Int64(parts[3]),
+                       let nsVal = Int32(parts[4]),
+                       let msgVal = Int32(parts[5]),
+                       let maxByPeer = batch[accVal],
+                       let maxRead = maxByPeer[peerVal] {
+                        let msgId = MessageId(peerId: PeerId(peerVal), namespace: nsVal, id: msgVal)
+                        if msgId <= maxRead {
+                            toRemove.append(idString)
+                        }
                     }
                 }
-            }
-            if !toRemove.isEmpty {
-                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: toRemove)
+                if !toRemove.isEmpty {
+                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: toRemove)
+                }
             }
         }
+        self.pendingReadClear = work
+        self.deliveryQueue.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
     func clearDeliveredNotifications(forPeer peerId: PeerId, accountId: AccountRecordId) {
@@ -382,10 +401,7 @@ final class GGLocalNotificationDispatcher {
             finishBgTask()
             guard let self else { return }
             if error == nil {
-                GGEmptyNotifications.removeDelivered(waitingFor: requestId, attempts: 4)
-                self.persistQueue.asyncAfter(deadline: .now() + 0.8) {
-                    GGEmptyNotifications.removeDelivered()
-                }
+                self.scheduleEmptyCleanup()
                 return
             }
             self.lock.lock()
@@ -393,6 +409,19 @@ final class GGLocalNotificationDispatcher {
             self.deliveredOrder.removeAll { $0 == requestId }
             self.schedulePersistLocked()
             self.lock.unlock()
+        }
+    }
+
+    private func scheduleEmptyCleanup() {
+        self.persistQueue.async { [weak self] in
+            guard let self else { return }
+            self.pendingEmptyCleanup?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.pendingEmptyCleanup = nil
+                GGEmptyNotifications.removeDelivered()
+            }
+            self.pendingEmptyCleanup = work
+            self.persistQueue.asyncAfter(deadline: .now() + 0.55, execute: work)
         }
     }
 

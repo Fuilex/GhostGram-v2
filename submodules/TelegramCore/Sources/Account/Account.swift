@@ -1562,7 +1562,17 @@ public class Account {
                 strongSelf.resetPeerHoleManagement = { peerId in
                     resetPeerHoles(peerId)
                 }
-                strongSelf.managedServiceViewsActionDisposable.set(data.disposable)
+                let set = DisposableSet()
+                set.add(data.disposable)
+                // GHOST: pause non-notification story/telemetry sync while pure background keep-alive is idle.
+                set.add(managedAutoexpireStoryOperations(network: strongSelf.network, postbox: strongSelf.postbox).start())
+                set.add(managedPeerTimestampAttributeOperations(network: strongSelf.network, postbox: strongSelf.postbox).start())
+                set.add(managedSynchronizeViewStoriesOperations(postbox: strongSelf.postbox, network: strongSelf.network, stateManager: strongSelf.stateManager, mainApp: !supplementary).start())
+                set.add(managedSynchronizePeerStoriesOperations(postbox: strongSelf.postbox, network: strongSelf.network, stateManager: strongSelf.stateManager, mainApp: !supplementary).start())
+                if !supplementary {
+                    set.add(managedNetworkTelemetryReports(postbox: strongSelf.postbox, network: strongSelf.network).start())
+                }
+                strongSelf.managedServiceViewsActionDisposable.set(set)
             } else {
                 Logger.shared.log("Account", "Resigned master")
                 strongSelf.managedServiceViewsActionDisposable.set(nil)
@@ -1579,11 +1589,7 @@ public class Account {
         self.managedOperationsDisposable.add(managedCloudChatRemoveMessagesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
         self.managedOperationsDisposable.add(managedAutoremoveMessageOperations(network: self.network, postbox: self.postbox, isRemove: true).start())
         self.managedOperationsDisposable.add(managedAutoremoveMessageOperations(network: self.network, postbox: self.postbox, isRemove: false).start())
-        self.managedOperationsDisposable.add(managedAutoexpireStoryOperations(network: self.network, postbox: self.postbox).start())
-        self.managedOperationsDisposable.add(managedPeerTimestampAttributeOperations(network: self.network, postbox: self.postbox).start())
         self.managedOperationsDisposable.add(managedPendingWalletTransferMessages(postbox: self.postbox).start())
-        self.managedOperationsDisposable.add(managedSynchronizeViewStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
-        self.managedOperationsDisposable.add(managedSynchronizePeerStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
         self.managedOperationsDisposable.add(managedLocalTypingActivities(activities: self.localInputActivityManager.allActivities(), postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId).start())
         
         let extractedExpr1: [Signal<AccountRunningImportantTasks, NoError>] = [
@@ -1682,9 +1688,6 @@ public class Account {
             network.disableRustEngine(reason: reason ?? "")
         }))
         #endif
-        if !supplementary {
-            self.managedOperationsDisposable.add(managedNetworkTelemetryReports(postbox: postbox, network: network).start())
-        }
 
         if !supplementary {
             let mediaBox = postbox.mediaBox

@@ -33,6 +33,8 @@ public final class GGAudioMeter {
     public static let shared = GGAudioMeter()
 
     private let lock = NSLock()
+    private let observerLock = NSLock()
+    private var observerCount: Int = 0
 
     // Filter state (audio callback thread only).
     private var lp1: Float = 0.0
@@ -54,8 +56,31 @@ public final class GGAudioMeter {
     private init() {
     }
 
+    public func beginObserving() {
+        self.observerLock.lock()
+        self.observerCount += 1
+        self.observerLock.unlock()
+    }
+
+    public func endObserving() {
+        self.observerLock.lock()
+        if self.observerCount > 0 {
+            self.observerCount -= 1
+        }
+        self.observerLock.unlock()
+    }
+
+    private func hasActiveObservers() -> Bool {
+        if !self.observerLock.try() {
+            return false
+        }
+        let active = self.observerCount > 0
+        self.observerLock.unlock()
+        return active
+    }
+
     public func feedPCM16Stereo(_ samples: UnsafePointer<Int16>, frameCount: Int) {
-        guard frameCount > 0 else {
+        guard frameCount > 0, self.hasActiveObservers() else {
             return
         }
         let stride = frameCount > 512 ? 2 : 1

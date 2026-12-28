@@ -71,7 +71,7 @@ public enum GGSideloadPushModule {
                     GGLocalNotificationDispatcher.shared.requestPermissionIfNeeded()
                     GGEmptyNotifications.removeDelivered()
                 } else {
-                    GGBackgroundKeepAlive.shared.stop()
+                    GGBackgroundKeepAlive.shared.stop(deactivateSessionIfIdle: true)
                 }
             })
         )

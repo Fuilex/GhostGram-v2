@@ -11,7 +11,7 @@ final class GGBackgroundKeepAlive {
     static let shared = GGBackgroundKeepAlive()
 
     private static let silentWavData: Data = GGSideloadPushCrypto.makeLowPowerSilentWavData(
-        durationSeconds: 60,
+        durationSeconds: 120,
         sampleRate: 8000
     )
 
@@ -25,7 +25,10 @@ final class GGBackgroundKeepAlive {
 
     func startIfEnabled() {
         guard GGSideloadPushSettings.localKeepAlive.value else {
-            self.stop()
+            self.stop(deactivateSessionIfIdle: true)
+            return
+        }
+        guard UIApplication.shared.applicationState != .active else {
             return
         }
         let taskLock = NSLock()
@@ -57,14 +60,21 @@ final class GGBackgroundKeepAlive {
         self.startPlayerLocked()
     }
 
-    func stop() {
+    func stop(deactivateSessionIfIdle: Bool = false) {
         self.lock.lock()
-        defer { self.lock.unlock() }
-
+        let wasRunning = self.isRunning || self.player != nil
         self.player?.stop()
         self.player = nil
         self.isRunning = false
         self.isInterrupted = false
+        self.lock.unlock()
+
+        if deactivateSessionIfIdle && wasRunning {
+            let session = AVAudioSession.sharedInstance()
+            if !session.isOtherAudioPlaying {
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
     }
 
     private func registerObserversLocked() {
@@ -98,8 +108,8 @@ final class GGBackgroundKeepAlive {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            // Maximize hardware IO buffer duration (~93 ms) to slash CoreAudio wakeups/sec.
-            try? session.setPreferredIOBufferDuration(0.1)
+            // Request maximum hardware IO buffer duration (up to 0.5 s) to minimize CoreAudio DSP wakeups/sec.
+            try? session.setPreferredIOBufferDuration(0.5)
             if !session.isOtherAudioPlaying {
                 try? session.setPreferredSampleRate(8000.0)
             }
@@ -108,6 +118,7 @@ final class GGBackgroundKeepAlive {
             let audioPlayer = try AVAudioPlayer(data: Self.silentWavData, fileTypeHint: AVFileType.wav.rawValue)
             audioPlayer.numberOfLoops = -1
             audioPlayer.volume = 0.0
+            audioPlayer.isMeteringEnabled = false
             audioPlayer.prepareToPlay()
             if audioPlayer.play() {
                 self.player = audioPlayer

@@ -420,6 +420,8 @@ final class GGSnowView: UIView {
     private var currentIntensity: Double = -1.0
     private var areaFactor: CGFloat = 1.0
     private var isPaused = false
+    private var isInBackground = false
+    private var lifecycleObservers: [NSObjectProtocol] = []
 
     init(frame: CGRect, kind: Kind) {
         self.kind = kind
@@ -433,10 +435,28 @@ final class GGSnowView: UIView {
         // Nothing is born until the view is in a window (`willMove(toWindow:)`).
         self.emitterLayer.birthRate = 0.0
         self.layer.addSublayer(self.emitterLayer)
+        self.isInBackground = UIApplication.shared.applicationState == .background
+        let center = NotificationCenter.default
+        self.lifecycleObservers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.isInBackground = true
+            self.updateBirthRate(isInWindow: self.window != nil)
+        })
+        self.lifecycleObservers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.isInBackground = false
+            self.updateBirthRate(isInWindow: self.window != nil)
+        })
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        for observer in self.lifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     func update(style: GGSnowStyle, intensity: Double, isPaused: Bool) {
@@ -460,7 +480,7 @@ final class GGSnowView: UIView {
     private func updateBirthRate(isInWindow: Bool) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        self.emitterLayer.birthRate = (isInWindow && !self.isPaused) ? 1.0 : 0.0
+        self.emitterLayer.birthRate = (isInWindow && !self.isPaused && !self.isInBackground) ? 1.0 : 0.0
         CATransaction.commit()
     }
 

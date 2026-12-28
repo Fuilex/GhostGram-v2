@@ -68,6 +68,7 @@ final class GGProfileMusicCardView: UIView {
     private var lastArtworkFrame: CGRect = .zero
     private var lastPatternArgs: (size: CGSize, isDarkText: Bool, mode: String, customEmoji: String, opacity: CGFloat)?
     private var audioDisplayLink: SharedDisplayLinkDriver.Link?
+    private var isObservingAudioMeter = false
     private var fallbackPhase: Double = 0.0
     private var vinylAngle: CGFloat = 0.0
     private var wavePhase: CGFloat = 0.0
@@ -166,7 +167,7 @@ final class GGProfileMusicCardView: UIView {
     }
 
     deinit {
-        self.audioDisplayLink?.invalidate()
+        self.stopAudioDisplayLink()
         self.emojiFileDisposable?.dispose()
         self.emojiImageDisposable?.dispose()
         self.playerStateDisposable?.dispose()
@@ -175,8 +176,7 @@ final class GGProfileMusicCardView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if self.window == nil {
-            self.audioDisplayLink?.invalidate()
-            self.audioDisplayLink = nil
+            self.stopAudioDisplayLink()
         } else if self.activeAnimMode != "none" && !self.activeAnimMode.isEmpty {
             self.startAudioDisplayLinkIfNeeded()
         }
@@ -477,9 +477,23 @@ final class GGProfileMusicCardView: UIView {
         guard self.audioDisplayLink == nil, self.window != nil else {
             return
         }
-        self.audioDisplayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
+        if !self.isObservingAudioMeter {
+            self.isObservingAudioMeter = true
+            GGAudioMeter.shared.beginObserving()
+        }
+        let fps: SharedDisplayLinkDriver.FramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? .fps(20) : .fps(30)
+        self.audioDisplayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: fps, { [weak self] dt in
             self?.tickAudioReactive(Double(dt))
         })
+    }
+
+    private func stopAudioDisplayLink() {
+        self.audioDisplayLink?.invalidate()
+        self.audioDisplayLink = nil
+        if self.isObservingAudioMeter {
+            self.isObservingAudioMeter = false
+            GGAudioMeter.shared.endObserving()
+        }
     }
 
     private func updateAnimationState() {
@@ -490,8 +504,7 @@ final class GGProfileMusicCardView: UIView {
             }
             return
         }
-        self.audioDisplayLink?.invalidate()
-        self.audioDisplayLink = nil
+        self.stopAudioDisplayLink()
         self.artworkContainer.transform = .identity
         self.artworkGlowView.alpha = 0.0
         self.vinylDiscView.transform = .identity

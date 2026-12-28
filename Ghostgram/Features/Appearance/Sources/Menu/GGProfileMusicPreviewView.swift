@@ -52,6 +52,7 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
     private var lastArtworkFrame: CGRect = .zero
     private var lastContext: GGMenuContext?
     private var animDisplayLink: SharedDisplayLinkDriver.Link?
+    private var isObservingAudioMeter = false
     private var animPhase: Double = 0.0
     private var vinylAngle: CGFloat = 0.0
     private var wavePhase: CGFloat = 0.0
@@ -142,7 +143,7 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
     }
 
     deinit {
-        self.animDisplayLink?.invalidate()
+        self.stopAnimDisplayLink()
         self.emojiFileDisposable?.dispose()
         self.emojiImageDisposable?.dispose()
     }
@@ -150,8 +151,7 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if self.window == nil {
-            self.animDisplayLink?.invalidate()
-            self.animDisplayLink = nil
+            self.stopAnimDisplayLink()
         } else if !self.currentAnimationMode.isEmpty && self.currentAnimationMode != "none" {
             self.startAnimDisplayLinkIfNeeded()
         }
@@ -411,8 +411,7 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
     }
 
     private func stopAnimations() {
-        self.animDisplayLink?.invalidate()
-        self.animDisplayLink = nil
+        self.stopAnimDisplayLink()
         self.artworkView.transform = .identity
         self.artworkGlow.alpha = 0.0
         self.vinylDisc.transform = .identity
@@ -428,9 +427,23 @@ final class GGProfileMusicPreviewView: UIView, GGMenuPreviewView {
         guard self.animDisplayLink == nil, self.window != nil else {
             return
         }
-        self.animDisplayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
+        if !self.isObservingAudioMeter {
+            self.isObservingAudioMeter = true
+            GGAudioMeter.shared.beginObserving()
+        }
+        let fps: SharedDisplayLinkDriver.FramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? .fps(20) : .fps(30)
+        self.animDisplayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: fps, { [weak self] dt in
             self?.tickAudioReactive(Double(dt))
         })
+    }
+
+    private func stopAnimDisplayLink() {
+        self.animDisplayLink?.invalidate()
+        self.animDisplayLink = nil
+        if self.isObservingAudioMeter {
+            self.isObservingAudioMeter = false
+            GGAudioMeter.shared.endObserving()
+        }
     }
 
     private func applyPreviewAnimation(mode: String, cardWidth: CGFloat) {

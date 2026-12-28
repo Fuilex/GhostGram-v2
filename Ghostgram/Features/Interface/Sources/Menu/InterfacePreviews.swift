@@ -125,6 +125,7 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
     private let dockProgressFill = UIView()
 
     private var dockDisplayLink: SharedDisplayLinkDriver.Link?
+    private var dockHoldWorkItem: DispatchWorkItem?
     private var dockEnabled = false
     private var dockIsDark = true
     private var dockBarRect = CGRect.zero
@@ -233,22 +234,46 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         guard self.dockEnabled else {
             return
         }
+        self.dockHoldWorkItem?.cancel()
+        self.dockHoldWorkItem = nil
         self.idleCycleElapsed = 0.0
         self.setCompact(!self.isCompact)
     }
 
     private func startDockAnimationIfNeeded() {
-        guard self.dockDisplayLink == nil, self.window != nil else {
+        guard self.window != nil, self.dockEnabled else {
             return
         }
-        self.dockDisplayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
-            self?.tickDock(Double(dt))
-        })
+        if self.isAnimatingDock {
+            guard self.dockDisplayLink == nil else { return }
+            self.dockDisplayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] dt in
+                self?.tickDock(Double(dt))
+            })
+        } else {
+            self.scheduleNextDockCycle()
+        }
+    }
+
+    private func scheduleNextDockCycle() {
+        self.dockHoldWorkItem?.cancel()
+        guard self.window != nil, self.dockEnabled, !self.isAnimatingDock else {
+            return
+        }
+        let holdTime = self.isCompact ? 1.85 : 2.10
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.window != nil, self.dockEnabled else { return }
+            self.dockHoldWorkItem = nil
+            self.setCompact(!self.isCompact)
+        }
+        self.dockHoldWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + holdTime, execute: work)
     }
 
     private func stopDockAnimation() {
         self.dockDisplayLink?.invalidate()
         self.dockDisplayLink = nil
+        self.dockHoldWorkItem?.cancel()
+        self.dockHoldWorkItem = nil
     }
 
     private static func dockRamp(_ begin: Double, _ end: Double, _ t: Double) -> Double {
@@ -300,10 +325,13 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         self.animElapsed = 0.0
         self.animDuration = max(0.001, GGTabBarPreviewView.dockDuration(from: self.currentPose, compact: compact))
         self.isAnimatingDock = true
+        self.startDockAnimationIfNeeded()
     }
 
     private func tickDock(_ rawDt: Double) {
-        guard self.dockEnabled, self.window != nil else {
+        guard self.dockEnabled, self.window != nil, self.isAnimatingDock else {
+            self.dockDisplayLink?.invalidate()
+            self.dockDisplayLink = nil
             return
         }
         let dt = min(max(0.001, rawDt), 0.05)
@@ -312,37 +340,29 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
             self.trackProgressPhase = 0.14
         }
 
-        if self.isAnimatingDock {
-            self.animElapsed += dt
-            let t = self.animDuration > 0.001 ? min(1.0, self.animElapsed / self.animDuration) : 1.0
-            let nextPose = GGTabBarPreviewView.dockSample(from: self.animFromPose, velocity: self.initialVelocity, compact: self.isCompact, t: t)
-            let invDt = max(1.0, 1.0 / max(0.004, dt))
-            self.animVelocity = DockPose(
-                tabs: (nextPose.tabs - self.currentPose.tabs) * invDt,
-                squeeze: (nextPose.squeeze - self.currentPose.squeeze) * invDt,
-                drop: (nextPose.drop - self.currentPose.drop) * invDt
-            )
-            self.currentPose = nextPose
-            let smoothT = CGFloat(GGTabBarPreviewView.dockRamp(0.0, 1.0, t))
-            let goalBtn: CGFloat = self.isCompact ? 1.0 : 0.0
-            self.buttonProgress = self.buttonStartProgress + (goalBtn - self.buttonStartProgress) * smoothT
-            if t >= 1.0 {
-                self.isAnimatingDock = false
-                self.animVelocity = DockPose()
-                self.buttonProgress = goalBtn
-                self.idleCycleElapsed = 0.0
-            }
-            self.layoutDockOverlay()
-        } else {
-            self.idleCycleElapsed += dt
-            let holdTime = self.isCompact ? 1.85 : 2.10
-            if self.idleCycleElapsed >= holdTime {
-                self.idleCycleElapsed = 0.0
-                self.setCompact(!self.isCompact)
-            }
-            let trackW = self.dockProgressTrack.bounds.width
-            self.dockProgressFill.frame = CGRect(x: 0.0, y: 0.0, width: trackW * CGFloat(self.trackProgressPhase), height: self.dockProgressTrack.bounds.height)
+        self.animElapsed += dt
+        let t = self.animDuration > 0.001 ? min(1.0, self.animElapsed / self.animDuration) : 1.0
+        let nextPose = GGTabBarPreviewView.dockSample(from: self.animFromPose, velocity: self.initialVelocity, compact: self.isCompact, t: t)
+        let invDt = max(1.0, 1.0 / max(0.004, dt))
+        self.animVelocity = DockPose(
+            tabs: (nextPose.tabs - self.currentPose.tabs) * invDt,
+            squeeze: (nextPose.squeeze - self.currentPose.squeeze) * invDt,
+            drop: (nextPose.drop - self.currentPose.drop) * invDt
+        )
+        self.currentPose = nextPose
+        let smoothT = CGFloat(GGTabBarPreviewView.dockRamp(0.0, 1.0, t))
+        let goalBtn: CGFloat = self.isCompact ? 1.0 : 0.0
+        self.buttonProgress = self.buttonStartProgress + (goalBtn - self.buttonStartProgress) * smoothT
+        if t >= 1.0 {
+            self.isAnimatingDock = false
+            self.animVelocity = DockPose()
+            self.buttonProgress = goalBtn
+            self.idleCycleElapsed = 0.0
+            self.dockDisplayLink?.invalidate()
+            self.dockDisplayLink = nil
+            self.scheduleNextDockCycle()
         }
+        self.layoutDockOverlay()
     }
 
     private func layoutDockOverlay() {
