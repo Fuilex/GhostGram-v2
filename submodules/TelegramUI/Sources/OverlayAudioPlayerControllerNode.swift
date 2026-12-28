@@ -16,6 +16,7 @@ import UndoUI
 import ChatHistoryEntry
 import MultilineTextComponent
 import GlassControls
+import GlassBackgroundComponent
 import PhotoResources
 import InstantPageUI
 import GGCore
@@ -62,6 +63,8 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     weak var dockSource: GGDockMiniPlayerOverlay?
     private var dockOrigin: CGRect = .zero
     private var morphSheetView: UIView?
+    private var morphGlassContainer: GlassBackgroundContainerView?
+    private var morphGlassView: GlassBackgroundView?
     private var morphFieldFill: UIView?
     private var morphRimLayer: CALayer?
     private var morphMaskView: UIView?
@@ -1277,30 +1280,35 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         CATransaction.setDisableActions(true)
         UIView.performWithoutAnimation {
             if self.morphSheetView == nil {
-                let sheet: UIView
-                if UIAccessibility.isReduceTransparencyEnabled {
-                    let solid = UIView(frame: startRect)
-                    solid.backgroundColor = isDark ? UIColor(white: 0.14, alpha: 0.96) : UIColor(white: 0.96, alpha: 0.96)
-                    sheet = solid
-                } else {
-                    let blur = UIVisualEffectView(effect: UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight))
-                    blur.frame = startRect
-                    sheet = blur
-                }
+                let sheet = UIView(frame: startRect)
                 sheet.layer.cornerCurve = .continuous
                 sheet.layer.cornerRadius = startRadius
-                sheet.clipsToBounds = true
+                sheet.clipsToBounds = false
                 sheet.isUserInteractionEnabled = false
                 self.view.insertSubview(sheet, belowSubview: self.containerContainingNode.view)
                 self.morphSheetView = sheet
 
-                let sheetContent = (sheet as? UIVisualEffectView)?.contentView ?? sheet
-                let fill = UIView(frame: sheetContent.bounds)
-                fill.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                let glassContainer = GlassBackgroundContainerView(spacing: 6)
+                glassContainer.frame = CGRect(origin: .zero, size: startRect.size)
+                glassContainer.isUserInteractionEnabled = false
+                sheet.addSubview(glassContainer)
+                self.morphGlassContainer = glassContainer
+
+                let glassView = GlassBackgroundView()
+                glassView.frame = CGRect(origin: .zero, size: startRect.size)
+                glassContainer.contentView.addSubview(glassView)
+                glassContainer.update(size: startRect.size, isDark: isDark, transition: .immediate)
+                glassView.update(size: startRect.size, cornerRadius: startRadius, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
+                self.morphGlassView = glassView
+
+                let fill = UIView(frame: CGRect(origin: .zero, size: startRect.size))
                 fill.isUserInteractionEnabled = false
+                fill.layer.cornerCurve = .continuous
+                fill.layer.cornerRadius = startRadius
+                fill.clipsToBounds = true
                 fill.backgroundColor = sheetColor
                 fill.alpha = opening ? 0.0 : 1.0
-                sheetContent.addSubview(fill)
+                sheet.addSubview(fill)
                 self.morphFieldFill = fill
 
                 if !UIAccessibility.isReduceTransparencyEnabled {
@@ -1366,6 +1374,8 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             self.morphSheetView?.removeFromSuperview()
             self.barRiderWrap?.removeFromSuperview()
             self.morphSheetView = nil
+            self.morphGlassContainer = nil
+            self.morphGlassView = nil
             self.morphFieldFill = nil
             self.morphRimLayer = nil
             self.morphMaskView = nil
@@ -1506,13 +1516,14 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         )
         let radius = max(0.0, startRadius + (topRadius - startRadius) * p)
 
-        // Material & choreography curves: seamless Liquid Glass <-> sheet cross-dissolve over [0.0, 0.24]
-        let morphCardAlpha = GGSpring1D.smoothstep(0.0, 0.24, p)
-        let fieldAlpha = GGSpring1D.smoothstep(0.28, 0.86, p)
-        let rimAlpha = Float(0.12 * GGSpring1D.smoothstep(0.06, 0.28, p) * (1.0 - GGSpring1D.smoothstep(0.32, 0.82, p)))
-        let miniAlpha = GGSpring1D.smoothstep(0.04, 0.22, p) * (1.0 - GGSpring1D.smoothstep(0.22, 0.54, p))
-        let contentAlpha = GGSpring1D.smoothstep(0.24, 0.78, p)
-        let controlsAlpha = GGSpring1D.smoothstep(0.32, 0.84, p)
+        // Material & choreography curves: real Liquid Glass card folds directly into the dock pill
+        // with zero material mismatch at p == 0 (identical GlassBackgroundView on both sides).
+        let isDark = self.presentationData.theme.overallDarkAppearance
+        let fieldAlpha = GGSpring1D.smoothstep(0.24, 0.84, p)
+        let rimAlpha = Float(0.10 * GGSpring1D.smoothstep(0.06, 0.28, p) * (1.0 - GGSpring1D.smoothstep(0.32, 0.82, p)))
+        let miniAlpha = 1.0 - GGSpring1D.smoothstep(0.16, 0.54, p)
+        let contentAlpha = GGSpring1D.smoothstep(0.26, 0.80, p)
+        let controlsAlpha = GGSpring1D.smoothstep(0.34, 0.86, p)
         let controlsLiftY = 14.0 * (1.0 - GGSpring1D.smoothstep(0.46, 1.0, p))
 
         let resting = self.resolvedRestingContainerMetrics()
@@ -1531,14 +1542,24 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         // 1. Background dimming scrim
         self.dimNode.alpha = p
 
-        // 2. Frosted glass card + blooming sheet fill + glass specular rim (fades cleanly into real Liquid Glass at p -> 0)
+        // 2. Real Liquid Glass card + blooming sheet fill + specular rim
         if let sheetView = self.morphSheetView {
             sheetView.frame = sheet
-            sheetView.layer.cornerRadius = radius
-            sheetView.alpha = morphCardAlpha
-            self.morphFieldFill?.alpha = fieldAlpha
+            sheetView.alpha = 1.0
+            let innerBounds = CGRect(origin: .zero, size: sheet.size)
+            if let glassContainer = self.morphGlassContainer, let glassView = self.morphGlassView {
+                glassContainer.frame = innerBounds
+                glassContainer.update(size: sheet.size, isDark: isDark, transition: .immediate)
+                glassView.frame = innerBounds
+                glassView.update(size: sheet.size, cornerRadius: radius, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
+            }
+            if let fill = self.morphFieldFill {
+                fill.frame = innerBounds
+                fill.layer.cornerRadius = radius
+                fill.alpha = fieldAlpha
+            }
             if let rim = self.morphRimLayer {
-                rim.frame = sheetView.bounds
+                rim.frame = innerBounds
                 rim.cornerRadius = radius
                 rim.opacity = rimAlpha
             }

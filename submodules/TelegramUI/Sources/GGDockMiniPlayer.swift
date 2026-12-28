@@ -433,7 +433,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.titleLabel.textColor = fg
         self.artistLabel.textColor = sec
         self.playButton.tintColor = fg
-        self.nextButton.tintColor = fg.withAlphaComponent(0.85)
+        self.nextButton.tintColor = fg
         self.closeButton.tintColor = sec
         self.artworkContainer.backgroundColor = self.isDark ? UIColor(white: 1.0, alpha: 0.1) : UIColor(white: 0.0, alpha: 0.07)
         self.progressTrack.backgroundColor = fg.withAlphaComponent(0.14)
@@ -459,10 +459,10 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         return UIImage(systemName: name, withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
     }
 
-    private static let playIcon = symbolIcon("play.fill", pointSize: 18.5, weight: .bold) ?? icon("GlobalMusicPlayer/Play", side: 19)
-    private static let pauseIcon = symbolIcon("pause.fill", pointSize: 18.5, weight: .bold) ?? icon("GlobalMusicPlayer/Pause", side: 19)
-    private static let nextIcon = symbolIcon("forward.fill", pointSize: 18.0, weight: .bold) ?? icon("GlobalMusicPlayer/Next", side: 20)
-    private static let closeIcon = symbolIcon("xmark", pointSize: 13.5, weight: .semibold) ?? icon("Navigation/Close", side: 14)
+    private static let playIcon = symbolIcon("play.fill", pointSize: 15.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Play", side: 16)
+    private static let pauseIcon = symbolIcon("pause.fill", pointSize: 15.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Pause", side: 16)
+    private static let nextIcon = symbolIcon("forward.fill", pointSize: 14.5, weight: .semibold) ?? icon("GlobalMusicPlayer/Next", side: 16)
+    private static let closeIcon = symbolIcon("xmark", pointSize: 12.5, weight: .medium) ?? icon("Navigation/Close", side: 13)
 
     private func animateTrackChange() {
         self.outgoingParts.forEach { $0.removeFromSuperview() }
@@ -804,12 +804,12 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
         // Phase-locked to `squeeze` so Play/Pause never shifts back-and-forth as the pill narrows.
         let collapseT = max(0.0, min(1.0, squeeze))
-        let playW: CGFloat = 36.0
-        let nextW: CGFloat = 38.0
+        let playW: CGFloat = 32.0
+        let nextW: CGFloat = 34.0
         let closeW: CGFloat = 28.0
         let btnH: CGFloat = 38.0
         let btnY = floor((pillHeight - btnH) * 0.5)
-        let rightPad: CGFloat = 10.0
+        let rightPad: CGFloat = 8.0
 
         let secondaryAlpha = 1.0 - GGSpring1D.smoothstep(0.0, 0.35, collapseT)
         let expandedPlayX = pillWidth - rightPad - closeW - nextW - playW
@@ -925,15 +925,12 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     }
 
     func setPlaylistProgress(_ progress: CGFloat) {
-        let clamped = max(0.0, min(1.0, progress))
-        // Smooth cross-dissolve with the morph sheet over [0.0, 0.24] so Liquid Glass
-        // emerges seamlessly with zero abrupt blur/glass pop when opening or closing.
-        let dockAlpha = 1.0 - GGSpring1D.smoothstep(0.0, 0.24, clamped)
+        let hideBar = progress > 0.001
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        self.pillHost.alpha = dockAlpha
-        self.glassView.alpha = dockAlpha
-        self.pillHost.isUserInteractionEnabled = clamped <= 0.05
+        self.pillHost.alpha = hideBar ? 0.0 : 1.0
+        self.glassView.alpha = hideBar ? 0.0 : 1.0
+        self.pillHost.isUserInteractionEnabled = !hideBar
         CATransaction.commit()
     }
 

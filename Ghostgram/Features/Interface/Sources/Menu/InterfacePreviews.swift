@@ -186,17 +186,17 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         self.dockArtist.lineBreakMode = .byTruncatingTail
         self.dockPillClip.addSubview(self.dockArtist)
 
-        let playSym = UIImage.SymbolConfiguration(pointSize: 18.5, weight: .bold)
+        let playSym = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
         self.dockPlayIcon.contentMode = .center
         self.dockPlayIcon.image = UIImage(systemName: "pause.fill", withConfiguration: playSym)
         self.dockPillClip.addSubview(self.dockPlayIcon)
 
-        let nextSym = UIImage.SymbolConfiguration(pointSize: 18.0, weight: .bold)
+        let nextSym = UIImage.SymbolConfiguration(pointSize: 14.5, weight: .semibold)
         self.dockNextIcon.contentMode = .center
         self.dockNextIcon.image = UIImage(systemName: "forward.fill", withConfiguration: nextSym)
         self.dockPillClip.addSubview(self.dockNextIcon)
 
-        let closeSym = UIImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
+        let closeSym = UIImage.SymbolConfiguration(pointSize: 12.5, weight: .medium)
         self.dockCloseIcon.contentMode = .center
         self.dockCloseIcon.image = UIImage(systemName: "xmark", withConfiguration: closeSym)
         self.dockPillClip.addSubview(self.dockCloseIcon)
@@ -389,12 +389,12 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         self.dockArtIcon.frame = CGRect(origin: .zero, size: artFrame.size)
 
         let collapseT = max(0.0, min(1.0, squeeze))
-        let playW: CGFloat = 36.0
-        let nextW: CGFloat = 38.0
+        let playW: CGFloat = 32.0
+        let nextW: CGFloat = 34.0
         let closeW: CGFloat = 28.0
         let btnH: CGFloat = 38.0
         let btnY = floor((pillHeight - btnH) * 0.5)
-        let rightPad: CGFloat = 10.0
+        let rightPad: CGFloat = 8.0
 
         let secondaryAlpha = 1.0 - CGFloat(GGTabBarPreviewView.dockRamp(0.0, 0.35, Double(collapseT)))
         let expandedPlayX = pillWidth - rightPad - closeW - nextW - playW
@@ -569,7 +569,7 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         self.dockTitle.textColor = fg
         self.dockArtist.textColor = sec
         self.dockPlayIcon.tintColor = fg
-        self.dockNextIcon.tintColor = fg.withAlphaComponent(0.85)
+        self.dockNextIcon.tintColor = fg
         self.dockCloseIcon.tintColor = sec
         self.dockArtBox.backgroundColor = theme.overallDarkAppearance ? UIColor(white: 1.0, alpha: 0.12) : UIColor(white: 0.0, alpha: 0.08)
         let noteSym = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
