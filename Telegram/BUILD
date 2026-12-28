@@ -2139,6 +2139,8 @@ ios_application(
         "//Ghostgram/Features/Interface:GhostSteelAppIcon",
         "//Ghostgram/Features/Interface:GhostBlueAppIcon",
         "//Ghostgram/Features/Interface:GhostPeekAppIcon",
+        "//Ghostgram/Features/Interface:GhostPeekCleanAppIcon",
+        "//Ghostgram/Features/Interface:GhostPeekV2AppIcon",
     ] + [":{}".format(name) for name in alternate_icon_folders],
     resources = [
         ":LaunchScreen",
