@@ -24,13 +24,11 @@ import GGCore
 import GGAppearance
 
 /// Full-screen Apple Music style Playlist controller (Beta).
-/// - Other users' playlists: full-bleed edge-to-edge hero avatar fading smoothly into background,
-///   floating Liquid Glass `<` and `...` buttons, Apple Music Shuffle / Download All / Play actions.
-/// - Your own playlist (`peerId == context.account.peerId`): clean Apple Music Library layout with
-///   Liquid Glass Search bar + UIKit Liquid Glass Sort menu, centered avatar header, `+` Add button,
-///   Shuffle / Play / Download All actions.
-/// - Bottom Liquid Glass Mini-Player + Dock Bar stay visible inside the playlist and smoothly
-///   collapse on downward scroll, matching Apple Music.
+/// - Uses the real GhostGram Dock Bar + real GGDockMiniPlayerOverlay when embedded on root (zero fake dock bar).
+/// - Supports Profile Saved Music playlists (other users' hero avatar & your own playlist) AND Chat/Channel/Saved Messages playlists.
+/// - Chat playlists with a person show two avatars side-by-side + "Chat Playlist" title + Liquid Glass search & sort.
+/// - Loads ALL tracks with automatic pagination (no 120-track cap).
+/// - Zero cover art flashing on track switch + GPU-offloaded equalizer that smoothly fades out on pause.
 final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
     enum Source {
         case savedMusic(peerId: EnginePeer.Id, context: ProfileSavedMusicContext)
@@ -65,31 +63,41 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private let initialOrder: MusicPlaybackSettingsOrder
     private weak var parentNav: NavigationController?
 
+    /// Set by TelegramRootController when embedded inside the real TabBarController.
+    var embeddedDismissHandler: ((Bool) -> Void)?
+
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
+    private var accentColorDisposable: Disposable?
     private var savedMusicDisposable: Disposable?
     private var chatMusicDisposable: Disposable?
     private var peerDisposable: Disposable?
+    private var ownPeerDisposable: Disposable?
     private var heroImageDisposable: Disposable?
     private var mediaStateDisposable: Disposable?
     private var offlineObserver: NSObjectProtocol?
 
     private var peer: EnginePeer?
+    private var ownPeer: EnginePeer?
     private var allEntries: [TrackEntry] = []
     private var displayedEntries: [TrackEntry] = []
+    private var seenChatMessageIds: Set<EngineMessage.Id> = []
+    private var chatSearchState: SearchMessagesState?
+    private var isLoadingChatPage: Bool = false
+    private var chatSearchCompleted: Bool = false
+
     private var totalCount: Int32?
-    private var canLoadMore: Bool = true
+    private var canLoadMoreSaved: Bool = true
     private var sortMode: SortMode = .original
     private var searchQuery: String = ""
 
     private var currentPlayingFileId: Int64?
     private var currentPlayingMessageId: EngineMessage.Id?
     private var isCurrentlyPlaying: Bool = false
-    private var currentPlaybackState: (Account, SharedMediaPlayerItemPlaybackState, MediaManagerPlayerType)?
+    private var isThisPlaylistActive: Bool = false
     private var isDownloadingAll: Bool = false
     private var downloadProgress: CGFloat = 0.0
 
-    // Always push full-screen so native iOS edge-swipe-back and dock bar work seamlessly.
     override var navigationPresentation: ViewControllerNavigationPresentation {
         get { return .default }
         set { }
@@ -100,13 +108,20 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let headerHost = UIView()
 
-    // Hero background (for other users' playlists)
+    // Hero background (for other users' profile playlists & channels/groups)
     private let heroImageView = UIImageView()
     private let heroFallbackGradient = CAGradientLayer()
     private let heroBottomFade = CAGradientLayer()
 
-    // Own playlist search + sort bar (for your own playlist)
-    private let ownAvatarNode = AvatarNode(font: avatarPlaceholderFont(size: 24.0))
+    // Avatars (single own avatar OR paired dual avatars for 1-on-1 chat playlist)
+    private let singleAvatarNode = AvatarNode(font: avatarPlaceholderFont(size: 26.0))
+    private let dualAvatarHost = UIView()
+    private let dualLeftAvatarWrap = UIView()
+    private let dualLeftAvatarNode = AvatarNode(font: avatarPlaceholderFont(size: 22.0))
+    private let dualRightAvatarWrap = UIView()
+    private let dualRightAvatarNode = AvatarNode(font: avatarPlaceholderFont(size: 22.0))
+
+    // Liquid Glass Search + Sort bar (shown in own playlist & chat playlists)
     private let searchGlassContainer = GlassBackgroundContainerView()
     private let searchGlassView = GlassBackgroundView()
     private let searchIconView = UIImageView()
@@ -127,11 +142,15 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private let downloadGlassView = GlassBackgroundView()
     private let downloadButton = UIButton(type: .system)
     private let downloadRingLayer = CAShapeLayer()
-    private let playButton = UIButton(type: .system)
+    private let playButton = UIButton(type: .custom)
 
-    // Sticky top navigation bar
-    private let stickyBlurView = UIVisualEffectView(effect: nil)
+    // Progressive Apple Music feathered top blur + floating 44pt Liquid Glass buttons
+    private let topBlurHost = UIView()
+    private let topBlurEffectView = UIVisualEffectView(effect: nil)
+    private let topBlurTintLayer = CAGradientLayer()
+    private let topBlurMaskLayer = CAGradientLayer()
     private let stickyTitleLabel = UILabel()
+
     private let topGlassContainer = GlassBackgroundContainerView(spacing: 8.0)
     private let backGlassView = GlassBackgroundView()
     private let backButton = UIButton(type: .system)
@@ -140,37 +159,47 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private let moreGlassView = GlassBackgroundView()
     private let moreButton = UIButton(type: .system)
 
-    // Embedded bottom Dock Bar + Floating Liquid Glass Mini-Player (stays visible in playlist!)
-    private let bottomChromeHost = UIView()
-    private let bottomGlassContainer = GlassBackgroundContainerView(spacing: 8.0)
-    private let miniGlassView = GlassBackgroundView()
-    private let miniHost = UIView()
-    private let miniArtContainer = UIView()
-    private let miniArtPlaceholder = UIImageView()
-    private let miniArtNode = TransformImageNode()
-    private let miniTitleLabel = UILabel()
-    private let miniArtistLabel = UILabel()
-    private let miniPlayButton = UIButton(type: .system)
-    private let miniNextButton = UIButton(type: .system)
-    private let miniProgressTrack = UIView()
-    private let miniProgressFill = UIView()
-    private var miniTrackKey: String?
-
-    private let dockGlassView = GlassBackgroundView()
-    private let dockHost = UIView()
-    private var dockTabButtons: [UIButton] = []
-    private var isDockCollapsed: Bool = false
-    private var lastScrollOffsetY: CGFloat = 0.0
-
     private var lastLayout: ContainerViewLayout?
-    private let appleAccent = UIColor(rgb: 0xFA2D48)
 
     private var isOwnPlaylist: Bool {
         return self.peerId == self.context.account.peerId
     }
 
+    private var isChatPlaylist: Bool {
+        return self.chatLocationSource != nil
+    }
+
+    private var isPrivateUserChatPlaylist: Bool {
+        guard self.isChatPlaylist && !self.isOwnPlaylist else {
+            return false
+        }
+        if case .user = self.peer {
+            return true
+        }
+        return self.peerId.namespace == Namespaces.Peer.CloudUser
+    }
+
+    private var showsSearchBar: Bool {
+        return self.isOwnPlaylist || self.isChatPlaylist
+    }
+
+    private var usesHeroImageLayout: Bool {
+        return !self.isOwnPlaylist && !self.isPrivateUserChatPlaylist && !self.isChatPlaylist
+    }
+
     private var canAddTracks: Bool {
         return self.isOwnPlaylist && self.savedMusicContext != nil
+    }
+
+    private var accentColor: UIColor {
+        return GGPlaylistSettings.resolvedAccentColor(theme: self.presentationData.theme)
+    }
+
+    private var accentForegroundColor: UIColor {
+        if GGPlaylistSettings.accentColor.value == "mono" {
+            return self.presentationData.theme.overallDarkAppearance ? UIColor(rgb: 0x0E0E12) : .white
+        }
+        return .white
     }
 
     private var isCyrillic: Bool {
@@ -208,9 +237,11 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
     deinit {
         self.presentationDataDisposable?.dispose()
+        self.accentColorDisposable?.dispose()
         self.savedMusicDisposable?.dispose()
         self.chatMusicDisposable?.dispose()
         self.peerDisposable?.dispose()
+        self.ownPeerDisposable?.dispose()
         self.heroImageDisposable?.dispose()
         self.mediaStateDisposable?.dispose()
         if let observer = self.offlineObserver {
@@ -230,7 +261,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.tableView.register(GGAppleMusicTrackRowCell.self, forCellReuseIdentifier: GGAppleMusicTrackRowCell.reuseId)
         self.tableView.rowHeight = 64.0
         self.tableView.separatorStyle = .singleLine
-        self.tableView.separatorInset = UIEdgeInsets(top: 0.0, left: 74.0, bottom: 0.0, right: 16.0)
+        self.tableView.separatorInset = UIEdgeInsets(top: 0.0, left: 76.0, bottom: 0.0, right: 16.0)
         self.tableView.contentInsetAdjustmentBehavior = .never
         self.tableView.keyboardDismissMode = .onDrag
         self.tableView.showsVerticalScrollIndicator = true
@@ -238,7 +269,11 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
         self.setupHeaderViews()
         self.setupTopBarViews(in: root)
-        self.setupBottomDockAndMiniPlayer(in: root)
+
+        // Interactive left-edge swipe back when embedded inside real TabBarController
+        let edgePan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(self.handleEdgeBackPan(_:)))
+        edgePan.edges = .left
+        root.addGestureRecognizer(edgePan)
 
         self.bindSignals()
         self.applyTheme()
@@ -248,7 +283,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private func setupHeaderViews() {
         self.headerHost.clipsToBounds = false
 
-        if !self.isOwnPlaylist {
+        if self.usesHeroImageLayout {
             self.heroFallbackGradient.startPoint = CGPoint(x: 0.15, y: 0.0)
             self.heroFallbackGradient.endPoint = CGPoint(x: 0.85, y: 1.0)
             self.heroFallbackGradient.colors = [
@@ -266,36 +301,54 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.heroBottomFade.endPoint = CGPoint(x: 0.5, y: 1.0)
             self.headerHost.layer.addSublayer(self.heroBottomFade)
         } else {
-            self.searchGlassContainer.isUserInteractionEnabled = false
-            self.headerHost.addSubview(self.searchGlassContainer)
-            self.searchGlassContainer.contentView.addSubview(self.searchGlassView)
+            if self.showsSearchBar {
+                self.searchGlassContainer.isUserInteractionEnabled = false
+                self.headerHost.addSubview(self.searchGlassContainer)
+                self.searchGlassContainer.contentView.addSubview(self.searchGlassView)
 
-            let searchCfg = UIImage.SymbolConfiguration(pointSize: 14.5, weight: .semibold)
-            self.searchIconView.image = UIImage(systemName: "magnifyingglass", withConfiguration: searchCfg)
-            self.searchIconView.contentMode = .center
-            self.headerHost.addSubview(self.searchIconView)
+                let searchCfg = UIImage.SymbolConfiguration(pointSize: 14.5, weight: .semibold)
+                self.searchIconView.image = UIImage(systemName: "magnifyingglass", withConfiguration: searchCfg)
+                self.searchIconView.contentMode = .center
+                self.headerHost.addSubview(self.searchIconView)
 
-            self.searchField.font = UIFont.systemFont(ofSize: 15.0, weight: .regular)
-            self.searchField.returnKeyType = .search
-            self.searchField.delegate = self
-            self.searchField.addTarget(self, action: #selector(self.searchChanged), for: .editingChanged)
-            self.headerHost.addSubview(self.searchField)
+                self.searchField.font = UIFont.systemFont(ofSize: 15.0, weight: .regular)
+                self.searchField.returnKeyType = .search
+                self.searchField.delegate = self
+                self.searchField.addTarget(self, action: #selector(self.searchChanged), for: .editingChanged)
+                self.headerHost.addSubview(self.searchField)
 
-            let clearCfg = UIImage.SymbolConfiguration(pointSize: 12.0, weight: .bold)
-            self.clearSearchButton.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: clearCfg), for: .normal)
-            self.clearSearchButton.isHidden = true
-            self.clearSearchButton.addTarget(self, action: #selector(self.clearSearchTapped), for: .touchUpInside)
-            self.headerHost.addSubview(self.clearSearchButton)
+                let clearCfg = UIImage.SymbolConfiguration(pointSize: 12.0, weight: .bold)
+                self.clearSearchButton.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: clearCfg), for: .normal)
+                self.clearSearchButton.isHidden = true
+                self.clearSearchButton.addTarget(self, action: #selector(self.clearSearchTapped), for: .touchUpInside)
+                self.headerHost.addSubview(self.clearSearchButton)
 
-            self.sortGlassContainer.isUserInteractionEnabled = false
-            self.headerHost.addSubview(self.sortGlassContainer)
-            self.sortGlassContainer.contentView.addSubview(self.sortGlassView)
+                self.sortGlassContainer.isUserInteractionEnabled = false
+                self.headerHost.addSubview(self.sortGlassContainer)
+                self.sortGlassContainer.contentView.addSubview(self.sortGlassView)
 
-            self.sortButton.titleLabel?.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
-            self.sortButton.showsMenuAsPrimaryAction = true
-            self.headerHost.addSubview(self.sortButton)
+                self.sortButton.titleLabel?.font = UIFont.systemFont(ofSize: 14.5, weight: .semibold)
+                self.sortButton.showsMenuAsPrimaryAction = true
+                self.headerHost.addSubview(self.sortButton)
+            }
 
-            self.headerHost.addSubview(self.ownAvatarNode.view)
+            if self.isPrivateUserChatPlaylist {
+                self.headerHost.addSubview(self.dualAvatarHost)
+
+                self.dualLeftAvatarWrap.layer.cornerRadius = 35.0
+                self.dualLeftAvatarWrap.layer.borderWidth = 2.5
+                self.dualLeftAvatarWrap.clipsToBounds = true
+                self.dualAvatarHost.addSubview(self.dualLeftAvatarWrap)
+                self.dualLeftAvatarWrap.addSubview(self.dualLeftAvatarNode.view)
+
+                self.dualRightAvatarWrap.layer.cornerRadius = 35.0
+                self.dualRightAvatarWrap.layer.borderWidth = 2.5
+                self.dualRightAvatarWrap.clipsToBounds = true
+                self.dualAvatarHost.addSubview(self.dualRightAvatarWrap)
+                self.dualRightAvatarWrap.addSubview(self.dualRightAvatarNode.view)
+            } else {
+                self.headerHost.addSubview(self.singleAvatarNode.view)
+            }
         }
 
         self.titleLabel.font = UIFont.systemFont(ofSize: 26.0, weight: .bold)
@@ -316,7 +369,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.actionsGlassContainer.contentView.addSubview(self.shuffleGlassView)
         self.actionsGlassContainer.contentView.addSubview(self.downloadGlassView)
 
-        let iconCfg = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .semibold)
+        let iconCfg = UIImage.SymbolConfiguration(pointSize: 17.5, weight: .semibold)
         self.shuffleButton.setImage(UIImage(systemName: "shuffle", withConfiguration: iconCfg), for: .normal)
         self.shuffleButton.addTarget(self, action: #selector(self.shuffleTapped), for: .touchUpInside)
         self.addSpringTouch(to: self.shuffleButton)
@@ -328,33 +381,46 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.headerHost.addSubview(self.downloadButton)
 
         self.downloadRingLayer.fillColor = UIColor.clear.cgColor
-        self.downloadRingLayer.strokeColor = self.appleAccent.cgColor
         self.downloadRingLayer.lineWidth = 2.5
         self.downloadRingLayer.lineCap = .round
         self.downloadRingLayer.strokeEnd = 0.0
         self.downloadButton.layer.addSublayer(self.downloadRingLayer)
 
-        var playCfg = UIButton.Configuration.filled()
-        playCfg.baseBackgroundColor = self.appleAccent
-        playCfg.baseForegroundColor = .white
-        playCfg.image = UIImage(systemName: "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold))
-        playCfg.imagePadding = 8.0
-        playCfg.cornerStyle = .capsule
-        var playTitle = AttributedString(self.isCyrillic ? "Слушать" : "Play")
-        playTitle.font = UIFont.systemFont(ofSize: 16.0, weight: .semibold)
-        playCfg.attributedTitle = playTitle
-        self.playButton.configuration = playCfg
+        // Tactile primary Play / Pause pill button
+        self.playButton.layer.cornerCurve = .continuous
+        self.playButton.clipsToBounds = true
+        self.playButton.addTarget(self, action: #selector(self.playButtonTouchDown), for: [.touchDown, .touchDragEnter])
+        self.playButton.addTarget(self, action: #selector(self.playButtonTouchUp), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
         self.playButton.addTarget(self, action: #selector(self.playAllTapped), for: .touchUpInside)
-        self.addSpringTouch(to: self.playButton)
         self.headerHost.addSubview(self.playButton)
+        self.updatePlayButtonAppearance(animated: false)
     }
 
     private func setupTopBarViews(in root: UIView) {
-        self.stickyBlurView.alpha = 0.0
-        self.stickyBlurView.isUserInteractionEnabled = false
-        root.addSubview(self.stickyBlurView)
+        // Smooth Apple Music progressive feathered blur header (no hard rectangular cutoff!)
+        self.topBlurHost.alpha = 0.0
+        self.topBlurHost.isUserInteractionEnabled = false
+        root.addSubview(self.topBlurHost)
 
-        self.stickyTitleLabel.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
+        self.topBlurEffectView.isUserInteractionEnabled = false
+        self.topBlurHost.addSubview(self.topBlurEffectView)
+
+        self.topBlurTintLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        self.topBlurTintLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        self.topBlurHost.layer.addSublayer(self.topBlurTintLayer)
+
+        self.topBlurMaskLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        self.topBlurMaskLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        self.topBlurMaskLayer.colors = [
+            UIColor.black.cgColor,
+            UIColor.black.cgColor,
+            UIColor.black.withAlphaComponent(0.72).cgColor,
+            UIColor.black.withAlphaComponent(0.0).cgColor
+        ]
+        self.topBlurMaskLayer.locations = [0.0, 0.52, 0.78, 1.0]
+        self.topBlurHost.layer.mask = self.topBlurMaskLayer
+
+        self.stickyTitleLabel.font = UIFont.systemFont(ofSize: 17.5, weight: .semibold)
         self.stickyTitleLabel.textAlignment = .center
         self.stickyTitleLabel.lineBreakMode = .byTruncatingTail
         self.stickyTitleLabel.alpha = 0.0
@@ -368,7 +434,8 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
         self.topGlassContainer.contentView.addSubview(self.moreGlassView)
 
-        let navCfg = UIImage.SymbolConfiguration(pointSize: 16.5, weight: .semibold)
+        // Larger 44x44 Apple Music Liquid Glass buttons matching reference
+        let navCfg = UIImage.SymbolConfiguration(pointSize: 18.5, weight: .semibold)
         self.backButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: navCfg), for: .normal)
         self.backButton.addTarget(self, action: #selector(self.backTapped), for: .touchUpInside)
         self.addSpringTouch(to: self.backButton)
@@ -387,81 +454,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         root.addSubview(self.moreButton)
     }
 
-    private func setupBottomDockAndMiniPlayer(in root: UIView) {
-        self.bottomChromeHost.backgroundColor = .clear
-        root.addSubview(self.bottomChromeHost)
-
-        self.bottomGlassContainer.isUserInteractionEnabled = false
-        self.bottomChromeHost.addSubview(self.bottomGlassContainer)
-        self.bottomGlassContainer.contentView.addSubview(self.miniGlassView)
-        self.bottomGlassContainer.contentView.addSubview(self.dockGlassView)
-
-        // Floating Liquid Glass Mini-Player foreground
-        self.miniHost.clipsToBounds = true
-        self.miniHost.layer.cornerCurve = .continuous
-        let miniTap = UITapGestureRecognizer(target: self, action: #selector(self.miniPlayerTapped))
-        self.miniHost.addGestureRecognizer(miniTap)
-        self.bottomChromeHost.addSubview(self.miniHost)
-
-        self.miniArtContainer.layer.cornerRadius = 8.0
-        self.miniArtContainer.clipsToBounds = true
-        self.miniHost.addSubview(self.miniArtContainer)
-
-        let noteCfg = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)
-        self.miniArtPlaceholder.image = UIImage(systemName: "music.note", withConfiguration: noteCfg)
-        self.miniArtPlaceholder.contentMode = .center
-        self.miniArtContainer.addSubview(self.miniArtPlaceholder)
-
-        self.miniArtNode.clipsToBounds = true
-        self.miniArtNode.cornerRadius = 8.0
-        self.miniArtContainer.addSubview(self.miniArtNode.view)
-
-        self.miniTitleLabel.font = UIFont.systemFont(ofSize: 14.0, weight: .semibold)
-        self.miniTitleLabel.lineBreakMode = .byTruncatingTail
-        self.miniHost.addSubview(self.miniTitleLabel)
-
-        self.miniArtistLabel.font = UIFont.systemFont(ofSize: 12.0, weight: .regular)
-        self.miniArtistLabel.lineBreakMode = .byTruncatingTail
-        self.miniHost.addSubview(self.miniArtistLabel)
-
-        let ctrlCfg = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
-        self.miniPlayButton.setImage(UIImage(systemName: "play.fill", withConfiguration: ctrlCfg), for: .normal)
-        self.miniPlayButton.addTarget(self, action: #selector(self.miniPlayTapped), for: .touchUpInside)
-        self.miniHost.addSubview(self.miniPlayButton)
-
-        self.miniNextButton.setImage(UIImage(systemName: "forward.fill", withConfiguration: ctrlCfg), for: .normal)
-        self.miniNextButton.addTarget(self, action: #selector(self.miniNextTapped), for: .touchUpInside)
-        self.miniHost.addSubview(self.miniNextButton)
-
-        self.miniProgressTrack.layer.cornerRadius = 1.0
-        self.miniProgressTrack.clipsToBounds = true
-        self.miniHost.addSubview(self.miniProgressTrack)
-        self.miniProgressTrack.addSubview(self.miniProgressFill)
-
-        // Dock Bar pill below mini-player
-        self.bottomChromeHost.addSubview(self.dockHost)
-        let tabDefs: [(String, String, Int)] = [
-            ("person.2.fill", self.isCyrillic ? "Контакты" : "Contacts", 0),
-            ("bubble.left.and.bubble.right.fill", self.isCyrillic ? "Чаты" : "Chats", 1),
-            ("gearshape.fill", self.isCyrillic ? "Настройки" : "Settings", 2)
-        ]
-        for (sym, title, tag) in tabDefs {
-            var cfg = UIButton.Configuration.plain()
-            cfg.image = UIImage(systemName: sym, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16.0, weight: .medium))
-            cfg.imagePlacement = .top
-            cfg.imagePadding = 2.0
-            var attr = AttributedString(title)
-            attr.font = UIFont.systemFont(ofSize: 10.0, weight: .medium)
-            cfg.attributedTitle = attr
-            let btn = UIButton(configuration: cfg)
-            btn.tag = tag
-            btn.addTarget(self, action: #selector(self.dockTabTapped(_:)), for: .touchUpInside)
-            self.dockHost.addSubview(btn)
-            self.dockTabButtons.append(btn)
-        }
-    }
-
-    // MARK: - Signals & Data Binding
+    // MARK: - Signals & Unlimited Pagination
 
     private func bindSignals() {
         self.presentationDataDisposable = (self.context.sharedContext.presentationData
@@ -473,6 +466,11 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.applyTheme()
         })
 
+        self.accentColorDisposable = (GGPlaylistSettings.accentColor.signal
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            self?.applyTheme()
+        })
+
         self.peerDisposable = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.peerId))
         |> deliverOnMainQueue).start(next: { [weak self] peer in
             guard let self else {
@@ -482,44 +480,41 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.updatePeerHeader()
         })
 
+        if self.isPrivateUserChatPlaylist {
+            self.ownPeerDisposable = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
+            |> deliverOnMainQueue).start(next: { [weak self] me in
+                guard let self else {
+                    return
+                }
+                self.ownPeer = me
+                self.updatePeerHeader()
+            })
+        }
+
         if let savedMusicContext = self.savedMusicContext {
             self.savedMusicDisposable = (savedMusicContext.state
             |> deliverOnMainQueue).start(next: { [weak self] state in
                 guard let self else {
                     return
                 }
+                let prevCount = self.allEntries.count
                 self.allEntries = state.files.map { TrackEntry(file: $0, message: nil) }
                 self.totalCount = state.count
                 if case let .ready(more) = state.dataState {
-                    self.canLoadMore = more
+                    self.canLoadMoreSaved = more
+                    // Automatically keep loading all tracks in the playlist (no artificial cap!)
+                    if more {
+                        savedMusicContext.loadMore()
+                    }
                 } else {
-                    self.canLoadMore = false
+                    self.canLoadMoreSaved = false
                 }
-                self.rebuildDisplayedFiles()
+                if self.allEntries.count != prevCount || prevCount == 0 {
+                    self.rebuildDisplayedFiles()
+                }
             })
         } else {
-            self.canLoadMore = false
-            let searchSignal = self.context.engine.messages.searchMessages(
-                location: .peer(peerId: self.peerId, fromId: nil, tags: .music, reactions: nil, threadId: nil, minDate: nil, maxDate: nil),
-                query: "",
-                state: nil,
-                limit: 120
-            )
-            self.chatMusicDisposable = (searchSignal
-            |> deliverOnMainQueue).start(next: { [weak self] result, _ in
-                guard let self else {
-                    return
-                }
-                var entries: [TrackEntry] = []
-                for msg in result.messages {
-                    if let file = msg.media.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isMusic }) ?? msg.media.compactMap({ $0 as? TelegramMediaFile }).first {
-                        entries.append(TrackEntry(file: file, message: msg))
-                    }
-                }
-                self.allEntries = entries
-                self.totalCount = max(Int32(entries.count), result.totalCount)
-                self.rebuildDisplayedFiles()
-            })
+            self.loadNextChatMusicPage()
         }
 
         self.mediaStateDisposable = (self.context.sharedContext.mediaManager.globalMediaPlayerState
@@ -527,16 +522,15 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             guard let self else {
                 return
             }
-            if let (account, stateOrLoading, type) = value, case .music = type, case let .state(state) = stateOrLoading {
-                self.currentPlaybackState = (account, state, type)
-                self.applyMiniPlayerState(state)
+            if let (_, stateOrLoading, type) = value, case .music = type, case let .state(state) = stateOrLoading {
+                self.handleMediaStateUpdate(state)
             } else {
-                self.currentPlaybackState = nil
                 self.currentPlayingFileId = nil
                 self.currentPlayingMessageId = nil
                 self.isCurrentlyPlaying = false
-                self.updateMiniPlayerVisibility()
-                self.tableView.reloadData()
+                self.isThisPlaylistActive = false
+                self.updatePlayButtonAppearance(animated: true)
+                self.updateVisibleCellsPlaybackState(animated: true)
             }
         })
 
@@ -546,21 +540,172 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             queue: .main
         ) { [weak self] _ in
             self?.updateDownloadAllIcon()
-            self?.tableView.reloadData()
+            self?.updateVisibleCellsOfflineBadges()
         }
+    }
+
+    private func loadNextChatMusicPage() {
+        guard !self.isLoadingChatPage && !self.chatSearchCompleted else {
+            return
+        }
+        self.isLoadingChatPage = true
+        let searchSignal = self.context.engine.messages.searchMessages(
+            location: .peer(peerId: self.peerId, fromId: nil, tags: .music, reactions: nil, threadId: nil, minDate: nil, maxDate: nil),
+            query: "",
+            state: self.chatSearchState,
+            limit: 100
+        )
+        self.chatMusicDisposable?.dispose()
+        self.chatMusicDisposable = (searchSignal
+        |> deliverOnMainQueue).start(next: { [weak self] result, nextState in
+            guard let self else {
+                return
+            }
+            self.isLoadingChatPage = false
+            self.chatSearchState = nextState
+            self.chatSearchCompleted = result.completed || result.messages.isEmpty
+
+            var appended = false
+            for msg in result.messages {
+                if self.seenChatMessageIds.insert(msg.id).inserted {
+                    if let file = msg.media.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isMusic }) ?? msg.media.compactMap({ $0 as? TelegramMediaFile }).first {
+                        self.allEntries.append(TrackEntry(file: file, message: msg))
+                        appended = true
+                    }
+                }
+            }
+            self.totalCount = max(Int32(self.allEntries.count), result.totalCount)
+            if appended || self.displayedEntries.isEmpty {
+                self.rebuildDisplayedFiles()
+            }
+            // Automatically continue loading remaining pages until ALL tracks are loaded
+            if !self.chatSearchCompleted {
+                self.loadNextChatMusicPage()
+            }
+        })
+    }
+
+    private func handleMediaStateUpdate(_ state: SharedMediaPlayerItemPlaybackState) {
+        let playing: Bool
+        switch state.status.status {
+        case .playing:
+            playing = true
+        case let .buffering(_, whilePlaying, _, _):
+            playing = whilePlaying
+        case .paused:
+            playing = false
+        }
+
+        var activeId: Int64?
+        var activeMsgId: EngineMessage.Id?
+        var belongsToThisPlaylist = false
+        if let itemId = state.item.id as? PeerMessagesMediaPlaylistItemId {
+            activeMsgId = itemId.messageId
+            if let match = self.allEntries.first(where: { $0.message?.id == itemId.messageId || Int32(clamping: $0.file.fileId.id % Int64(Int32.max)) == itemId.messageId.id }) {
+                activeId = match.file.fileId.id
+                belongsToThisPlaylist = true
+            }
+        }
+
+        let stateChanged = (activeId != self.currentPlayingFileId)
+            || (activeMsgId != self.currentPlayingMessageId)
+            || (playing != self.isCurrentlyPlaying)
+            || (belongsToThisPlaylist != self.isThisPlaylistActive)
+
+        guard stateChanged else {
+            return
+        }
+
+        self.currentPlayingFileId = activeId
+        self.currentPlayingMessageId = activeMsgId
+        self.isCurrentlyPlaying = playing
+        self.isThisPlaylistActive = belongsToThisPlaylist
+
+        self.updatePlayButtonAppearance(animated: true)
+        // Update ONLY visible cells in-place — NEVER reloadData() so cover art never flashes!
+        self.updateVisibleCellsPlaybackState(animated: true)
+    }
+
+    private func updateVisibleCellsPlaybackState(animated: Bool) {
+        let accent = self.accentColor
+        let primary = self.presentationData.theme.overallDarkAppearance ? UIColor.white : UIColor(rgb: 0x111318)
+        for cell in self.tableView.visibleCells {
+            guard let rowCell = cell as? GGAppleMusicTrackRowCell,
+                  let indexPath = self.tableView.indexPath(for: cell),
+                  indexPath.row < self.displayedEntries.count else {
+                continue
+            }
+            let entry = self.displayedEntries[indexPath.row]
+            let isActive = self.isEntryActive(entry)
+            rowCell.updatePlaybackState(
+                isActive: isActive,
+                isPlaying: isActive && self.isCurrentlyPlaying,
+                accentColor: accent,
+                primaryColor: primary,
+                animated: animated
+            )
+        }
+    }
+
+    private func updateVisibleCellsOfflineBadges() {
+        let accent = self.accentColor
+        for cell in self.tableView.visibleCells {
+            guard let rowCell = cell as? GGAppleMusicTrackRowCell,
+                  let indexPath = self.tableView.indexPath(for: cell),
+                  indexPath.row < self.displayedEntries.count else {
+                continue
+            }
+            let entry = self.displayedEntries[indexPath.row]
+            let isOffline = GGOfflineMusicStore.shared.isDownloaded(fileId: entry.file.fileId.id)
+            rowCell.updateOfflineState(isOffline: isOffline, accentColor: accent, menu: self.buildTrackMenu(for: entry, isOffline: isOffline))
+        }
+    }
+
+    private func isEntryActive(_ entry: TrackEntry) -> Bool {
+        if let msg = entry.message, self.currentPlayingMessageId == msg.id {
+            return true
+        }
+        return self.currentPlayingFileId == entry.file.fileId.id
+    }
+
+    func scrollToCurrentTrack() {
+        guard let idx = self.displayedEntries.firstIndex(where: { self.isEntryActive($0) }) else {
+            return
+        }
+        self.tableView.scrollToRow(at: IndexPath(row: idx, section: 0), at: .middle, animated: true)
     }
 
     private func updatePeerHeader() {
         let theme = self.presentationData.theme
         let name = self.peer?.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
         if self.isOwnPlaylist {
             let title = self.isCyrillic ? "Мой плейлист" : "Your Playlist"
             self.titleLabel.text = title
             self.stickyTitleLabel.text = title
             self.subtitleLabel.text = ""
             if let peer = self.peer {
-                self.ownAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 68.0, height: 68.0))
+                self.singleAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 72.0, height: 72.0))
+            }
+        } else if self.isPrivateUserChatPlaylist {
+            let title = self.isCyrillic ? "Плейлист чата" : "Chat Playlist"
+            self.titleLabel.text = title
+            self.stickyTitleLabel.text = title
+            self.subtitleLabel.text = name
+            if let me = self.ownPeer {
+                self.dualLeftAvatarNode.setPeer(context: self.context, theme: theme, peer: me, displayDimensions: CGSize(width: 66.0, height: 66.0))
+            }
+            if let peer = self.peer {
+                self.dualRightAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 66.0, height: 66.0))
+            }
+        } else if self.isChatPlaylist {
+            let title = name.isEmpty ? (self.isCyrillic ? "Плейлист чата" : "Chat Playlist") : name
+            self.titleLabel.text = title
+            self.stickyTitleLabel.text = title
+            self.subtitleLabel.text = self.isCyrillic ? "Плейлист чата" : "Chat Playlist"
+            if let peer = self.peer {
+                self.singleAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 72.0, height: 72.0))
             }
         } else {
             let title = name.isEmpty
@@ -649,7 +794,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
         self.displayedEntries = list
 
-        let count = Int(self.totalCount ?? Int32(self.allEntries.count))
+        let count = max(self.allEntries.count, Int(self.totalCount ?? 0))
         let totalSecs = self.allEntries.reduce(0) { $0 + GGOfflineMusicStore.extractMetadata($1.file).duration }
         let hours = totalSecs / 3600
         let mins = (totalSecs % 3600) / 60
@@ -669,11 +814,39 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.tableView.reloadData()
     }
 
+    private func updatePlayButtonAppearance(animated: Bool) {
+        let showingPause = self.isThisPlaylistActive && self.isCurrentlyPlaying
+        let title = showingPause
+            ? (self.isCyrillic ? "Пауза" : "Pause")
+            : (self.isCyrillic ? "Слушать" : "Play")
+        let symbol = showingPause ? "pause.fill" : "play.fill"
+
+        var playCfg = UIButton.Configuration.filled()
+        playCfg.baseBackgroundColor = self.accentColor
+        playCfg.baseForegroundColor = self.accentForegroundColor
+        playCfg.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold))
+        playCfg.imagePadding = 8.0
+        playCfg.cornerStyle = .capsule
+        var playTitle = AttributedString(title)
+        playTitle.font = UIFont.systemFont(ofSize: 16.0, weight: .semibold)
+        playCfg.attributedTitle = playTitle
+
+        if animated {
+            UIView.transition(with: self.playButton, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction], animations: {
+                self.playButton.configuration = playCfg
+            })
+        } else {
+            self.playButton.configuration = playCfg
+        }
+    }
+
     private func updateDownloadAllIcon() {
-        let iconCfg = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .semibold)
+        let iconCfg = UIImage.SymbolConfiguration(pointSize: 17.5, weight: .semibold)
+        let accent = self.accentColor
+        self.downloadRingLayer.strokeColor = accent.cgColor
         if self.isDownloadingAll {
             self.downloadButton.setImage(UIImage(systemName: "stop.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.0, weight: .bold)), for: .normal)
-            self.downloadButton.tintColor = self.appleAccent
+            self.downloadButton.tintColor = accent
             self.downloadRingLayer.isHidden = false
             self.downloadRingLayer.strokeEnd = max(0.05, self.downloadProgress)
         } else {
@@ -681,7 +854,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             let allDownloaded = !self.allEntries.isEmpty && self.allEntries.allSatisfy { GGOfflineMusicStore.shared.isDownloaded(fileId: $0.file.fileId.id) }
             if allDownloaded {
                 self.downloadButton.setImage(UIImage(systemName: "checkmark", withConfiguration: iconCfg), for: .normal)
-                self.downloadButton.tintColor = self.appleAccent
+                self.downloadButton.tintColor = accent
             } else {
                 self.downloadButton.setImage(UIImage(systemName: "arrow.down", withConfiguration: iconCfg), for: .normal)
                 self.downloadButton.tintColor = self.presentationData.theme.list.itemPrimaryTextColor
@@ -717,7 +890,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
         self.moreButton.menu = UIMenu(children: moreChildren)
 
-        if self.isOwnPlaylist {
+        if self.showsSearchBar {
             let sortItems: [(SortMode, String, String)] = [
                 (.original, self.isCyrillic ? "По порядку" : "Default Order", "list.bullet"),
                 (.title, self.isCyrillic ? "По названию" : "Title", "textformat.abc"),
@@ -747,6 +920,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         let bg = isDark ? UIColor(rgb: 0x0B0B0E) : UIColor(rgb: 0xF7F7FA)
         let primary = isDark ? UIColor.white : UIColor(rgb: 0x111318)
         let secondary = isDark ? UIColor(white: 1.0, alpha: 0.62) : UIColor(white: 0.0, alpha: 0.54)
+        let accent = self.accentColor
 
         self.statusBar.statusBarStyle = isDark ? .White : .Black
         self.displayNode.backgroundColor = bg
@@ -760,22 +934,32 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             bg.cgColor
         ]
 
+        self.dualLeftAvatarWrap.layer.borderColor = bg.cgColor
+        self.dualRightAvatarWrap.layer.borderColor = bg.cgColor
+
         self.titleLabel.textColor = primary
         self.subtitleLabel.textColor = secondary
         self.metaLabel.textColor = secondary
 
-        self.shuffleButton.tintColor = self.appleAccent
+        self.shuffleButton.tintColor = accent
+        self.updatePlayButtonAppearance(animated: false)
         self.updateDownloadAllIcon()
 
-        self.stickyBlurView.effect = UIBlurEffect(style: isDark ? .systemChromeMaterialDark : .systemChromeMaterialLight)
+        // Smooth progressive dark/adaptive Apple Music header blur
+        self.topBlurEffectView.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+        self.topBlurTintLayer.colors = [
+            bg.withAlphaComponent(isDark ? 0.86 : 0.90).cgColor,
+            bg.withAlphaComponent(isDark ? 0.58 : 0.65).cgColor,
+            bg.withAlphaComponent(0.0).cgColor
+        ]
         self.stickyTitleLabel.textColor = primary
 
-        let topTint: UIColor = self.isOwnPlaylist ? primary : .white
+        let topTint: UIColor = self.usesHeroImageLayout ? .white : primary
         self.backButton.tintColor = topTint
         self.addButton.tintColor = topTint
         self.moreButton.tintColor = topTint
 
-        if self.isOwnPlaylist {
+        if self.showsSearchBar {
             self.searchIconView.tintColor = secondary
             self.searchField.textColor = primary
             self.searchField.attributedPlaceholder = NSAttributedString(
@@ -787,91 +971,10 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.sortButton.setTitleColor(primary, for: .normal)
         }
 
-        // Bottom mini-player + dock theme
-        self.miniArtContainer.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.10) : UIColor(white: 0.0, alpha: 0.07)
-        self.miniArtPlaceholder.tintColor = secondary
-        self.miniTitleLabel.textColor = primary
-        self.miniArtistLabel.textColor = secondary
-        self.miniPlayButton.tintColor = primary
-        self.miniNextButton.tintColor = primary
-        self.miniProgressTrack.backgroundColor = primary.withAlphaComponent(0.14)
-        self.miniProgressFill.backgroundColor = self.appleAccent
-
-        for btn in self.dockTabButtons {
-            btn.tintColor = primary.withAlphaComponent(0.84)
-        }
-
-        self.tableView.reloadData()
+        self.updateVisibleCellsPlaybackState(animated: false)
+        self.updateVisibleCellsOfflineBadges()
         if let layout = self.lastLayout {
             self.updateLayout(layout)
-        }
-    }
-
-    private func applyMiniPlayerState(_ state: SharedMediaPlayerItemPlaybackState) {
-        var title = self.presentationData.strings.MediaPlayer_UnknownTrack
-        var artist = self.presentationData.strings.MediaPlayer_UnknownArtist
-        var albumArt: SharedMediaPlaybackAlbumArt?
-        if let displayData = state.item.displayData, case let .music(t, p, art, _, _) = displayData {
-            if let t, !t.isEmpty { title = t }
-            if let p, !p.isEmpty { artist = p }
-            albumArt = art
-        }
-        self.miniTitleLabel.text = title
-        self.miniArtistLabel.text = artist
-
-        let playing: Bool
-        switch state.status.status {
-        case .playing:
-            playing = true
-        case let .buffering(_, whilePlaying, _, _):
-            playing = whilePlaying
-        case .paused:
-            playing = false
-        }
-        self.isCurrentlyPlaying = playing
-        let ctrlCfg = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
-        self.miniPlayButton.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: ctrlCfg), for: .normal)
-
-        var activeId: Int64?
-        var activeMsgId: EngineMessage.Id?
-        if let itemId = state.item.id as? PeerMessagesMediaPlaylistItemId {
-            activeMsgId = itemId.messageId
-            if let match = self.allEntries.first(where: { $0.message?.id == itemId.messageId || Int32(clamping: $0.file.fileId.id % Int64(Int32.max)) == itemId.messageId.id }) {
-                activeId = match.file.fileId.id
-            }
-        }
-        if activeId != self.currentPlayingFileId || activeMsgId != self.currentPlayingMessageId {
-            self.currentPlayingFileId = activeId
-            self.currentPlayingMessageId = activeMsgId
-            self.tableView.reloadData()
-        }
-
-        let key = "\(String(describing: state.item.id))|\(String(describing: albumArt?.fullSizeResource.file))"
-        if key != self.miniTrackKey {
-            self.miniTrackKey = key
-            self.miniArtNode.setSignal(playerAlbumArt(
-                engine: self.context.engine,
-                fileReference: albumArt?.fullSizeResource.file,
-                albumArt: albumArt,
-                thumbnail: true,
-                emptyColor: .clear,
-                drawPlaceholderWhenEmpty: false
-            ))
-        }
-
-        if state.status.duration > 0.0 {
-            let frac = max(0.0, min(1.0, state.status.timestamp / state.status.duration))
-            self.miniProgressFill.frame = CGRect(x: 0.0, y: 0.0, width: self.miniProgressTrack.bounds.width * CGFloat(frac), height: 2.0)
-        }
-        self.updateMiniPlayerVisibility()
-    }
-
-    private func updateMiniPlayerVisibility() {
-        let hasMini = self.currentPlaybackState != nil
-        self.miniHost.isHidden = !hasMini
-        self.miniGlassView.isHidden = !hasMini
-        if let layout = self.lastLayout {
-            self.layoutBottomChrome(layout, animated: false)
         }
     }
 
@@ -890,28 +993,35 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         let bottomSafe = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
         let isDark = self.presentationData.theme.overallDarkAppearance
 
+        // Extra bottom inset so tracks scroll cleanly above the REAL GhostGram dock bar + mini-player
+        let extraBottom: CGFloat = self.embeddedDismissHandler != nil ? 142.0 : 32.0
         self.tableView.frame = CGRect(x: 0.0, y: 0.0, width: w, height: h)
-        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomSafe + 132.0, right: 0.0)
-        self.tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: topSafe + 54.0, left: 0.0, bottom: bottomSafe + 124.0, right: 0.0)
+        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomSafe + extraBottom, right: 0.0)
+        self.tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: topSafe + 60.0, left: 0.0, bottom: bottomSafe + extraBottom - 8.0, right: 0.0)
 
-        // Sticky Top Bar
-        let navBarH = topSafe + 54.0
-        self.stickyBlurView.frame = CGRect(x: 0.0, y: 0.0, width: w, height: navBarH)
-        let btnSide: CGFloat = 40.0
-        let btnY = topSafe + 7.0
+        // Progressive Top Blur Header + Larger 44x44 Liquid Glass Buttons
+        let btnSide: CGFloat = 44.0
+        let btnY = topSafe + 6.0
         let sidePad: CGFloat = 16.0
+        let blurH = btnY + btnSide + 30.0
 
-        self.topGlassContainer.frame = CGRect(x: 0.0, y: 0.0, width: w, height: navBarH)
+        self.topBlurHost.frame = CGRect(x: 0.0, y: 0.0, width: w, height: blurH)
+        self.topBlurEffectView.frame = self.topBlurHost.bounds
+        self.topBlurTintLayer.frame = self.topBlurHost.bounds
+        self.topBlurMaskLayer.frame = self.topBlurHost.bounds
+
+        self.topGlassContainer.frame = CGRect(x: 0.0, y: 0.0, width: w, height: btnY + btnSide + 8.0)
         self.topGlassContainer.update(size: self.topGlassContainer.bounds.size, isDark: isDark, transition: .immediate)
 
+        let glassIsDark = self.usesHeroImageLayout ? true : isDark
         let backFrame = CGRect(x: sidePad, y: btnY, width: btnSide, height: btnSide)
         self.backGlassView.frame = backFrame
-        self.backGlassView.update(size: backFrame.size, cornerRadius: btnSide * 0.5, isDark: self.isOwnPlaylist ? isDark : true, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+        self.backGlassView.update(size: backFrame.size, cornerRadius: btnSide * 0.5, isDark: glassIsDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
         self.backButton.frame = backFrame
 
         let moreFrame = CGRect(x: w - sidePad - btnSide, y: btnY, width: btnSide, height: btnSide)
         self.moreGlassView.frame = moreFrame
-        self.moreGlassView.update(size: moreFrame.size, cornerRadius: btnSide * 0.5, isDark: self.isOwnPlaylist ? isDark : true, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+        self.moreGlassView.update(size: moreFrame.size, cornerRadius: btnSide * 0.5, isDark: glassIsDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
         self.moreButton.frame = moreFrame
 
         if self.canAddTracks {
@@ -927,8 +1037,8 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
         // Header Layout
         let headerHeight: CGFloat
-        if !self.isOwnPlaylist {
-            let heroH: CGFloat = 330.0
+        if self.usesHeroImageLayout {
+            let heroH: CGFloat = 336.0
             self.heroFallbackGradient.frame = CGRect(x: 0.0, y: 0.0, width: w, height: heroH)
             self.heroImageView.frame = CGRect(x: 0.0, y: 0.0, width: w, height: heroH)
             self.heroBottomFade.frame = CGRect(x: 0.0, y: heroH * 0.34, width: w, height: heroH * 0.68)
@@ -942,7 +1052,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.layoutActionButtons(width: w, y: actionsY, isDark: isDark)
             headerHeight = actionsY + 50.0 + 18.0
         } else {
-            let searchY = navBarH + 10.0
+            let searchY = btnY + btnSide + 14.0
             let barH: CGFloat = 42.0
             let sortW: CGFloat = 78.0
             let searchW = max(120.0, w - sidePad * 2.0 - sortW - 10.0)
@@ -963,13 +1073,37 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.sortGlassView.update(size: sortFrame.size, cornerRadius: barH * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
             self.sortButton.frame = sortFrame
 
-            let avatarSide: CGFloat = 68.0
-            self.ownAvatarNode.frame = CGRect(x: floor((w - avatarSide) * 0.5), y: searchFrame.maxY + 18.0, width: avatarSide, height: avatarSide)
-            self.ownAvatarNode.updateSize(size: CGSize(width: avatarSide, height: avatarSide))
+            let avatarTop = searchFrame.maxY + 20.0
+            let avatarBottom: CGFloat
+            if self.isPrivateUserChatPlaylist {
+                // Two avatars side-by-side with crisp overlap
+                let wrapSide: CGFloat = 70.0
+                let overlap: CGFloat = 14.0
+                let pairW = wrapSide * 2.0 - overlap
+                self.dualAvatarHost.frame = CGRect(x: floor((w - pairW) * 0.5), y: avatarTop, width: pairW, height: wrapSide)
+                self.dualLeftAvatarWrap.frame = CGRect(x: 0.0, y: 0.0, width: wrapSide, height: wrapSide)
+                self.dualRightAvatarWrap.frame = CGRect(x: wrapSide - overlap, y: 0.0, width: wrapSide, height: wrapSide)
+                let innerRect = CGRect(x: 2.0, y: 2.0, width: wrapSide - 4.0, height: wrapSide - 4.0)
+                self.dualLeftAvatarNode.frame = innerRect
+                self.dualLeftAvatarNode.updateSize(size: innerRect.size)
+                self.dualRightAvatarNode.frame = innerRect
+                self.dualRightAvatarNode.updateSize(size: innerRect.size)
+                avatarBottom = self.dualAvatarHost.frame.maxY
+            } else {
+                let avatarSide: CGFloat = 72.0
+                self.singleAvatarNode.frame = CGRect(x: floor((w - avatarSide) * 0.5), y: avatarTop, width: avatarSide, height: avatarSide)
+                self.singleAvatarNode.updateSize(size: CGSize(width: avatarSide, height: avatarSide))
+                avatarBottom = self.singleAvatarNode.frame.maxY
+            }
 
-            self.titleLabel.frame = CGRect(x: 20.0, y: self.ownAvatarNode.frame.maxY + 12.0, width: w - 40.0, height: 32.0)
-            self.subtitleLabel.frame = .zero
-            self.metaLabel.frame = CGRect(x: 20.0, y: self.titleLabel.frame.maxY + 3.0, width: w - 40.0, height: 18.0)
+            self.titleLabel.frame = CGRect(x: 20.0, y: avatarBottom + 12.0, width: w - 40.0, height: 32.0)
+            if let sub = self.subtitleLabel.text, !sub.isEmpty {
+                self.subtitleLabel.frame = CGRect(x: 20.0, y: self.titleLabel.frame.maxY + 2.0, width: w - 40.0, height: 20.0)
+                self.metaLabel.frame = CGRect(x: 20.0, y: self.subtitleLabel.frame.maxY + 3.0, width: w - 40.0, height: 18.0)
+            } else {
+                self.subtitleLabel.frame = .zero
+                self.metaLabel.frame = CGRect(x: 20.0, y: self.titleLabel.frame.maxY + 3.0, width: w - 40.0, height: 18.0)
+            }
 
             let actionsY = self.metaLabel.frame.maxY + 18.0
             self.layoutActionButtons(width: w, y: actionsY, isDark: isDark)
@@ -980,13 +1114,11 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.headerHost.frame = CGRect(x: 0.0, y: 0.0, width: w, height: headerHeight)
             self.tableView.tableHeaderView = self.headerHost
         }
-
-        self.layoutBottomChrome(layout, animated: false)
     }
 
     private func layoutActionButtons(width w: CGFloat, y: CGFloat, isDark: Bool) {
         let btnH: CGFloat = 46.0
-        let playW = min(176.0, max(132.0, w - 160.0))
+        let playW = min(176.0, max(136.0, w - 160.0))
         let spacing: CGFloat = 12.0
         let totalW = btnH + spacing + playW + spacing + btnH
         let startX = floor((w - totalW) * 0.5)
@@ -1002,7 +1134,11 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.shuffleGlassView.update(size: shuffleFrame.size, cornerRadius: btnH * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
         self.shuffleButton.frame = shuffleFrame
 
+        let savedTransform = self.playButton.transform
+        self.playButton.transform = .identity
         self.playButton.frame = playFrame
+        self.playButton.layer.cornerRadius = btnH * 0.5
+        self.playButton.transform = savedTransform
 
         self.downloadGlassView.frame = downloadFrame.offsetBy(dx: 0.0, dy: -(y - 6.0))
         self.downloadGlassView.update(size: downloadFrame.size, cornerRadius: btnH * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
@@ -1018,89 +1154,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         ).cgPath
     }
 
-    private func layoutBottomChrome(_ layout: ContainerViewLayout, animated: Bool) {
-        let w = layout.size.width
-        let h = layout.size.height
-        let bottomSafe = max(12.0, max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom))
-        let isDark = self.presentationData.theme.overallDarkAppearance
-        let hasMini = self.currentPlaybackState != nil
-
-        let chromeH: CGFloat = 128.0 + bottomSafe
-        self.bottomChromeHost.frame = CGRect(x: 0.0, y: h - chromeH, width: w, height: chromeH)
-        self.bottomGlassContainer.frame = self.bottomChromeHost.bounds
-        self.bottomGlassContainer.update(size: self.bottomGlassContainer.bounds.size, isDark: isDark, transition: .immediate)
-
-        let sidePad: CGFloat = 14.0
-        let dockH: CGFloat = 54.0
-        let miniH: CGFloat = 48.0
-        let dockY = chromeH - bottomSafe - dockH
-
-        let collapsed = self.isDockCollapsed && hasMini
-        let targetDockFrame: CGRect
-        let targetMiniFrame: CGRect
-        if collapsed {
-            // Compact Apple Music scrolled state: single clean row with mini-player centered
-            targetDockFrame = CGRect(x: sidePad, y: dockY + 20.0, width: w - sidePad * 2.0, height: dockH)
-            targetMiniFrame = CGRect(x: sidePad + 12.0, y: dockY + 3.0, width: w - (sidePad + 12.0) * 2.0, height: miniH)
-        } else {
-            targetDockFrame = CGRect(x: sidePad, y: dockY, width: w - sidePad * 2.0, height: dockH)
-            targetMiniFrame = CGRect(x: sidePad, y: dockY - 8.0 - miniH, width: w - sidePad * 2.0, height: miniH)
-        }
-
-        let applyFrames = {
-            self.dockHost.frame = targetDockFrame
-            self.dockHost.alpha = collapsed ? 0.0 : 1.0
-            self.dockGlassView.frame = targetDockFrame
-            self.dockGlassView.alpha = collapsed ? 0.0 : 1.0
-            self.dockGlassView.update(size: targetDockFrame.size, cornerRadius: dockH * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
-
-            let tabCount = CGFloat(max(1, self.dockTabButtons.count))
-            let tabW = targetDockFrame.width / tabCount
-            for (idx, btn) in self.dockTabButtons.enumerated() {
-                btn.frame = CGRect(x: CGFloat(idx) * tabW, y: 0.0, width: tabW, height: dockH)
-            }
-
-            if hasMini {
-                self.miniHost.frame = targetMiniFrame
-                self.miniHost.layer.cornerRadius = miniH * 0.5
-                self.miniGlassView.frame = targetMiniFrame
-                self.miniGlassView.update(size: targetMiniFrame.size, cornerRadius: miniH * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
-
-                let artSide: CGFloat = 34.0
-                self.miniArtContainer.frame = CGRect(x: 8.0, y: floor((miniH - artSide) * 0.5), width: artSide, height: artSide)
-                self.miniArtPlaceholder.frame = self.miniArtContainer.bounds
-                if self.miniArtNode.frame.size != self.miniArtContainer.bounds.size {
-                    self.miniArtNode.frame = self.miniArtContainer.bounds
-                    let applyArt = self.miniArtNode.asyncLayout()(TransformImageArguments(
-                        corners: ImageCorners(radius: 8.0),
-                        imageSize: self.miniArtContainer.bounds.size,
-                        boundingSize: self.miniArtContainer.bounds.size,
-                        intrinsicInsets: .zero
-                    ))
-                    applyArt()
-                }
-
-                let nextW: CGFloat = 34.0
-                let playW: CGFloat = 34.0
-                self.miniNextButton.frame = CGRect(x: targetMiniFrame.width - 10.0 - nextW, y: 0.0, width: nextW, height: miniH)
-                self.miniPlayButton.frame = CGRect(x: self.miniNextButton.frame.minX - 2.0 - playW, y: 0.0, width: playW, height: miniH)
-
-                let textX = self.miniArtContainer.frame.maxX + 10.0
-                let textW = max(20.0, self.miniPlayButton.frame.minX - 6.0 - textX)
-                self.miniTitleLabel.frame = CGRect(x: textX, y: 7.0, width: textW, height: 17.0)
-                self.miniArtistLabel.frame = CGRect(x: textX, y: 24.0, width: textW, height: 15.0)
-                self.miniProgressTrack.frame = CGRect(x: 20.0, y: miniH - 3.5, width: max(10.0, targetMiniFrame.width - 40.0), height: 2.0)
-            }
-        }
-
-        if animated {
-            UIView.animate(withDuration: 0.36, delay: 0.0, usingSpringWithDamping: 0.84, initialSpringVelocity: 0.3, options: [.allowUserInteraction, .beginFromCurrentState], animations: applyFrames)
-        } else {
-            applyFrames()
-        }
-    }
-
-    // MARK: - Actions
+    // MARK: - Actions & Tactile Animations
 
     private func addSpringTouch(to button: UIButton) {
         button.addTarget(self, action: #selector(self.springDown(_:)), for: [.touchDown, .touchDragEnter])
@@ -1119,8 +1173,47 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         })
     }
 
+    @objc private func playButtonTouchDown() {
+        UIView.animate(withDuration: 0.10, delay: 0.0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            self.playButton.transform = CGAffineTransform(scaleX: 0.93, y: 0.93)
+            self.playButton.alpha = 0.84
+        })
+    }
+
+    @objc private func playButtonTouchUp() {
+        UIView.animate(withDuration: 0.36, delay: 0.0, usingSpringWithDamping: 0.62, initialSpringVelocity: 0.6, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            self.playButton.transform = .identity
+            self.playButton.alpha = 1.0
+        })
+    }
+
+    @objc private func handleEdgeBackPan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
+        guard self.embeddedDismissHandler != nil else {
+            return
+        }
+        let view = self.displayNode.view
+        let tx = max(0.0, recognizer.translation(in: view).x)
+        let vx = recognizer.velocity(in: view).x
+        switch recognizer.state {
+        case .changed:
+            view.transform = CGAffineTransform(translationX: tx, y: 0.0)
+        case .ended, .cancelled:
+            if tx > view.bounds.width * 0.28 || vx > 420.0 {
+                self.embeddedDismissHandler?(true)
+            } else {
+                UIView.animate(withDuration: 0.30, delay: 0.0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+                    view.transform = .identity
+                })
+            }
+        default:
+            break
+        }
+    }
+
     @objc private func backTapped() {
-        if let nav = self.navigationController {
+        if let dismissEmbedded = self.embeddedDismissHandler {
+            dismissEmbedded(true)
+        } else if let nav = self.navigationController {
             nav.popViewController(animated: true)
         } else {
             self.dismiss()
@@ -1175,11 +1268,20 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     @objc private func playAllTapped() {
+        let feedback = UIImpactFeedbackGenerator(style: .medium)
+        feedback.impactOccurred()
+
+        if self.isThisPlaylistActive {
+            if self.isCurrentlyPlaying {
+                self.context.sharedContext.mediaManager.playlistControl(.playback(.pause), type: .music)
+            } else {
+                self.context.sharedContext.mediaManager.playlistControl(.playback(.play), type: .music)
+            }
+            return
+        }
         guard let first = self.displayedEntries.first else {
             return
         }
-        let feedback = UIImpactFeedbackGenerator(style: .medium)
-        feedback.impactOccurred()
         self.playEntry(first, shuffle: false)
     }
 
@@ -1234,7 +1336,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
                 self.downloadProgress = 1.0
                 self.updateDownloadAllIcon()
                 self.rebuildMenus()
-                self.tableView.reloadData()
+                self.updateVisibleCellsOfflineBadges()
                 let msg = self.isCyrillic ? "Треки скачаны для оффлайн прослушивания" : "Tracks downloaded for offline playback"
                 self.present(UndoOverlayController(presentationData: self.presentationData, content: .succeed(text: msg, timeout: 2.5, customUndoText: nil), elevatedLayout: false, action: { _ in true }), in: .current)
             }
@@ -1308,72 +1410,14 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
     }
 
-    @objc private func miniPlayTapped() {
-        self.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .music)
-    }
-
-    @objc private func miniNextTapped() {
-        self.context.sharedContext.mediaManager.playlistControl(.next, type: .music)
-    }
-
-    @objc private func miniPlayerTapped() {
-        guard let (account, state, _) = self.currentPlaybackState else {
-            return
-        }
-        let controllerContext = account.id == self.context.account.id
-            ? self.context
-            : self.context.sharedContext.makeTempAccountContext(account: account)
-        let nav = self.navigationController as? NavigationController ?? self.parentNav
-        if let itemId = state.item.id as? PeerMessagesMediaPlaylistItemId {
-            let playerController = OverlayAudioPlayerControllerImpl(
-                context: controllerContext,
-                chatLocation: .peer(id: itemId.messageId.peerId),
-                type: .music,
-                initialMessageId: itemId.messageId,
-                initialOrder: state.order,
-                playlistLocation: state.playlistLocation,
-                parentNavigationController: nav
-            )
-            self.context.sharedContext.mainWindow?.present(playerController, on: .root)
-        }
-    }
-
-    @objc private func dockTabTapped(_ sender: UIButton) {
-        let rootNav = (self.navigationController as? TelegramRootController) ?? (self.parentNav as? TelegramRootController)
-        if self.navigationController == nil {
-            self.dismiss()
-        }
-        guard let rootNav else {
-            self.navigationController?.popToRootViewController(animated: true)
-            return
-        }
-        rootNav.popToRoot(animated: true)
-        if let tabBar = rootNav.rootTabController {
-            switch sender.tag {
-            case 0:
-                if let contacts = rootNav.contactsController, let idx = tabBar.controllers.firstIndex(where: { $0 === contacts }) {
-                    tabBar.selectedIndex = idx
-                }
-            case 1:
-                if let chats = rootNav.chatListController, let idx = tabBar.controllers.firstIndex(where: { $0 === chats }) {
-                    tabBar.selectedIndex = idx
-                }
-            default:
-                if let settings = rootNav.accountSettingsController, let idx = tabBar.controllers.firstIndex(where: { $0 === settings }) {
-                    tabBar.selectedIndex = idx
-                }
-            }
-        }
-    }
-
-    // MARK: - UIScrollViewDelegate (Stretchable Hero + Sticky Title + Dock Collapse)
+    // MARK: - UIScrollViewDelegate (Stretchable Hero + Smooth Apple Music Progressive Blur)
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let offsetY = scrollView.contentOffset.y
 
         // 1. Stretchable full-bleed Hero Avatar on pull-down overscroll
-        if !self.isOwnPlaylist {
-            let baseH: CGFloat = 330.0
+        if self.usesHeroImageLayout {
+            let baseH: CGFloat = 336.0
             if offsetY < 0.0 {
                 let stretch = -offsetY
                 self.heroImageView.frame = CGRect(x: 0.0, y: offsetY, width: scrollView.bounds.width, height: baseH + stretch)
@@ -1384,28 +1428,23 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             }
         }
 
-        // 2. Smooth sticky blurred top title reveal
-        let threshold: CGFloat = self.isOwnPlaylist ? 140.0 : 240.0
-        let progress = max(0.0, min(1.0, (offsetY - (threshold - 44.0)) / 44.0))
-        self.stickyBlurView.alpha = progress
-        self.stickyTitleLabel.alpha = progress
+        // 2. Smooth progressive feathered Apple Music blur & title glide reveal
+        let blurStart: CGFloat = self.usesHeroImageLayout ? 150.0 : 88.0
+        let blurSpan: CGFloat = 90.0
+        let blurT = max(0.0, min(1.0, (offsetY - blurStart) / blurSpan))
+        let smoothBlur = blurT * blurT * (3.0 - 2.0 * blurT)
+        self.topBlurHost.alpha = smoothBlur
 
-        // 3. Smooth dock collapse on downward scroll, expand on upward scroll
-        let dy = offsetY - self.lastScrollOffsetY
-        self.lastScrollOffsetY = offsetY
-        if let layout = self.lastLayout, self.currentPlaybackState != nil {
-            if offsetY > 80.0 && dy > 6.0 && !self.isDockCollapsed {
-                self.isDockCollapsed = true
-                self.layoutBottomChrome(layout, animated: true)
-            } else if (offsetY <= 20.0 || dy < -10.0) && self.isDockCollapsed {
-                self.isDockCollapsed = false
-                self.layoutBottomChrome(layout, animated: true)
-            }
-        }
+        let titleStart: CGFloat = self.usesHeroImageLayout ? 236.0 : 148.0
+        let titleSpan: CGFloat = 46.0
+        let titleT = max(0.0, min(1.0, (offsetY - titleStart) / titleSpan))
+        let smoothTitle = titleT * titleT * (3.0 - 2.0 * titleT)
+        self.stickyTitleLabel.alpha = smoothTitle
+        self.stickyTitleLabel.transform = CGAffineTransform(translationX: 0.0, y: (1.0 - smoothTitle) * 6.0)
 
-        // 4. Infinite scroll pagination
-        if self.canLoadMore, let savedMusicContext = self.savedMusicContext, scrollView.contentSize.height > 0.0 && offsetY + scrollView.bounds.height > scrollView.contentSize.height - 320.0 {
-            self.canLoadMore = false
+        // 3. Extra pagination guard on scroll
+        if self.canLoadMoreSaved, let savedMusicContext = self.savedMusicContext, scrollView.contentSize.height > 0.0 && offsetY + scrollView.bounds.height > scrollView.contentSize.height - 400.0 {
+            self.canLoadMoreSaved = false
             savedMusicContext.loadMore()
         }
     }
@@ -1421,7 +1460,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             return UITableViewCell()
         }
         let entry = self.displayedEntries[indexPath.row]
-        let isActive = (entry.message != nil && self.currentPlayingMessageId == entry.message?.id) || self.currentPlayingFileId == entry.file.fileId.id
+        let isActive = self.isEntryActive(entry)
         let isOffline = GGOfflineMusicStore.shared.isDownloaded(fileId: entry.file.fileId.id)
         let menu = self.buildTrackMenu(for: entry, isOffline: isOffline)
         cell.configure(
@@ -1431,6 +1470,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             isActive: isActive,
             isPlaying: isActive && self.isCurrentlyPlaying,
             isOffline: isOffline,
+            accentColor: self.accentColor,
             theme: self.presentationData.theme,
             menu: menu
         )
@@ -1440,8 +1480,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         let entry = self.displayedEntries[indexPath.row]
-        let isActive = (entry.message != nil && self.currentPlayingMessageId == entry.message?.id) || self.currentPlayingFileId == entry.file.fileId.id
-        if isActive {
+        if self.isEntryActive(entry) {
             self.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .music)
         } else {
             self.playEntry(entry, shuffle: false)
@@ -1512,7 +1551,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 }
 
-// MARK: - High-Performance Reused Apple Music Track Cell
+// MARK: - High-Performance Reused Apple Music Track Cell (Zero Cover Flash + Smooth GPU Equalizer)
 
 private final class GGAppleMusicTrackRowCell: UITableViewCell {
     static let reuseId = "GGAppleMusicTrackRowCell"
@@ -1521,7 +1560,7 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
     private let coverPlaceholder = UIImageView()
     private let coverNode = TransformImageNode()
     private let playingOverlay = UIView()
-    private let eqBars: [UIView] = [UIView(), UIView(), UIView()]
+    private let eqBars: [UIView] = [UIView(), UIView(), UIView(), UIView()]
 
     private let titleLabel = UILabel()
     private let offlineIcon = UIImageView()
@@ -1529,7 +1568,7 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
     private let moreButton = UIButton(type: .system)
 
     private var boundFileId: Int64?
-    private let appleAccent = UIColor(rgb: 0xFA2D48)
+    private var isAnimatingEq: Bool = false
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -1550,13 +1589,15 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         self.coverNode.cornerRadius = 8.0
         self.coverContainer.addSubview(self.coverNode.view)
 
-        self.playingOverlay.backgroundColor = UIColor(white: 0.0, alpha: 0.44)
-        self.playingOverlay.isHidden = true
+        self.playingOverlay.backgroundColor = UIColor(white: 0.0, alpha: 0.42)
+        self.playingOverlay.alpha = 0.0
+        self.playingOverlay.isUserInteractionEnabled = false
         self.coverContainer.addSubview(self.playingOverlay)
 
         for bar in self.eqBars {
             bar.backgroundColor = .white
             bar.layer.cornerRadius = 1.5
+            bar.layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
             self.playingOverlay.addSubview(bar)
         }
 
@@ -1586,9 +1627,8 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        for bar in self.eqBars {
-            bar.layer.removeAllAnimations()
-        }
+        self.stopEqualizerAnimations()
+        self.playingOverlay.alpha = 0.0
     }
 
     func configure(
@@ -1598,6 +1638,7 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         isActive: Bool,
         isPlaying: Bool,
         isOffline: Bool,
+        accentColor: UIColor,
         theme: PresentationTheme,
         menu: UIMenu
     ) {
@@ -1605,9 +1646,11 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         let primary = isDark ? UIColor.white : UIColor(rgb: 0x111318)
         let secondary = isDark ? UIColor(white: 1.0, alpha: 0.58) : UIColor(white: 0.0, alpha: 0.52)
 
-        let selectedBg = UIView()
-        selectedBg.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.08) : UIColor(white: 0.0, alpha: 0.05)
-        self.selectedBackgroundView = selectedBg
+        if self.selectedBackgroundView == nil {
+            let selectedBg = UIView()
+            self.selectedBackgroundView = selectedBg
+        }
+        self.selectedBackgroundView?.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.08) : UIColor(white: 0.0, alpha: 0.05)
 
         self.coverContainer.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.09) : UIColor(white: 0.0, alpha: 0.06)
         self.coverContainer.layer.borderWidth = 0.5
@@ -1616,37 +1659,20 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
 
         let meta = GGOfflineMusicStore.extractMetadata(file)
         self.titleLabel.text = meta.title
-        self.titleLabel.textColor = isActive ? self.appleAccent : primary
 
         let dur = GGOfflineMusicStore.formattedDuration(meta.duration)
         self.subtitleLabel.text = meta.duration > 0 ? "\(meta.artist), \(dur)" : meta.artist
         self.subtitleLabel.textColor = secondary
 
         self.offlineIcon.isHidden = !isOffline
-        self.offlineIcon.tintColor = self.appleAccent.withAlphaComponent(0.92)
+        self.offlineIcon.tintColor = accentColor.withAlphaComponent(0.92)
 
         self.moreButton.tintColor = secondary
         self.moreButton.menu = menu
 
-        self.playingOverlay.isHidden = !isActive
-        for bar in self.eqBars {
-            bar.layer.removeAllAnimations()
-        }
-        if isActive && isPlaying {
-            let durations: [Double] = [0.46, 0.34, 0.52]
-            for (idx, bar) in self.eqBars.enumerated() {
-                let anim = CABasicAnimation(keyPath: "transform.scale.y")
-                anim.fromValue = 0.25
-                anim.toValue = 1.0
-                anim.duration = durations[idx]
-                anim.autoreverses = true
-                anim.repeatCount = .infinity
-                anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                bar.layer.add(anim, forKey: "eq")
-            }
-        }
+        self.updatePlaybackState(isActive: isActive, isPlaying: isPlaying, accentColor: accentColor, primaryColor: primary, animated: false)
 
-        // Only rebind artwork signal when the cell actually displays a different track (120 FPS smooth!)
+        // Only bind artwork signal when this cell switches to a DIFFERENT track (eliminates cover flashing!)
         if self.boundFileId != file.fileId.id {
             self.boundFileId = file.fileId.id
             let art = SharedMediaPlaybackAlbumArt(
@@ -1663,6 +1689,75 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
             ))
         }
         self.setNeedsLayout()
+    }
+
+    func updateOfflineState(isOffline: Bool, accentColor: UIColor, menu: UIMenu) {
+        self.offlineIcon.isHidden = !isOffline
+        self.offlineIcon.tintColor = accentColor.withAlphaComponent(0.92)
+        self.moreButton.menu = menu
+        self.setNeedsLayout()
+    }
+
+    /// Lightweight in-place update when playback changes — never touches coverNode!
+    func updatePlaybackState(isActive: Bool, isPlaying: Bool, accentColor: UIColor, primaryColor: UIColor, animated: Bool) {
+        self.titleLabel.textColor = isActive ? accentColor : primaryColor
+
+        let showEqualizer = isActive && isPlaying
+        if showEqualizer {
+            self.startEqualizerAnimationsIfNeeded()
+            if animated {
+                UIView.animate(withDuration: 0.22, delay: 0.0, options: [.curveEaseOut, .beginFromCurrentState], animations: {
+                    self.playingOverlay.alpha = 1.0
+                })
+            } else {
+                self.playingOverlay.alpha = 1.0
+            }
+        } else {
+            // Smoothly fade out the equalizer when paused or stopped
+            if animated && self.playingOverlay.alpha > 0.01 {
+                UIView.animate(withDuration: 0.28, delay: 0.0, options: [.curveEaseOut, .beginFromCurrentState], animations: {
+                    self.playingOverlay.alpha = 0.0
+                }, completion: { [weak self] finished in
+                    if finished && self?.playingOverlay.alpha == 0.0 {
+                        self?.stopEqualizerAnimations()
+                    }
+                })
+            } else {
+                self.playingOverlay.alpha = 0.0
+                self.stopEqualizerAnimations()
+            }
+        }
+    }
+
+    private func startEqualizerAnimationsIfNeeded() {
+        guard !self.isAnimatingEq else {
+            return
+        }
+        self.isAnimatingEq = true
+        // Organic staggered multi-peak audio rhythms running purely on CoreAnimation render server (~0% CPU)
+        let patterns: [[CGFloat]] = [
+            [0.24, 0.88, 0.42, 0.96, 0.30, 0.72, 0.24],
+            [0.62, 0.26, 0.98, 0.48, 0.85, 0.32, 0.62],
+            [0.35, 0.94, 0.55, 0.25, 0.90, 0.44, 0.35],
+            [0.76, 0.34, 0.68, 0.92, 0.28, 0.82, 0.76]
+        ]
+        let durations: [Double] = [1.05, 0.92, 1.18, 0.98]
+        for (idx, bar) in self.eqBars.enumerated() {
+            let anim = CAKeyframeAnimation(keyPath: "transform.scale.y")
+            anim.values = patterns[idx]
+            anim.duration = durations[idx]
+            anim.repeatCount = .infinity
+            anim.calculationMode = .cubic
+            anim.isRemovedOnCompletion = false
+            bar.layer.add(anim, forKey: "ggEq")
+        }
+    }
+
+    private func stopEqualizerAnimations() {
+        self.isAnimatingEq = false
+        for bar in self.eqBars {
+            bar.layer.removeAnimation(forKey: "ggEq")
+        }
     }
 
     override func layoutSubviews() {
@@ -1685,15 +1780,15 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
             apply()
         }
 
-        let barW: CGFloat = 3.5
-        let barH: CGFloat = 15.0
-        let barGap: CGFloat = 3.0
-        let totalBarsW = barW * 3.0 + barGap * 2.0
+        let barW: CGFloat = 3.0
+        let barH: CGFloat = 17.0
+        let barGap: CGFloat = 2.5
+        let totalBarsW = barW * 4.0 + barGap * 3.0
         let barStartX = floor((side - totalBarsW) * 0.5)
-        let barY = floor((side - barH) * 0.5)
+        let barBottomY = floor((side + barH) * 0.5)
         for (idx, bar) in self.eqBars.enumerated() {
-            bar.layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
-            bar.frame = CGRect(x: barStartX + CGFloat(idx) * (barW + barGap), y: barY, width: barW, height: barH)
+            bar.bounds = CGRect(x: 0.0, y: 0.0, width: barW, height: barH)
+            bar.layer.position = CGPoint(x: barStartX + CGFloat(idx) * (barW + barGap) + barW * 0.5, y: barBottomY)
         }
 
         self.moreButton.frame = CGRect(x: w - 44.0, y: 0.0, width: 38.0, height: h)

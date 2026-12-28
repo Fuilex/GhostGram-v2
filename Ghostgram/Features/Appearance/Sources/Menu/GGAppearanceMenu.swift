@@ -772,6 +772,24 @@ enum GGAppearanceMenu {
             searchKeywords: { ["playlist", "apple music", "плейлист", "музыка", "бета"] }
         ))
         GGMenuRegistry.register(GGMenuRow(
+            id: "appearance.playlist.accentColor",
+            section: GGAppearanceMenu.playlistRedesign,
+            order: 250,
+            title: { isCyrillicMusic() ? "Акцентный цвет" : "Accent Color" },
+            kind: .choice(.global(GGPlaylistSettings.accentColor), options: [
+                GGMenuChoiceOption(value: "theme", title: { isCyrillicMusic() ? "Как в теме Telegram" : "Telegram Theme" }),
+                GGMenuChoiceOption(value: "apple", title: { isCyrillicMusic() ? "Красный (Apple Music)" : "Apple Music Red" }),
+                GGMenuChoiceOption(value: "blue", title: { isCyrillicMusic() ? "Синий" : "Blue" }),
+                GGMenuChoiceOption(value: "purple", title: { isCyrillicMusic() ? "Фиолетовый" : "Purple" }),
+                GGMenuChoiceOption(value: "pink", title: { isCyrillicMusic() ? "Розовый" : "Pink" }),
+                GGMenuChoiceOption(value: "orange", title: { isCyrillicMusic() ? "Оранжевый" : "Orange" }),
+                GGMenuChoiceOption(value: "green", title: { isCyrillicMusic() ? "Зеленый" : "Green" }),
+                GGMenuChoiceOption(value: "mono", title: { isCyrillicMusic() ? "Монохром" : "Monochrome" })
+            ]),
+            isVisible: { _ in GGPlaylistSettings.appleMusicPlaylist.value },
+            searchKeywords: { ["playlist", "accent", "color", "цвет", "акцент", "плейлист"] }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
             id: "appearance.playlist.offlineTracks",
             section: GGAppearanceMenu.playlistRedesign,
             order: 300,

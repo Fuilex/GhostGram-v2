@@ -1,18 +1,42 @@
 import Foundation
+import UIKit
 import SwiftSignalKit
 import Postbox
 import TelegramCore
+import TelegramPresentationData
 import AccountContext
 import GGCore
 
 /// Settings for the Apple Music playlist redesign (Beta).
 public enum GGPlaylistSettings {
     public static let appleMusicPlaylist = GGSetting<Bool>("appearance.playlist.appleMusicRedesign", default: false)
+    public static let accentColor = GGSetting<String>("appearance.playlist.accentColor", default: "theme")
 
     private static let mirrorKey = "gg.playlist.appleMusicRedesign"
 
     public static var isAppleMusicPlaylistEnabled: Bool {
         return GGPlaylistSettings.appleMusicPlaylist.value
+    }
+
+    public static func resolvedAccentColor(theme: PresentationTheme) -> UIColor {
+        switch GGPlaylistSettings.accentColor.value {
+        case "apple":
+            return UIColor(red: 0.98, green: 0.176, blue: 0.282, alpha: 1.0)
+        case "blue":
+            return UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
+        case "purple":
+            return UIColor(red: 0.686, green: 0.322, blue: 0.871, alpha: 1.0)
+        case "pink":
+            return UIColor(red: 1.0, green: 0.176, blue: 0.333, alpha: 1.0)
+        case "orange":
+            return UIColor(red: 1.0, green: 0.584, blue: 0.0, alpha: 1.0)
+        case "green":
+            return UIColor(red: 0.204, green: 0.78, blue: 0.349, alpha: 1.0)
+        case "mono":
+            return theme.overallDarkAppearance ? UIColor.white : UIColor(red: 0.08, green: 0.08, blue: 0.10, alpha: 1.0)
+        default:
+            return theme.list.itemAccentColor
+        }
     }
 
     public static func syncMirror() {
@@ -21,6 +45,7 @@ public enum GGPlaylistSettings {
 
     public static func declare() {
         let _ = GGPlaylistSettings.appleMusicPlaylist
+        let _ = GGPlaylistSettings.accentColor
         GGPlaylistSettings.syncMirror()
     }
 }

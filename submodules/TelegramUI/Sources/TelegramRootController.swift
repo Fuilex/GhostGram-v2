@@ -80,6 +80,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     public var rootTabController: TabBarController?
     private var ggDockMiniPlayer: GGDockMiniPlayerOverlay?
+    var activeAppleMusicPlaylist: GGAppleMusicPlaylistController?
+    private var lastRootContainerLayout: ContainerViewLayout?
     
     public var contactsController: ContactsController?
     private weak var pushedContactsController: ContactsController?
@@ -202,7 +204,13 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             self.updateDetailsPlaceholderNode(nil)
         }
     
+        self.lastRootContainerLayout = layout
         super.containerLayoutUpdated(layout, transition: transition)
+        if let playlist = self.activeAppleMusicPlaylist {
+            playlist.view.frame = CGRect(origin: .zero, size: layout.size)
+            playlist.containerLayoutUpdated(layout, transition: transition)
+            self.keepRealDockAbovePlaylist()
+        }
         if let overlay = self.ggDockMiniPlayer {
             overlay.superview?.bringSubviewToFront(overlay)
             overlay.updateContainerLayout(layout)
@@ -1010,6 +1018,69 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     public func startNewCall() {
         self.callListController?.tabBarActivateSearch()
+    }
+
+    // MARK: - GHOST: Apple Music Playlist Embedded Inside Real Dock Bar
+
+    private func keepRealDockAbovePlaylist() {
+        guard let tabBarController = self.rootTabController as? TabBarControllerImpl else {
+            return
+        }
+        if let dockFrame = tabBarController.dockBarFrame {
+            for subview in tabBarController.view.subviews {
+                if subview !== self.ggDockMiniPlayer && subview !== self.activeAppleMusicPlaylist?.view && abs(subview.frame.minY - dockFrame.minY) < 2.0 && abs(subview.frame.height - dockFrame.height) < 2.0 {
+                    tabBarController.view.bringSubviewToFront(subview)
+                }
+            }
+        }
+        if let overlay = self.ggDockMiniPlayer {
+            tabBarController.view.bringSubviewToFront(overlay)
+        }
+    }
+
+    func presentAppleMusicPlaylist(_ controller: GGAppleMusicPlaylistController) {
+        if let existing = self.activeAppleMusicPlaylist {
+            existing.view.removeFromSuperview()
+            self.activeAppleMusicPlaylist = nil
+        }
+        guard let tabBarController = self.rootTabController as? TabBarControllerImpl, self.viewControllers.count <= 1 else {
+            self.pushViewController(controller)
+            return
+        }
+        controller.embeddedDismissHandler = { [weak self] animated in
+            self?.dismissAppleMusicPlaylist(animated: animated)
+        }
+        let hostView: UIView = tabBarController.view
+        let bounds = hostView.bounds
+        controller.view.frame = bounds
+        hostView.addSubview(controller.view)
+        self.activeAppleMusicPlaylist = controller
+        if let layout = self.lastRootContainerLayout {
+            controller.containerLayoutUpdated(layout, transition: .immediate)
+        }
+        self.keepRealDockAbovePlaylist()
+
+        controller.view.transform = CGAffineTransform(translationX: bounds.width, y: 0.0)
+        UIView.animate(withDuration: 0.38, delay: 0.0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+            controller.view.transform = .identity
+        })
+    }
+
+    func dismissAppleMusicPlaylist(animated: Bool) {
+        guard let playlist = self.activeAppleMusicPlaylist else {
+            return
+        }
+        self.activeAppleMusicPlaylist = nil
+        let width = playlist.view.bounds.width
+        if animated {
+            UIView.animate(withDuration: 0.28, delay: 0.0, options: [.curveEaseInOut, .allowUserInteraction], animations: {
+                playlist.view.transform = CGAffineTransform(translationX: width, y: 0.0)
+            }, completion: { _ in
+                playlist.view.removeFromSuperview()
+            })
+        } else {
+            playlist.view.removeFromSuperview()
+        }
     }
 }
 

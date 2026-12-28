@@ -293,9 +293,9 @@ private final class GGOfflineTrackCell: UITableViewCell {
 
     func configure(record: GGOfflineTrackRecord, theme: PresentationTheme, isCyrillic: Bool, onDelete: @escaping () -> Void) {
         self.backgroundColor = theme.list.itemBlocksBackgroundColor
-        let appleAccent = UIColor(rgb: 0xFA2D48)
-        self.iconBox.backgroundColor = appleAccent.withAlphaComponent(theme.overallDarkAppearance ? 0.18 : 0.12)
-        self.iconGlyph.tintColor = appleAccent
+        let accent = GGPlaylistSettings.resolvedAccentColor(theme: theme)
+        self.iconBox.backgroundColor = accent.withAlphaComponent(theme.overallDarkAppearance ? 0.18 : 0.12)
+        self.iconGlyph.tintColor = accent
         self.titleLabel.text = record.title
         self.titleLabel.textColor = theme.list.itemPrimaryTextColor
         let dur = GGOfflineMusicStore.formattedDuration(record.duration)

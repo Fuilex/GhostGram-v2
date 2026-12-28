@@ -702,6 +702,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         let controller = (self.bar?.currentController).map { ObjectIdentifier($0) }
         if controller != self.lastController {
             self.lastController = controller
+            self.rootController?.dismissAppleMusicPlaylist(animated: true)
             self.scrollTrack = GGMinimizeTrack()
             self.scrollDistance = 0
             self.setCompact(false)
@@ -1057,7 +1058,12 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
            let itemId = current.state.item.id as? PeerMessagesMediaPlaylistItemId,
            let playlistLocation = current.state.playlistLocation as? PeerMessagesPlaylistLocation {
             self.window?.endEditing(true)
-            if nav.topViewController is GGAppleMusicPlaylistController {
+            if let active = nav.activeAppleMusicPlaylist {
+                active.scrollToCurrentTrack()
+                return
+            }
+            if let topPlaylist = nav.topViewController as? GGAppleMusicPlaylistController {
+                topPlaylist.scrollToCurrentTrack()
                 return
             }
             switch playlistLocation {
@@ -1068,7 +1074,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                     initialOrder: current.state.order,
                     parentNavigationController: nav
                 )
-                nav.pushViewController(playlistVC)
+                nav.presentAppleMusicPlaylist(playlistVC)
                 return
             case let .messages(chatLocation, _, _):
                 let playlistVC = GGAppleMusicPlaylistController(
@@ -1077,7 +1083,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                     initialOrder: current.state.order,
                     parentNavigationController: nav
                 )
-                nav.pushViewController(playlistVC)
+                nav.presentAppleMusicPlaylist(playlistVC)
                 return
             default:
                 break
