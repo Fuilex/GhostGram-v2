@@ -74,8 +74,20 @@ filegroup(
 )
 
 filegroup(
+    name = "GhostLightV2AppIcon",
+    srcs = glob(["Assets/AppIcons/GhostLightV2.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
     name = "GhostMidnightAppIcon",
     srcs = glob(["Assets/AppIcons/GhostMidnight.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "GhostMidnightV2AppIcon",
+    srcs = glob(["Assets/AppIcons/GhostMidnightV2.alticon/*.png"]),
     visibility = ["//visibility:public"],
 )
 
@@ -86,8 +98,20 @@ filegroup(
 )
 
 filegroup(
+    name = "GhostSteelV2AppIcon",
+    srcs = glob(["Assets/AppIcons/GhostSteelV2.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
     name = "GhostBlueAppIcon",
     srcs = glob(["Assets/AppIcons/GhostBlue.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "GhostBlueV2AppIcon",
+    srcs = glob(["Assets/AppIcons/GhostBlueV2.alticon/*.png"]),
     visibility = ["//visibility:public"],
 )
 
