@@ -60,6 +60,14 @@ final class GGProfileV2MusicCardView: UIView {
     var onTap: (() -> Void)?
     var onLongPress: (() -> Void)?
 
+    var isGlassStyleActive: Bool {
+        return !self.isHidden && !self.glassContainer.isHidden
+    }
+
+    var currentCornerRadius: CGFloat {
+        return self.clipContainer.layer.cornerRadius
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.clipsToBounds = false
