@@ -31,7 +31,7 @@ enum GGNickBadgeSlots {
 
     static func register() {
         GGNickBadgeSlot.provider.register({ request in
-            guard GGNickBadgeSettings.isEnabled.value, let badge = GGNickBadgeService.shared.badge(for: request.peerId) else {
+            guard let badge = GGNickBadgeService.shared.badge(for: request.peerId) else {
                 return nil
             }
             let context = request.context
@@ -64,7 +64,7 @@ enum GGNickBadgeSlots {
         })
 
         GGMessageDecorationHooks.authorBadge.register({ message, context in
-            guard GGNickBadgeSettings.isEnabled.value, let author = message.author, author.id.namespace == Namespaces.Peer.CloudUser else {
+            guard let author = message.author, author.id.namespace == Namespaces.Peer.CloudUser else {
                 return nil
             }
             guard let badge = GGNickBadgeService.shared.badge(for: author.id) else {

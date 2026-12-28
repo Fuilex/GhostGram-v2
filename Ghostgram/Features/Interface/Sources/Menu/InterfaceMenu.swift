@@ -320,7 +320,7 @@ enum InterfaceMenu {
             section: InterfaceMenu.panelsContextMenu,
             order: 200,
             title: { isCyrillicPanels() ? "Размытие за меню" : "Menu Background Blur" },
-            kind: .slider(.global(InterfaceSettings.contextMenuBlur), range: 0.0 ... 100.0, step: 5.0, format: InterfaceMenu.percent),
+            kind: .slider(.global(InterfaceSettings.contextMenuBlur), range: 0.0 ... 150.0, step: 5.0, format: InterfaceMenu.percent),
             searchKeywords: { ["blur", "context", "menu", "размытие", "меню"] }
         ))
     }

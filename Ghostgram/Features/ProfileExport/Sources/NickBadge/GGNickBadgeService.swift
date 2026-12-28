@@ -93,9 +93,13 @@ final class GGNickBadgeService {
     )
 
     /// The badge of a Telegram user (raw user id). Any thread.
+    /// Built-in developer badges are always visible regardless of the badges toggle.
     func badge(forUserId userId: Int64) -> GGNickBadge? {
         if GGNickBadgeService.builtInDeveloperIds.contains(userId) {
             return GGNickBadgeService.builtInDeveloperBadge
+        }
+        guard GGNickBadgeSettings.isEnabled.value else {
+            return nil
         }
         return self.lock.withLock {
             return self.table.badges[userId]
@@ -128,7 +132,8 @@ final class GGNickBadgeService {
             }
             let wasEnabled = previous
             previous = enabled
-            GGNickBadgeSlot.isActive = enabled
+            // Keep badge slots active at all times so built-in developer badges always show.
+            GGNickBadgeSlot.isActive = true
             if enabled {
                 self.loadCache()
                 if wasEnabled == false {

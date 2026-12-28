@@ -398,10 +398,19 @@ final class ContextSourceContainer: ASDisplayNode {
         return self.activeSource?.presentationNode.wantsDisplayBelowKeyboard() ?? false
     }
     
+    private static func ggContextMenuBlurPercent() -> Double {
+        if let raw = UserDefaults.standard.object(forKey: "gg.interface.contextMenuBlur") as? Double {
+            return max(0.0, min(150.0, raw))
+        }
+        return 100.0
+    }
+
     init(controller: ContextControllerImpl, configuration: ContextController.Configuration, context: AccountContext?) {
         self.controller = controller
         
-        self.backgroundNode = NavigationBackgroundNode(color: .clear, enableBlur: false)
+        let blurPercent = ContextSourceContainer.ggContextMenuBlurPercent()
+        let customBlurRadius: CGFloat? = abs(blurPercent - 100.0) > 0.5 ? CGFloat(blurPercent / 100.0) * 30.0 : nil
+        self.backgroundNode = NavigationBackgroundNode(color: .clear, enableBlur: false, customBlurRadius: customBlurRadius)
 
         super.init()
 
@@ -650,6 +659,8 @@ final class ContextSourceContainer: ASDisplayNode {
         var childLayout = layout
         
         if let activeSource = self.activeSource {
+            let blurPercent = ContextSourceContainer.ggContextMenuBlurPercent()
+            let allowsCustomBlur = blurPercent > 0.5
             switch activeSource.source {
             case .location, .reference:
                 self.backgroundNode.updateColor(
@@ -659,10 +670,11 @@ final class ContextSourceContainer: ASDisplayNode {
                     transition: .immediate
                 )
             case let .extracted(extracted):
+                let useBlur = extracted.blurBackground && allowsCustomBlur
                 self.backgroundNode.updateColor(
                     color: extracted.blurBackground ? presentationData.theme.contextMenu.dimColor : .clear,
-                    enableBlur: extracted.blurBackground,
-                    forceKeepBlur: extracted.blurBackground,
+                    enableBlur: useBlur,
+                    forceKeepBlur: useBlur,
                     transition: .immediate
                 )
             case .controller:
@@ -676,8 +688,8 @@ final class ContextSourceContainer: ASDisplayNode {
                 } else {
                     self.backgroundNode.updateColor(
                         color: presentationData.theme.contextMenu.dimColor,
-                        enableBlur: true,
-                        forceKeepBlur: true,
+                        enableBlur: allowsCustomBlur,
+                        forceKeepBlur: allowsCustomBlur,
                         transition: .immediate
                     )
                 }

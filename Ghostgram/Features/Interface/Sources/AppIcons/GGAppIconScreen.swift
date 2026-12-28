@@ -158,10 +158,6 @@ enum GGAppIconScreens {
     }
 }
 
-private func ggAppIconIsCyrillic() -> Bool {
-    return GGStrings.Interface.Menu.appIcon.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
-}
-
 // MARK: - Hero Liquid Glass Showcase Card
 
 private final class GGAppIconHeroView: UIView {
@@ -171,10 +167,6 @@ private final class GGAppIconHeroView: UIView {
     private let iconContainer = UIView()
     private let iconImageView = UIImageView()
     private let titleLabel = UILabel()
-    private let subtitleLabel = UILabel()
-    private let statusPill = UIView()
-    private let statusDot = UIView()
-    private let statusLabel = UILabel()
 
     private var currentIconName: String?
 
@@ -200,22 +192,9 @@ private final class GGAppIconHeroView: UIView {
         self.iconImageView.contentMode = .scaleAspectFill
         self.iconContainer.addSubview(self.iconImageView)
 
-        self.titleLabel.font = UIFont.systemFont(ofSize: 20.0, weight: .bold)
+        self.titleLabel.font = UIFont.systemFont(ofSize: 22.0, weight: .bold)
         self.titleLabel.numberOfLines = 1
         self.addSubview(self.titleLabel)
-
-        self.subtitleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .regular)
-        self.subtitleLabel.numberOfLines = 1
-        self.addSubview(self.subtitleLabel)
-
-        self.statusPill.layer.cornerCurve = .continuous
-        self.addSubview(self.statusPill)
-
-        self.statusDot.layer.cornerRadius = 3.5
-        self.statusPill.addSubview(self.statusDot)
-
-        self.statusLabel.font = UIFont.systemFont(ofSize: 12.0, weight: .semibold)
-        self.statusPill.addSubview(self.statusLabel)
     }
 
     required init?(coder: NSCoder) {
@@ -226,18 +205,9 @@ private final class GGAppIconHeroView: UIView {
         let theme = presentationData.theme
         let isDark = theme.overallDarkAppearance
         let name = icon.map { GGAppIconScreens.iconDisplayName($0, strings: presentationData.strings) } ?? "Ghostgram"
-        let categoryTitle = icon.map { GGAppIconScreens.Category.category(for: $0.name).title } ?? "Ghostgram"
-        let subtitle = categoryTitle == "Telegram" ? "Telegram" : "Ghostgram · \(categoryTitle)"
         let image = icon.flatMap { UIImage(named: $0.imageName, in: getAppBundle(), compatibleWith: nil) }
 
         self.titleLabel.textColor = theme.list.itemPrimaryTextColor
-        self.subtitleLabel.textColor = theme.list.itemSecondaryTextColor
-
-        let accent = theme.list.itemAccentColor
-        self.statusPill.backgroundColor = accent.withAlphaComponent(isDark ? 0.20 : 0.12)
-        self.statusDot.backgroundColor = accent
-        self.statusLabel.textColor = accent
-        self.statusLabel.text = ggAppIconIsCyrillic() ? "Активная иконка" : "Active Icon"
 
         let needsBorder = icon.map { GGAppIconScreens.needsHairlineBorder($0) } ?? false
         self.iconContainer.layer.borderWidth = needsBorder ? 0.5 : 0.0
@@ -253,9 +223,6 @@ private final class GGAppIconHeroView: UIView {
             UIView.transition(with: self.titleLabel, duration: 0.18, options: [.transitionCrossDissolve], animations: {
                 self.titleLabel.text = name
             })
-            UIView.transition(with: self.subtitleLabel, duration: 0.18, options: [.transitionCrossDissolve], animations: {
-                self.subtitleLabel.text = subtitle
-            })
             self.iconShadowHost.transform = CGAffineTransform(scaleX: 0.84, y: 0.84)
             UIView.animate(withDuration: 0.48, delay: 0.0, usingSpringWithDamping: 0.62, initialSpringVelocity: 0.7, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
                 self.iconShadowHost.transform = .identity
@@ -263,13 +230,12 @@ private final class GGAppIconHeroView: UIView {
         } else {
             self.iconImageView.image = image
             self.titleLabel.text = name
-            self.subtitleLabel.text = subtitle
         }
     }
 
     func updateLayout(width: CGFloat, sideInset: CGFloat, isDark: Bool) -> CGFloat {
         let cardWidth = max(0.0, width - sideInset * 2.0)
-        let cardHeight: CGFloat = 114.0
+        let cardHeight: CGFloat = 108.0
         let cardFrame = CGRect(x: sideInset, y: 0.0, width: cardWidth, height: cardHeight)
 
         self.glassContainer.frame = cardFrame
@@ -277,32 +243,17 @@ private final class GGAppIconHeroView: UIView {
         self.glassView.frame = CGRect(origin: .zero, size: cardFrame.size)
         self.glassView.update(size: cardFrame.size, cornerRadius: 26.0, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
 
-        let iconSide: CGFloat = 78.0
+        let iconSide: CGFloat = 76.0
         let iconX = sideInset + 18.0
         let iconY = floor((cardHeight - iconSide) * 0.5)
         self.iconShadowHost.frame = CGRect(x: iconX, y: iconY, width: iconSide, height: iconSide)
         self.iconContainer.frame = self.iconShadowHost.bounds
         self.iconImageView.frame = self.iconContainer.bounds
 
-        let textX = self.iconShadowHost.frame.maxX + 16.0
+        let textX = self.iconShadowHost.frame.maxX + 18.0
         let textWidth = max(80.0, cardFrame.maxX - textX - 18.0)
-
-        let titleSize = self.titleLabel.sizeThatFits(CGSize(width: textWidth, height: 28.0))
-        let subtitleSize = self.subtitleLabel.sizeThatFits(CGSize(width: textWidth, height: 22.0))
-        let pillTextSize = self.statusLabel.sizeThatFits(CGSize(width: textWidth, height: 20.0))
-        let pillHeight: CGFloat = 22.0
-        let pillWidth = min(textWidth, ceil(pillTextSize.width) + 28.0)
-
-        let blockHeight = ceil(titleSize.height) + 2.0 + ceil(subtitleSize.height) + 8.0 + pillHeight
-        let startY = floor((cardHeight - blockHeight) * 0.5)
-
-        self.titleLabel.frame = CGRect(x: textX, y: startY, width: textWidth, height: ceil(titleSize.height))
-        self.subtitleLabel.frame = CGRect(x: textX, y: self.titleLabel.frame.maxY + 2.0, width: textWidth, height: ceil(subtitleSize.height))
-
-        self.statusPill.frame = CGRect(x: textX, y: self.subtitleLabel.frame.maxY + 8.0, width: pillWidth, height: pillHeight)
-        self.statusPill.layer.cornerRadius = pillHeight * 0.5
-        self.statusDot.frame = CGRect(x: 9.0, y: floor((pillHeight - 7.0) * 0.5), width: 7.0, height: 7.0)
-        self.statusLabel.frame = CGRect(x: 20.0, y: floor((pillHeight - ceil(pillTextSize.height)) * 0.5), width: pillWidth - 26.0, height: ceil(pillTextSize.height))
+        let titleSize = self.titleLabel.sizeThatFits(CGSize(width: textWidth, height: 32.0))
+        self.titleLabel.frame = CGRect(x: textX, y: floor((cardHeight - ceil(titleSize.height)) * 0.5), width: textWidth, height: ceil(titleSize.height))
 
         return cardHeight
     }
