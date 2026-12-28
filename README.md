@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="Ghostgram/Features/Interface/Assets/AppIcons/Ghost-readme.png" width="116" height="116" alt="GhostGram v2">
+<img src="Ghostgram/Features/Interface/Assets/AppIcons/Ghostgram-v2-banner.png" width="100%" alt="Ghostgram v2">
 
-<h1>GhostGram v2</h1>
+<br><br>
 
 <p>
   Rework by <b>Fuilex</b> (<a href="https://t.me/frayserboy1">@frayserboy1</a>)<br>
