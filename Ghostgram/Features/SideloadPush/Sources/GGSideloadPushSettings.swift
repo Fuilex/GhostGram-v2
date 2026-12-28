@@ -20,6 +20,7 @@ public enum GGSideloadPushSettings {
     public static let soundEnabled = GGSetting<Bool>("sideloadPush.soundEnabled", default: true)
     public static let includeGroups = GGSetting<Bool>("sideloadPush.includeGroups", default: true)
     public static let includeChannels = GGSetting<Bool>("sideloadPush.includeChannels", default: true)
+    public static let hideNotificationsWarning = GGSetting<Bool>("sideloadPush.hideNotificationsWarning", default: false)
 
     // Mode 2: Telegram Web Push (token_type = 10) -> user's relay -> Bark / ntfy / webhook / APNs.
     public static let webPushEnabled = GGSetting<Bool>("sideloadPush.webPushEnabled", default: false)
@@ -47,6 +48,7 @@ public enum GGSideloadPushSettings {
         let _ = soundEnabled
         let _ = includeGroups
         let _ = includeChannels
+        let _ = hideNotificationsWarning
         let _ = webPushEnabled
         let _ = relayUrl
         let _ = relaySecret

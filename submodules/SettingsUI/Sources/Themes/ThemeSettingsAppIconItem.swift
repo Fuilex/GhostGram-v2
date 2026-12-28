@@ -418,6 +418,14 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                                     name = GGStrings.Interface.Menu.ghostIconName
                                 case "GhostLight":
                                     name = GGStrings.Interface.Menu.ghostLightIconName
+                                case "GhostV2":
+                                    name = "Ghostgram v2"
+                                case "GhostMidnight":
+                                    name = "Midnight"
+                                case "GhostSteel":
+                                    name = "Titanium"
+                                case "GhostBlue":
+                                    name = "Telegram"
                                 default:
                                     name = icon.name
                             }

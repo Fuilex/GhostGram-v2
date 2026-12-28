@@ -270,7 +270,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     
     let notificationsWarning: Bool
     if let settings = data.globalSettings {
-        notificationsWarning = shouldDisplayNotificationsPermissionWarning(status: settings.notificationAuthorizationStatus, suppressed:  settings.notificationWarningSuppressed)
+        notificationsWarning = !UserDefaults.standard.bool(forKey: "gg.sideloadPush.hideNotificationsWarning") && shouldDisplayNotificationsPermissionWarning(status: settings.notificationAuthorizationStatus, suppressed:  settings.notificationWarningSuppressed)
     } else {
         notificationsWarning = false
     }

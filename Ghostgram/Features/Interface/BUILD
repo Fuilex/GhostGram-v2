@@ -67,6 +67,30 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+filegroup(
+    name = "GhostV2AppIcon",
+    srcs = glob(["Assets/AppIcons/GhostV2.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "GhostMidnightAppIcon",
+    srcs = glob(["Assets/AppIcons/GhostMidnight.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "GhostSteelAppIcon",
+    srcs = glob(["Assets/AppIcons/GhostSteel.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "GhostBlueAppIcon",
+    srcs = glob(["Assets/AppIcons/GhostBlue.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
 swift_library(
     name = "GGInterface",
     module_name = "GGInterface",

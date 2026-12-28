@@ -20,6 +20,7 @@ public enum GGSideloadPushModule {
         let initialSuppress = GGSideloadPushSettings.localKeepAlive.value || GGSideloadPushSettings.webPushEnabled.value
         GGLifecycleHooks.setSuppressNativeApsPush(initialSuppress)
         GGEmptyNotifications.suppressGenericFallbacks.set(initialSuppress)
+        UserDefaults.standard.set(GGSideloadPushSettings.hideNotificationsWarning.value, forKey: "gg.sideloadPush.hideNotificationsWarning")
 
         // Keep Postbox & main MTProto active in background when Local Keep-Alive mode is enabled.
         GGLifecycleHooks.keepsBackgroundConnection.register({
@@ -64,6 +65,14 @@ public enum GGSideloadPushModule {
         })
 
         // React to setting toggles immediately.
+        self.settingsDisposables.add(
+            (GGSideloadPushSettings.hideNotificationsWarning.signal
+            |> deliverOnMainQueue).start(next: { hide in
+                UserDefaults.standard.set(hide, forKey: "gg.sideloadPush.hideNotificationsWarning")
+                NotificationCenter.default.post(name: Notification.Name("GGHideNotificationsWarningDidChange"), object: nil)
+            })
+        )
+
         self.settingsDisposables.add(
             (GGSideloadPushSettings.localKeepAlive.signal
             |> deliverOnMainQueue).start(next: { enabled in

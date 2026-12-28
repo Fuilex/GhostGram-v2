@@ -2131,9 +2131,13 @@ ios_application(
     ],
     app_icons = [":GhostgramPrimaryAppIcon"], # GHOST: the ghost is the primary icon
     alternate_icons = [
-        # GHOST: Ghostgram dark and light icons plus all built-in Telegram icons
+        # GHOST: Ghostgram icons plus all built-in Telegram icons
         "//Ghostgram/Features/Interface:GhostAppIcon",
         "//Ghostgram/Features/Interface:GhostLightAppIcon",
+        "//Ghostgram/Features/Interface:GhostV2AppIcon",
+        "//Ghostgram/Features/Interface:GhostMidnightAppIcon",
+        "//Ghostgram/Features/Interface:GhostSteelAppIcon",
+        "//Ghostgram/Features/Interface:GhostBlueAppIcon",
     ] + [":{}".format(name) for name in alternate_icon_folders],
     resources = [
         ":LaunchScreen",

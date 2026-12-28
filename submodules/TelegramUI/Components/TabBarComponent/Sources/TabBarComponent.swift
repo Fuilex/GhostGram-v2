@@ -936,22 +936,25 @@ public final class TabBarComponent: Component {
             let peel = 0.60 * t + 0.40 * ramp(0, 1, t)
             let labelFade = 1 - ramp(0.03, 0.42, t)
             let otherFade = 1 - ramp(0.045, 0.50, t)
-            let selectionFade = 1 - ramp(0.0, 0.16, t)
+            let selectionFade = 1 - ramp(0.0, 0.08, t)
             let selectedIndex = component.items.firstIndex(where: { $0.id == selected })
             let selectedFrame = selectedIndex.flatMap { self.dockFrames.indices.contains($0) ? self.dockFrames[$0] : nil }
             let selection = tabBarLensSelectionFrame(axis: component.axis, barSize: size, selectedItemFrame: selectedFrame, drag: nil)
-            let lensWidth = min(selection.width, max(0, leftWidth - 8))
-            let lensHeight = min(selection.height, max(0, height - 8))
-            // Keep selection pill pinned to its resting tab X (clamped only to capsule width) so it never jumps across tabs.
-            let lensX = max(4, min(leftWidth - lensWidth - 4, selection.minX))
+            // Keep selectionOrigin and selectionSize locked to their resting tab geometry at all times.
+            // Mutating lens bounds/origin while collapsed causes UIKit's _UILiquidLensView to morph/twitch
+            // when expanding back to t == 0. Since selectionFade hides the resting highlight above t == 0.08,
+            // keeping the lens geometry constant eliminates post-expansion pill jitter completely.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             self.liquidLensView.setDockSelectionOpacity(selectionFade)
             self.liquidLensView.frame = frame
             self.liquidLensView.update(size: frame.size, cornerRadius: nil,
-                selectionOrigin: t == 0 ? selection.origin : CGPoint(x: lensX, y: (height - lensHeight) / 2),
-                selectionSize: t == 0 ? selection.size : CGSize(width: lensWidth, height: lensHeight),
+                selectionOrigin: selection.origin,
+                selectionSize: selection.size,
                 inset: 4, isDark: component.theme.overallDarkAppearance, isLifted: false,
                 isCollapsed: false, transition: .immediate)
             self.liquidLensView.resetDockLensMotion()
+            CATransaction.commit()
             self.dockTail.isHidden = t == 0
             self.dockTail.alpha = ramp(0, 0.15, t)
             if t > 0 {

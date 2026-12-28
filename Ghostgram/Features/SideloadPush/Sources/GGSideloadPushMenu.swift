@@ -74,6 +74,26 @@ enum GGSideloadPushMenu {
             title: { GGStrings.SideloadPush.Menu.includeMuted },
             kind: .toggle(.global(GGSideloadPushSettings.includeMuted))
         ))
+        let isCyrillicLocale: () -> Bool = {
+            GGStrings.SideloadPush.Menu.localHeader.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        }
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.hideNotificationsWarning",
+            section: local,
+            order: 350,
+            title: {
+                isCyrillicLocale()
+                    ? "Скрывать предупреждение об уведомлениях"
+                    : "Hide Notifications Warning"
+            },
+            subtitle: {
+                isCyrillicLocale()
+                    ? "Убирает красный восклицательный знак в настройках Telegram, если системные уведомления отключены."
+                    : "Hides the red exclamation badge in Telegram Settings when system notifications are disabled."
+            },
+            kind: .toggle(.global(GGSideloadPushSettings.hideNotificationsWarning)),
+            searchKeywords: { [GGStrings.SideloadPush.Menu.keywords] }
+        ))
         GGMenuRegistry.register(GGMenuRow(
             id: "sideloadPush.testLocal",
             section: local,

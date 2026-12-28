@@ -168,117 +168,75 @@ enum GGNickBadgeArt {
 
     // MARK: - Badges
 
-    /// Premium glossy gradient pill with a crisp 4-point sparkle + bold DEV lettering.
+    /// Authentic native Telegram-style staff/admin DEV badge:
+    /// official Telegram Blue scalloped verified seal + crisp flat tinted DEV tag (zero neon/gloss slop).
     private static func drawDeveloper(height: CGFloat) -> UIImage {
-        let width = (height * 2.38 * 2.0).rounded() / 2.0
-        let canvas = CGSize(width: width, height: height)
-        let inset = max(0.5, height * 0.04)
-        let pillRect = CGRect(x: inset, y: inset, width: width - inset * 2.0, height: height - inset * 2.0)
-        let cornerRadius = pillRect.height * 0.44
-        let pillPath = UIBezierPath(roundedRect: pillRect, cornerRadius: cornerRadius)
+        let tgBlue = UIColor(red: 0.20, green: 0.56, blue: 0.93, alpha: 1.0) // #3390EC native Telegram blue
+        let sealSide = (height * 0.94 * 2.0).rounded() / 2.0
+        let gap = max(2.0, (height * 0.14 * 2.0).rounded() / 2.0)
+
+        let tagHeight = (height * 0.80 * 2.0).rounded() / 2.0
+        let fontSize = tagHeight * 0.62
+        let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: tgBlue,
+            .kern: fontSize * 0.04
+        ]
+        let label = NSAttributedString(string: "DEV", attributes: attrs)
+        let labelSize = label.size()
+        let padX = max(3.5, tagHeight * 0.28)
+        let tagWidth = ((labelSize.width + padX * 2.0) * 2.0).rounded() / 2.0
+
+        let totalWidth = ((sealSide + gap + tagWidth) * 2.0).rounded() / 2.0
+        let canvas = CGSize(width: totalWidth, height: height)
 
         return GGNickBadgeArt.render(size: canvas) { context in
-            let colorSpace = CGColorSpaceCreateDeviceRGB()
-
-            // Subtle outer ambient shadow for separation on both pure light and AMOLED backgrounds.
+            // 1. Native Telegram scalloped verified seal with crisp white checkmark.
+            let sealRect = CGRect(
+                x: 0.0,
+                y: (height - sealSide) * 0.5,
+                width: sealSide,
+                height: sealSide
+            )
             context.saveGState()
-            context.setShadow(offset: CGSize(width: 0.0, height: max(0.5, height * 0.04)), blur: max(1.0, height * 0.08), color: UIColor(white: 0.0, alpha: 0.30).cgColor)
-            context.setFillColor(UIColor(red: 0.31, green: 0.27, blue: 0.90, alpha: 1.0).cgColor)
-            context.addPath(pillPath.cgPath)
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            context.setFillColor(tgBlue.cgColor)
+            context.addPath(GGNickBadgeArt.sealPath(in: sealRect).cgPath)
             context.fillPath()
-            context.restoreGState()
 
-            // Diagonal jewel gradient fill: Indigo -> Electric Violet -> Cyan.
-            context.saveGState()
-            context.addPath(pillPath.cgPath)
-            context.clip()
-            let gradientColors: [CGColor] = [
-                UIColor(red: 0.31, green: 0.27, blue: 0.90, alpha: 1.0).cgColor,
-                UIColor(red: 0.54, green: 0.23, blue: 0.96, alpha: 1.0).cgColor,
-                UIColor(red: 0.06, green: 0.72, blue: 0.88, alpha: 1.0).cgColor
-            ]
-            if let gradient = CGGradient(colorsSpace: colorSpace, colors: gradientColors as CFArray, locations: [0.0, 0.52, 1.0]) {
-                context.drawLinearGradient(
-                    gradient,
-                    start: CGPoint(x: pillRect.minX, y: pillRect.minY),
-                    end: CGPoint(x: pillRect.maxX, y: pillRect.maxY),
-                    options: []
-                )
-            }
-
-            // Soft top glass sheen across the upper half of the pill.
-            let sheenColors: [CGColor] = [
-                UIColor(white: 1.0, alpha: 0.34).cgColor,
-                UIColor(white: 1.0, alpha: 0.0).cgColor
-            ]
-            if let sheen = CGGradient(colorsSpace: colorSpace, colors: sheenColors as CFArray, locations: [0.0, 1.0]) {
-                context.drawLinearGradient(
-                    sheen,
-                    start: CGPoint(x: pillRect.midX, y: pillRect.minY),
-                    end: CGPoint(x: pillRect.midX, y: pillRect.minY + pillRect.height * 0.54),
-                    options: []
-                )
-            }
-            context.restoreGState()
-
-            // Crisp luminous glass rim.
-            context.saveGState()
-            let borderWidth = max(0.65, height * 0.045)
-            let borderPath = UIBezierPath(roundedRect: pillRect.insetBy(dx: borderWidth * 0.5, dy: borderWidth * 0.5), cornerRadius: max(1.0, cornerRadius - borderWidth * 0.5))
-            context.setStrokeColor(UIColor(white: 1.0, alpha: 0.36).cgColor)
-            context.setLineWidth(borderWidth)
-            context.addPath(borderPath.cgPath)
+            // Crisp Telegram checkmark cut out cleanly from the seal.
+            let check = UIBezierPath()
+            check.move(to: CGPoint(x: sealRect.minX + sealRect.width * 0.29, y: sealRect.minY + sealRect.height * 0.52))
+            check.addLine(to: CGPoint(x: sealRect.minX + sealRect.width * 0.44, y: sealRect.minY + sealRect.height * 0.67))
+            check.addLine(to: CGPoint(x: sealRect.minX + sealRect.width * 0.72, y: sealRect.minY + sealRect.height * 0.36))
+            context.setBlendMode(.clear)
+            context.setLineWidth(max(1.4, sealSide * 0.115))
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.addPath(check.cgPath)
             context.strokePath()
+            context.endTransparencyLayer()
             context.restoreGState()
 
-            // Content layout: 4-point sparkle glyph + bold "DEV" centered as a single unit.
-            let fontSize = pillRect.height * 0.57
-            let baseFont = UIFont.systemFont(ofSize: fontSize, weight: .heavy)
-            let font: UIFont
-            if let descriptor = baseFont.fontDescriptor.withDesign(.rounded) {
-                font = UIFont(descriptor: descriptor, size: fontSize)
-            } else {
-                font = baseFont
-            }
-            let textShadow = NSShadow()
-            textShadow.shadowColor = UIColor(white: 0.0, alpha: 0.32)
-            textShadow.shadowOffset = CGSize(width: 0.0, height: max(0.5, height * 0.04))
-            textShadow.shadowBlurRadius = max(0.5, height * 0.05)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: UIColor.white,
-                .kern: fontSize * 0.06,
-                .shadow: textShadow
-            ]
-            let label = NSAttributedString(string: "DEV", attributes: attrs)
-            let labelSize = label.size()
-
-            let starSide = pillRect.height * 0.42
-            let gap = pillRect.height * 0.14
-            let totalWidth = starSide + gap + labelSize.width
-            let startX = pillRect.midX - totalWidth * 0.5
-
-            // 4-point vector sparkle on the left.
-            let starCenter = CGPoint(x: startX + starSide * 0.5, y: pillRect.midY)
-            let rOut = starSide * 0.5
-            let rIn = rOut * 0.28
-            let star = UIBezierPath()
-            star.move(to: CGPoint(x: starCenter.x, y: starCenter.y - rOut))
-            star.addQuadCurve(to: CGPoint(x: starCenter.x + rOut, y: starCenter.y), controlPoint: CGPoint(x: starCenter.x + rIn, y: starCenter.y - rIn))
-            star.addQuadCurve(to: CGPoint(x: starCenter.x, y: starCenter.y + rOut), controlPoint: CGPoint(x: starCenter.x + rIn, y: starCenter.y + rIn))
-            star.addQuadCurve(to: CGPoint(x: starCenter.x - rOut, y: starCenter.y), controlPoint: CGPoint(x: starCenter.x - rIn, y: starCenter.y + rIn))
-            star.addQuadCurve(to: CGPoint(x: starCenter.x, y: starCenter.y - rOut), controlPoint: CGPoint(x: starCenter.x - rIn, y: starCenter.y - rIn))
-            star.close()
+            // 2. Native Telegram admin/role tinted pill with crisp SF Pro Semibold "DEV".
+            let tagRect = CGRect(
+                x: sealSide + gap,
+                y: (height - tagHeight) * 0.5,
+                width: tagWidth,
+                height: tagHeight
+            )
+            let tagRadius = tagHeight * 0.30
+            let tagPath = UIBezierPath(roundedRect: tagRect, cornerRadius: tagRadius)
             context.saveGState()
-            context.setShadow(offset: CGSize(width: 0.0, height: max(0.4, height * 0.03)), blur: max(0.5, height * 0.05), color: UIColor(white: 0.0, alpha: 0.28).cgColor)
-            context.setFillColor(UIColor.white.cgColor)
-            context.addPath(star.cgPath)
+            context.setFillColor(tgBlue.withAlphaComponent(0.16).cgColor)
+            context.addPath(tagPath.cgPath)
             context.fillPath()
             context.restoreGState()
 
             let textOrigin = CGPoint(
-                x: startX + starSide + gap,
-                y: pillRect.midY - labelSize.height * 0.5
+                x: tagRect.midX - labelSize.width * 0.5,
+                y: tagRect.midY - labelSize.height * 0.5
             )
             label.draw(at: textOrigin)
         }

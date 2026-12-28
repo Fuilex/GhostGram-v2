@@ -1362,15 +1362,21 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         UIView.performWithoutAnimation {
+            if !restoreContainerTransform {
+                // Hide the expanded playlist BEFORE removing its mask so it can never flash for 1 frame on close.
+                self.isHidden = true
+                self.containerContainingNode.alpha = 0.0
+                self.contentNode.alpha = 0.0
+                self.controlsNode.alpha = 0.0
+                self.dimNode.alpha = 0.0
+            }
             if self.containerContainingNode.view.mask === self.morphMaskView {
                 self.containerContainingNode.view.mask = nil
             }
             self.containerContainingNode.layer.mask = nil
             self.containerContainingNode.layer.sublayerTransform = CATransform3DIdentity
             self.contentNode.layer.transform = CATransform3DIdentity
-            self.contentNode.alpha = 1.0
             self.controlsNode.layer.transform = CATransform3DIdentity
-            self.controlsNode.alpha = 1.0
             self.morphSheetView?.removeFromSuperview()
             self.barRiderWrap?.removeFromSuperview()
             self.morphSheetView = nil
@@ -1384,6 +1390,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             self.morphStartSheet = nil
             self.morphStartRadius = nil
             if restoreContainerTransform {
+                self.isHidden = false
+                self.containerContainingNode.alpha = 1.0
+                self.contentNode.alpha = 1.0
+                self.controlsNode.alpha = 1.0
                 self.dimNode.alpha = 1.0
                 self.updateContainerContainingNodeTransform(transition: .immediate)
             }
@@ -1437,6 +1447,8 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             self.morphStartRadius = nil
         }
 
+        self.isHidden = false
+        self.containerContainingNode.alpha = 1.0
         let initialRect = opening ? startOriginRect : (self.morphStartSheet ?? target.rect)
         let initialRadius = opening ? cardRadius : (self.morphStartRadius ?? target.radius)
         self.setupMorphHierarchyIfNeeded(opening: opening, startRect: initialRect, startRadius: initialRadius)
@@ -1457,7 +1469,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         }
 
         self.ggSpring = GGSpring1D(position: initialPos, velocity: initialVel, target: targetPos, response: response, damping: damping)
-        self.applyGGSpringProgress(CGFloat(initialPos))
+        self.applyGGSpringProgress(CGFloat(initialPos), opening: opening)
 
         var elapsed: Double = 0.0
         self.ggSpringLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] rawDt in
@@ -1466,20 +1478,18 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             elapsed += min(dt, 0.05)
             spring.step(dt: dt)
             self.ggSpring = spring
-            self.applyGGSpringProgress(CGFloat(spring.position))
+            self.applyGGSpringProgress(CGFloat(spring.position), opening: opening)
 
             if spring.isSettled || elapsed >= 1.35 {
                 self.ggSpringLink?.invalidate()
                 self.ggSpringLink = nil
                 self.ggSpring = nil
-                self.applyGGSpringProgress(CGFloat(targetPos))
+                self.applyGGSpringProgress(CGFloat(targetPos), opening: opening)
                 if opening {
                     self.teardownMorphHierarchy(restoreContainerTransform: true)
                 } else {
                     self.dockSource?.setPlaylistProgress(0.0)
                     self.teardownMorphHierarchy(restoreContainerTransform: false)
-                    self.dimNode.alpha = 0.0
-                    self.contentNode.alpha = 0.0
                 }
                 let done = self.ggSpringCompletion
                 self.ggSpringCompletion = nil
@@ -1488,7 +1498,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         })
     }
 
-    private func applyGGSpringProgress(_ rawP: CGFloat) {
+    private func applyGGSpringProgress(_ rawP: CGFloat, opening: Bool) {
         let full = self.bounds
         guard full.width > 0.0, full.height > 0.0 else {
             return
@@ -1543,9 +1553,12 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         self.dimNode.alpha = p
 
         // 2. Real Liquid Glass card + blooming sheet fill + specular rim
+        // On close, reveal the real dock pill underneath once p <= 0.12 and dissolve the overlay card
+        // cleanly over [0.12 -> 0.0] so removing the overlay controller causes zero visual blink.
+        let closeOverlayAlpha: CGFloat = opening ? 1.0 : GGSpring1D.smoothstep(0.0, 0.12, p)
         if let sheetView = self.morphSheetView {
             sheetView.frame = sheet
-            sheetView.alpha = 1.0
+            sheetView.alpha = closeOverlayAlpha
             let innerBounds = CGRect(origin: .zero, size: sheet.size)
             if let glassContainer = self.morphGlassContainer, let glassView = self.morphGlassView {
                 glassContainer.frame = innerBounds
@@ -1586,6 +1599,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         if let wrap = self.barRiderWrap, let rider = self.barRiderView {
             wrap.frame = sheet
             wrap.layer.cornerRadius = radius
+            wrap.alpha = closeOverlayAlpha
             let riderLift = 2.0 * GGSpring1D.smoothstep(0.0, 0.35, p)
             rider.frame = CGRect(
                 x: (sheet.width - start.width) * 0.5,
@@ -1596,8 +1610,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             rider.alpha = miniAlpha
         }
 
-        // 5. Real Liquid Glass dock pill cross-dissolves seamlessly over [0.0, 0.24]
-        self.dockSource?.setPlaylistProgress(p)
+        // 5. Real Liquid Glass dock pill cross-dissolves seamlessly; on close it reaches full opacity
+        // underneath the overlay before the overlay fades out over [0.12 -> 0.0].
+        let dockProgress = opening ? p : max(0.0, (p - 0.12) / 0.88)
+        self.dockSource?.setPlaylistProgress(dockProgress)
 
         CATransaction.commit()
     }
