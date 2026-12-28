@@ -459,10 +459,10 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         return UIImage(systemName: name, withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
     }
 
-    private static let playIcon = symbolIcon("play.fill", pointSize: 16.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Play", side: 17)
-    private static let pauseIcon = symbolIcon("pause.fill", pointSize: 16.0, weight: .semibold) ?? icon("GlobalMusicPlayer/Pause", side: 17)
-    private static let nextIcon = symbolIcon("forward.fill", pointSize: 15.5, weight: .semibold) ?? icon("GlobalMusicPlayer/Next", side: 18)
-    private static let closeIcon = symbolIcon("xmark", pointSize: 12.5, weight: .semibold) ?? icon("Navigation/Close", side: 14)
+    private static let playIcon = symbolIcon("play.fill", pointSize: 18.5, weight: .bold) ?? icon("GlobalMusicPlayer/Play", side: 19)
+    private static let pauseIcon = symbolIcon("pause.fill", pointSize: 18.5, weight: .bold) ?? icon("GlobalMusicPlayer/Pause", side: 19)
+    private static let nextIcon = symbolIcon("forward.fill", pointSize: 18.0, weight: .bold) ?? icon("GlobalMusicPlayer/Next", side: 20)
+    private static let closeIcon = symbolIcon("xmark", pointSize: 13.5, weight: .semibold) ?? icon("Navigation/Close", side: 14)
 
     private func animateTrackChange() {
         self.outgoingParts.forEach { $0.removeFromSuperview() }
@@ -802,24 +802,23 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         applyArt()
         }
 
-        // Monotonic, non-overlapping button layout (zero spring jitter or icon collision).
-        let btnP = max(0.0, min(1.0, self.buttonProgress))
-        let playW: CGFloat = 34.0
-        let nextW: CGFloat = 34.0
+        // Phase-locked to `squeeze` so Play/Pause never shifts back-and-forth as the pill narrows.
+        let collapseT = max(0.0, min(1.0, squeeze))
+        let playW: CGFloat = 36.0
+        let nextW: CGFloat = 38.0
         let closeW: CGFloat = 28.0
         let btnH: CGFloat = 38.0
         let btnY = floor((pillHeight - btnH) * 0.5)
-        let rightPad: CGFloat = 8.0
+        let rightPad: CGFloat = 10.0
 
-        let secondaryAlpha = 1.0 - GGSpring1D.smoothstep(0.0, 0.42, btnP)
+        let secondaryAlpha = 1.0 - GGSpring1D.smoothstep(0.0, 0.35, collapseT)
         let expandedPlayX = pillWidth - rightPad - closeW - nextW - playW
         let compactPlayX = pillWidth - rightPad - playW
-        let playSlide = GGSpring1D.smoothstep(0.10, 0.90, btnP)
-        let playX = expandedPlayX + (compactPlayX - expandedPlayX) * playSlide
+        let playX = expandedPlayX + (compactPlayX - expandedPlayX) * collapseT
 
         self.playButton.frame = CGRect(x: playX, y: btnY, width: playW, height: btnH)
-        self.nextButton.frame = CGRect(x: playX + playW, y: btnY, width: nextW, height: btnH)
-        self.closeButton.frame = CGRect(x: playX + playW + nextW, y: btnY, width: closeW, height: btnH)
+        self.nextButton.frame = CGRect(x: pillWidth - rightPad - closeW - nextW, y: btnY, width: nextW, height: btnH)
+        self.closeButton.frame = CGRect(x: pillWidth - rightPad - closeW, y: btnY, width: closeW, height: btnH)
         self.nextButton.alpha = secondaryAlpha
         self.closeButton.alpha = secondaryAlpha
         self.nextButton.isUserInteractionEnabled = secondaryAlpha > 0.5

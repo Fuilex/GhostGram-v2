@@ -186,17 +186,17 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         self.dockArtist.lineBreakMode = .byTruncatingTail
         self.dockPillClip.addSubview(self.dockArtist)
 
-        let playSym = UIImage.SymbolConfiguration(pointSize: 16.0, weight: .semibold)
+        let playSym = UIImage.SymbolConfiguration(pointSize: 18.5, weight: .bold)
         self.dockPlayIcon.contentMode = .center
         self.dockPlayIcon.image = UIImage(systemName: "pause.fill", withConfiguration: playSym)
         self.dockPillClip.addSubview(self.dockPlayIcon)
 
-        let nextSym = UIImage.SymbolConfiguration(pointSize: 15.5, weight: .semibold)
+        let nextSym = UIImage.SymbolConfiguration(pointSize: 18.0, weight: .bold)
         self.dockNextIcon.contentMode = .center
         self.dockNextIcon.image = UIImage(systemName: "forward.fill", withConfiguration: nextSym)
         self.dockPillClip.addSubview(self.dockNextIcon)
 
-        let closeSym = UIImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold)
+        let closeSym = UIImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
         self.dockCloseIcon.contentMode = .center
         self.dockCloseIcon.image = UIImage(systemName: "xmark", withConfiguration: closeSym)
         self.dockPillClip.addSubview(self.dockCloseIcon)
@@ -388,23 +388,22 @@ final class GGTabBarPreviewView: UIView, GGMenuPreviewView {
         self.dockArtBox.frame = artFrame
         self.dockArtIcon.frame = CGRect(origin: .zero, size: artFrame.size)
 
-        let btnP = max(0.0, min(1.0, self.buttonProgress))
+        let collapseT = max(0.0, min(1.0, squeeze))
         let playW: CGFloat = 36.0
-        let nextW: CGFloat = 36.0
-        let closeW: CGFloat = 30.0
+        let nextW: CGFloat = 38.0
+        let closeW: CGFloat = 28.0
         let btnH: CGFloat = 38.0
         let btnY = floor((pillHeight - btnH) * 0.5)
-        let rightPad: CGFloat = 8.0
+        let rightPad: CGFloat = 10.0
 
-        let secondaryAlpha = 1.0 - CGFloat(GGTabBarPreviewView.dockRamp(0.0, 0.42, Double(btnP)))
+        let secondaryAlpha = 1.0 - CGFloat(GGTabBarPreviewView.dockRamp(0.0, 0.35, Double(collapseT)))
         let expandedPlayX = pillWidth - rightPad - closeW - nextW - playW
         let compactPlayX = pillWidth - rightPad - playW
-        let playSlide = CGFloat(GGTabBarPreviewView.dockRamp(0.10, 0.90, Double(btnP)))
-        let playX = expandedPlayX + (compactPlayX - expandedPlayX) * playSlide
+        let playX = expandedPlayX + (compactPlayX - expandedPlayX) * collapseT
 
         self.dockPlayIcon.frame = CGRect(x: playX, y: btnY, width: playW, height: btnH)
-        self.dockNextIcon.frame = CGRect(x: playX + playW, y: btnY, width: nextW, height: btnH)
-        self.dockCloseIcon.frame = CGRect(x: playX + playW + nextW, y: btnY, width: closeW, height: btnH)
+        self.dockNextIcon.frame = CGRect(x: pillWidth - rightPad - closeW - nextW, y: btnY, width: nextW, height: btnH)
+        self.dockCloseIcon.frame = CGRect(x: pillWidth - rightPad - closeW, y: btnY, width: closeW, height: btnH)
         self.dockNextIcon.alpha = secondaryAlpha
         self.dockCloseIcon.alpha = secondaryAlpha
 
