@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import AsyncDisplayKit
+import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
 import AccountContext
@@ -11,13 +12,63 @@ import ComponentFlow
 import GlassBackgroundComponent
 import GGCore
 
-/// Apple Liquid Glass developer card shown when tapping the verified developer badge.
-/// One unified Liquid Glass surface with balanced proportions: avatar + verified seal,
-/// developer title + v2 tag, GitHub profile, GhostGram v2 repo, and direct Telegram contact.
-final class GGDeveloperBadgeModalController: UIViewController {
+/// Native UIKit spring transition animator for the developer Liquid Glass card (zero delay on tap).
+private final class GGDeveloperCardTransitionAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    let isPresenting: Bool
+
+    init(isPresenting: Bool) {
+        self.isPresenting = isPresenting
+        super.init()
+    }
+
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
+        return self.isPresenting ? 0.42 : 0.22
+    }
+
+    func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
+        let container = transitionContext.containerView
+        if self.isPresenting {
+            guard let toVC = transitionContext.viewController(forKey: .to) as? GGDeveloperBadgeModalController else {
+                transitionContext.completeTransition(false)
+                return
+            }
+            let toView = toVC.view!
+            toView.frame = container.bounds
+            container.addSubview(toView)
+            toView.layoutIfNeeded()
+
+            toVC.prepareForPresentTransition()
+            let animator = UIViewPropertyAnimator(duration: 0.42, dampingRatio: 0.78) {
+                toVC.applyPresentedTransitionState()
+            }
+            animator.addCompletion { _ in
+                transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
+            }
+            animator.startAnimation()
+        } else {
+            guard let fromVC = transitionContext.viewController(forKey: .from) as? GGDeveloperBadgeModalController else {
+                transitionContext.completeTransition(false)
+                return
+            }
+            let animator = UIViewPropertyAnimator(duration: 0.22, curve: .easeIn) {
+                fromVC.applyDismissedTransitionState()
+            }
+            animator.addCompletion { _ in
+                fromVC.view.removeFromSuperview()
+                transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
+            }
+            animator.startAnimation()
+        }
+    }
+}
+
+/// Apple Liquid Glass developer card shown when tapping the verified developer checkmark.
+/// Uses a custom UIKit spring transition so the card appears immediately with zero delay.
+final class GGDeveloperBadgeModalController: UIViewController, UIViewControllerTransitioningDelegate {
     private let context: AccountContext
-    private let peer: EnginePeer?
+    private let peerId: EnginePeer.Id
     private let presentationData: PresentationData
+    private var peerDisposable: Disposable?
 
     private let dimView = UIView()
     private let cardHost = UIView()
@@ -31,30 +82,65 @@ final class GGDeveloperBadgeModalController: UIViewController {
 
     private let nameRow = UIView()
     private let nameLabel = UILabel()
-    private let v2Pill = UIView()
-    private let v2Label = UILabel()
+    private let devPill = UIView()
+    private let devLabel = UILabel()
 
     private let roleLabel = UILabel()
     private let metaLabel = UILabel()
 
     private let githubButton = UIButton(type: .system)
     private let repoButton = UIButton(type: .system)
-    private let messageButton = UIButton(type: .system)
 
-    private var didAnimateIn = false
-
-    init(context: AccountContext, peer: EnginePeer?, presentationData: PresentationData) {
+    init(context: AccountContext, peerId: EnginePeer.Id, presentationData: PresentationData) {
         self.context = context
-        self.peer = peer
+        self.peerId = peerId
         self.presentationData = presentationData
         super.init(nibName: nil, bundle: nil)
-        self.modalPresentationStyle = .overFullScreen
-        self.modalTransitionStyle = .crossDissolve
+        self.modalPresentationStyle = .custom
+        self.transitioningDelegate = self
     }
 
     required init?(coder: NSCoder) {
         preconditionFailure()
     }
+
+    deinit {
+        self.peerDisposable?.dispose()
+    }
+
+    // MARK: - UIViewControllerTransitioningDelegate
+
+    func animationController(forPresented presented: UIViewController, presenting: UIViewController, source: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        return GGDeveloperCardTransitionAnimator(isPresenting: true)
+    }
+
+    func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        return GGDeveloperCardTransitionAnimator(isPresenting: false)
+    }
+
+    // MARK: - Transition Hooks
+
+    func prepareForPresentTransition() {
+        let feedback = UIImpactFeedbackGenerator(style: .light)
+        feedback.impactOccurred()
+        self.dimView.alpha = 0.0
+        self.cardHost.alpha = 0.0
+        self.cardHost.transform = CGAffineTransform(translationX: 0.0, y: 16.0).scaledBy(x: 0.88, y: 0.88)
+    }
+
+    func applyPresentedTransitionState() {
+        self.dimView.alpha = 1.0
+        self.cardHost.alpha = 1.0
+        self.cardHost.transform = .identity
+    }
+
+    func applyDismissedTransitionState() {
+        self.dimView.alpha = 0.0
+        self.cardHost.alpha = 0.0
+        self.cardHost.transform = CGAffineTransform(translationX: 0.0, y: 12.0).scaledBy(x: 0.92, y: 0.92)
+    }
+
+    // MARK: - Lifecycle
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -69,13 +155,11 @@ final class GGDeveloperBadgeModalController: UIViewController {
         let tgBlue = UIColor(red: 0.20, green: 0.56, blue: 0.93, alpha: 1.0)
 
         self.dimView.backgroundColor = UIColor(white: 0.0, alpha: isDark ? 0.46 : 0.30)
-        self.dimView.alpha = 0.0
         let dismissTap = UITapGestureRecognizer(target: self, action: #selector(self.dismissAnimated))
         self.dimView.addGestureRecognizer(dismissTap)
         self.view.addSubview(self.dimView)
 
         self.cardHost.backgroundColor = .clear
-        self.cardHost.alpha = 0.0
         self.cardHost.layer.shadowColor = UIColor.black.cgColor
         self.cardHost.layer.shadowOpacity = isDark ? 0.36 : 0.18
         self.cardHost.layer.shadowRadius = 28.0
@@ -102,9 +186,6 @@ final class GGDeveloperBadgeModalController: UIViewController {
 
         self.avatarNode.frame = CGRect(origin: .zero, size: CGSize(width: 84.0, height: 84.0))
         self.avatarNode.updateSize(size: CGSize(width: 84.0, height: 84.0))
-        if let peer = self.peer {
-            self.avatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 84.0, height: 84.0))
-        }
         self.avatarShadowHost.addSubview(self.avatarNode.view)
 
         let devBadge = GGNickBadge(kind: .developer, imageId: nil, tinted: false, colorRGB: 0x3390EC, text: nil)
@@ -112,23 +193,21 @@ final class GGDeveloperBadgeModalController: UIViewController {
         self.verifiedSealView.contentMode = .scaleAspectFit
         self.cardHost.addSubview(self.verifiedSealView)
 
-        let displayName = self.peer?.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        self.nameLabel.text = (displayName?.isEmpty == false) ? displayName : "Fuilex"
+        self.nameLabel.text = "Fuilex"
         self.nameLabel.font = UIFont.systemFont(ofSize: 21.0, weight: .bold)
         self.nameLabel.textColor = primaryText
         self.nameRow.addSubview(self.nameLabel)
 
-        self.v2Pill.backgroundColor = tgBlue.withAlphaComponent(isDark ? 0.22 : 0.14)
-        self.v2Pill.layer.cornerRadius = 7.0
-        self.v2Pill.layer.cornerCurve = .continuous
-        self.nameRow.addSubview(self.v2Pill)
+        self.devPill.backgroundColor = tgBlue.withAlphaComponent(isDark ? 0.22 : 0.14)
+        self.devPill.layer.cornerRadius = 7.0
+        self.devPill.layer.cornerCurve = .continuous
+        self.nameRow.addSubview(self.devPill)
 
-        self.v2Label.text = "v2"
-        self.v2Label.font = UIFont.systemFont(ofSize: 12.0, weight: .bold)
-        self.v2Label.textColor = tgBlue
-        self.v2Label.textAlignment = .center
-        self.v2Pill.addSubview(self.v2Label)
+        self.devLabel.text = "DEV"
+        self.devLabel.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+        self.devLabel.textColor = tgBlue
+        self.devLabel.textAlignment = .center
+        self.devPill.addSubview(self.devLabel)
         self.cardHost.addSubview(self.nameRow)
 
         self.roleLabel.text = isCyrillic ? "Разработчик Ghostgram v2" : "Ghostgram v2 Developer"
@@ -143,7 +222,7 @@ final class GGDeveloperBadgeModalController: UIViewController {
         self.metaLabel.textAlignment = .center
         self.cardHost.addSubview(self.metaLabel)
 
-        self.configureSecondaryButton(
+        self.configureActionButton(
             self.githubButton,
             title: "GitHub",
             image: GGDeveloperBadgeModalController.makeGitHubIcon(side: 17.0, color: primaryText),
@@ -154,7 +233,7 @@ final class GGDeveloperBadgeModalController: UIViewController {
         self.cardHost.addSubview(self.githubButton)
 
         let codeCfg = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)
-        self.configureSecondaryButton(
+        self.configureActionButton(
             self.repoButton,
             title: isCyrillic ? "Проект v2" : "GhostGram v2",
             image: UIImage(systemName: "chevron.left.forwardslash.chevron.right", withConfiguration: codeCfg),
@@ -164,21 +243,19 @@ final class GGDeveloperBadgeModalController: UIViewController {
         self.repoButton.addTarget(self, action: #selector(self.openRepo), for: .touchUpInside)
         self.cardHost.addSubview(self.repoButton)
 
-        let msgCfg = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)
-        var primaryConfig = UIButton.Configuration.filled()
-        primaryConfig.baseBackgroundColor = tgBlue
-        primaryConfig.baseForegroundColor = .white
-        primaryConfig.image = UIImage(systemName: "paperplane.fill", withConfiguration: msgCfg)
-        primaryConfig.imagePadding = 8.0
-        primaryConfig.cornerStyle = .fixed
-        primaryConfig.background.cornerRadius = 15.0
-        var primaryAttr = AttributedString(isCyrillic ? "Написать в Telegram" : "Message on Telegram")
-        primaryAttr.font = UIFont.systemFont(ofSize: 15.0, weight: .semibold)
-        primaryConfig.attributedTitle = primaryAttr
-        self.messageButton.configuration = primaryConfig
-        self.messageButton.addTarget(self, action: #selector(self.openTelegram), for: .touchUpInside)
-        self.addSpringTouch(to: self.messageButton)
-        self.cardHost.addSubview(self.messageButton)
+        self.peerDisposable = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.peerId))
+        |> deliverOnMainQueue).start(next: { [weak self] peer in
+            guard let self, let peer else {
+                return
+            }
+            self.avatarNode.setPeer(context: self.context, theme: self.presentationData.theme, peer: peer, displayDimensions: CGSize(width: 84.0, height: 84.0))
+            let displayName = peer.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !displayName.isEmpty {
+                self.nameLabel.text = displayName
+                self.view.setNeedsLayout()
+            }
+        })
     }
 
     override func viewDidLayoutSubviews() {
@@ -188,7 +265,7 @@ final class GGDeveloperBadgeModalController: UIViewController {
 
         let isDark = self.presentationData.theme.overallDarkAppearance
         let cardWidth = min(334.0, bounds.width - 40.0)
-        let cardHeight: CGFloat = 330.0
+        let cardHeight: CGFloat = 274.0
         let cardFrame = CGRect(
             x: floor((bounds.width - cardWidth) * 0.5),
             y: floor((bounds.height - cardHeight) * 0.5),
@@ -223,17 +300,17 @@ final class GGDeveloperBadgeModalController: UIViewController {
             height: sealSide
         )
 
-        // Centered name + v2 pill lockup
-        let nameSize = self.nameLabel.sizeThatFits(CGSize(width: cardWidth - 96.0, height: 28.0))
-        let pillW: CGFloat = 28.0
+        // Centered name + DEV pill lockup
+        let nameSize = self.nameLabel.sizeThatFits(CGSize(width: cardWidth - 108.0, height: 28.0))
+        let pillW: CGFloat = 38.0
         let pillH: CGFloat = 20.0
         let gap: CGFloat = 7.0
         let rowW = ceil(nameSize.width) + gap + pillW
         let rowH = max(ceil(nameSize.height), pillH)
         self.nameRow.frame = CGRect(x: floor((cardWidth - rowW) * 0.5), y: self.avatarShadowHost.frame.maxY + 14.0, width: rowW, height: rowH)
         self.nameLabel.frame = CGRect(x: 0.0, y: floor((rowH - ceil(nameSize.height)) * 0.5), width: ceil(nameSize.width), height: ceil(nameSize.height))
-        self.v2Pill.frame = CGRect(x: self.nameLabel.frame.maxX + gap, y: floor((rowH - pillH) * 0.5) + 1.0, width: pillW, height: pillH)
-        self.v2Label.frame = self.v2Pill.bounds
+        self.devPill.frame = CGRect(x: self.nameLabel.frame.maxX + gap, y: floor((rowH - pillH) * 0.5) + 1.0, width: pillW, height: pillH)
+        self.devLabel.frame = self.devPill.bounds
 
         self.roleLabel.frame = CGRect(x: 20.0, y: self.nameRow.frame.maxY + 6.0, width: cardWidth - 40.0, height: 20.0)
         self.metaLabel.frame = CGRect(x: 20.0, y: self.roleLabel.frame.maxY + 3.0, width: cardWidth - 40.0, height: 17.0)
@@ -242,33 +319,12 @@ final class GGDeveloperBadgeModalController: UIViewController {
         let btnSpacing: CGFloat = 10.0
         let rowTop = self.metaLabel.frame.maxY + 22.0
         let halfW = floor((cardWidth - pad * 2.0 - btnSpacing) * 0.5)
-        let secH: CGFloat = 44.0
-        self.githubButton.frame = CGRect(x: pad, y: rowTop, width: halfW, height: secH)
-        self.repoButton.frame = CGRect(x: pad + halfW + btnSpacing, y: rowTop, width: cardWidth - pad * 2.0 - halfW - btnSpacing, height: secH)
-
-        self.messageButton.frame = CGRect(x: pad, y: self.githubButton.frame.maxY + 10.0, width: cardWidth - pad * 2.0, height: 46.0)
+        let btnH: CGFloat = 44.0
+        self.githubButton.frame = CGRect(x: pad, y: rowTop, width: halfW, height: btnH)
+        self.repoButton.frame = CGRect(x: pad + halfW + btnSpacing, y: rowTop, width: cardWidth - pad * 2.0 - halfW - btnSpacing, height: btnH)
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        guard !self.didAnimateIn else {
-            return
-        }
-        self.didAnimateIn = true
-        let feedback = UIImpactFeedbackGenerator(style: .light)
-        feedback.impactOccurred()
-
-        self.cardHost.transform = CGAffineTransform(translationX: 0.0, y: 18.0).scaledBy(x: 0.88, y: 0.88)
-        UIView.animate(withDuration: 0.24, delay: 0.0, options: [.curveEaseOut], animations: {
-            self.dimView.alpha = 1.0
-        })
-        UIView.animate(withDuration: 0.44, delay: 0.0, usingSpringWithDamping: 0.76, initialSpringVelocity: 0.6, options: [.allowUserInteraction], animations: {
-            self.cardHost.alpha = 1.0
-            self.cardHost.transform = .identity
-        })
-    }
-
-    private func configureSecondaryButton(_ button: UIButton, title: String, image: UIImage?, tint: UIColor, background: UIColor) {
+    private func configureActionButton(_ button: UIButton, title: String, image: UIImage?, tint: UIColor, background: UIColor) {
         var config = UIButton.Configuration.filled()
         config.baseBackgroundColor = background
         config.baseForegroundColor = tint
@@ -308,28 +364,14 @@ final class GGDeveloperBadgeModalController: UIViewController {
         self.dismissThenOpen("https://github.com/Fuilex/GhostGram-v2")
     }
 
-    @objc private func openTelegram() {
-        self.dismissThenOpen("https://t.me/frayserboy1")
-    }
-
     private func dismissThenOpen(_ url: String) {
-        self.animateOut { [weak self] in
+        self.dismiss(animated: true) { [weak self] in
             self?.context.sharedContext.applicationBindings.openUrl(url)
         }
     }
 
     @objc private func dismissAnimated() {
-        self.animateOut(completion: nil)
-    }
-
-    private func animateOut(completion: (() -> Void)?) {
-        UIView.animate(withDuration: 0.22, delay: 0.0, options: [.curveEaseIn], animations: {
-            self.dimView.alpha = 0.0
-            self.cardHost.alpha = 0.0
-            self.cardHost.transform = CGAffineTransform(translationX: 0.0, y: 12.0).scaledBy(x: 0.92, y: 0.92)
-        }, completion: { _ in
-            self.dismiss(animated: false, completion: completion)
-        })
+        self.dismiss(animated: true, completion: nil)
     }
 
     /// Clean vector GitHub mark silhouette rendered at screen scale.
@@ -342,7 +384,6 @@ final class GGDeveloperBadgeModalController: UIViewController {
             let s = side / 24.0
             cg.scaleBy(x: s, y: s)
             cg.setFillColor(color.cgColor)
-            // Classic Octocat silhouette inside 24x24 viewBox
             let p = UIBezierPath()
             p.move(to: CGPoint(x: 12.0, y: 1.5))
             p.addCurve(to: CGPoint(x: 1.5, y: 12.25), controlPoint1: CGPoint(x: 6.2, y: 1.5), controlPoint2: CGPoint(x: 1.5, y: 6.3))

@@ -21,6 +21,7 @@ import PhotoResources
 import InstantPageUI
 import GGCore
 import GGAppearanceSettings
+import GGAppearance
 
 final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestureRecognizerDelegate {
     let ready = Promise<Bool>()
@@ -1029,7 +1030,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         
         insets.top = max(0.0, listNodeSize.height - floor(62.0 * 3.5))
         
-        let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && GGDockSettings.playlistSize.value == "standard"
+        let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && !GGPlaylistSettings.isAppleMusicPlaylistEnabled && GGDockSettings.playlistSize.value == "standard"
         var itemOffsetInsets = insets
         if useStandardFullSize || (self.playlistLocation as? PeerMessagesPlaylistLocation).flatMap({ location -> Bool in
             if case let .savedMusic(_, _, canReorder) = location { return canReorder }
@@ -1248,7 +1249,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         let sheetTop: CGFloat
         if self.historyFrameNode.frame.height > 0.0 && self.historyFrameNode.frame.minY < full.height - 80.0 {
             sheetTop = max(0.0, min(self.historyFrameNode.frame.minY, self.controlsNode.frame.minY))
-        } else if GGDockSettings.dockMiniPlayer.value && GGDockSettings.playlistSize.value == "standard" {
+        } else if GGDockSettings.dockMiniPlayer.value && !GGPlaylistSettings.isAppleMusicPlaylistEnabled && GGDockSettings.playlistSize.value == "standard" {
             sheetTop = layoutTopInset
         } else {
             sheetTop = max(layoutTopInset, full.height * 0.35)
@@ -1816,7 +1817,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             
             insets.top = max(0.0, listNodeSize.height - floor(62.0 * 3.5))
             
-            let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && GGDockSettings.playlistSize.value == "standard"
+            let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && !GGPlaylistSettings.isAppleMusicPlaylistEnabled && GGDockSettings.playlistSize.value == "standard"
             var itemOffsetInsets = insets
             if useStandardFullSize || (self.playlistLocation as? PeerMessagesPlaylistLocation).flatMap({ location -> Bool in
                 if case let .savedMusic(_, _, canReorder) = location { return canReorder }
@@ -1920,7 +1921,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
                 
                 insets.top = max(0.0, listNodeSize.height - floor(62.0 * 3.5))
                 
-                let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && GGDockSettings.playlistSize.value == "standard"
+                let useStandardFullSize = GGDockSettings.dockMiniPlayer.value && !GGPlaylistSettings.isAppleMusicPlaylistEnabled && GGDockSettings.playlistSize.value == "standard"
                 var itemOffsetInsets = insets
                 if useStandardFullSize || (self.playlistLocation as? PeerMessagesPlaylistLocation).flatMap({ location -> Bool in
                     if case let .savedMusic(_, _, canReorder) = location { return canReorder }

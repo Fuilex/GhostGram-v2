@@ -759,15 +759,6 @@ enum GGAppearanceMenu {
             }
         ))
         GGMenuRegistry.register(GGMenuRow(
-            id: "appearance.playlist.preview",
-            section: GGAppearanceMenu.playlistRedesign,
-            order: 100,
-            title: { "" },
-            kind: .preview(.custom(height: GGPlaylistRedesignPreviewView.height, make: { _ in
-                return GGPlaylistRedesignPreviewView(frame: CGRect())
-            }))
-        ))
-        GGMenuRegistry.register(GGMenuRow(
             id: "appearance.playlist.appleMusicRedesign",
             section: GGAppearanceMenu.playlistRedesign,
             order: 200,

@@ -32,6 +32,25 @@ import GGAppearance
 /// - Bottom Liquid Glass Mini-Player + Dock Bar stay visible inside the playlist and smoothly
 ///   collapse on downward scroll, matching Apple Music.
 final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
+    enum Source {
+        case savedMusic(peerId: EnginePeer.Id, context: ProfileSavedMusicContext)
+        case chat(chatLocation: ChatLocation, peerId: EnginePeer.Id)
+
+        var peerId: EnginePeer.Id {
+            switch self {
+            case let .savedMusic(peerId, _):
+                return peerId
+            case let .chat(_, peerId):
+                return peerId
+            }
+        }
+    }
+
+    private struct TrackEntry {
+        let file: TelegramMediaFile
+        let message: Message?
+    }
+
     private enum SortMode: Int {
         case original = 0
         case title = 1
@@ -41,27 +60,30 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
     private let context: AccountContext
     private let peerId: EnginePeer.Id
-    private let savedMusicContext: ProfileSavedMusicContext
+    private let savedMusicContext: ProfileSavedMusicContext?
+    private let chatLocationSource: ChatLocation?
     private let initialOrder: MusicPlaybackSettingsOrder
     private weak var parentNav: NavigationController?
 
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
     private var savedMusicDisposable: Disposable?
+    private var chatMusicDisposable: Disposable?
     private var peerDisposable: Disposable?
     private var heroImageDisposable: Disposable?
     private var mediaStateDisposable: Disposable?
     private var offlineObserver: NSObjectProtocol?
 
     private var peer: EnginePeer?
-    private var allFiles: [TelegramMediaFile] = []
-    private var displayedFiles: [TelegramMediaFile] = []
+    private var allEntries: [TrackEntry] = []
+    private var displayedEntries: [TrackEntry] = []
     private var totalCount: Int32?
     private var canLoadMore: Bool = true
     private var sortMode: SortMode = .original
     private var searchQuery: String = ""
 
     private var currentPlayingFileId: Int64?
+    private var currentPlayingMessageId: EngineMessage.Id?
     private var isCurrentlyPlaying: Bool = false
     private var currentPlaybackState: (Account, SharedMediaPlayerItemPlaybackState, MediaManagerPlayerType)?
     private var isDownloadingAll: Bool = false
@@ -147,20 +169,30 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         return self.peerId == self.context.account.peerId
     }
 
+    private var canAddTracks: Bool {
+        return self.isOwnPlaylist && self.savedMusicContext != nil
+    }
+
     private var isCyrillic: Bool {
         return GGStrings.Appearance.Profile.musicDisplay.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
     }
 
     init(
         context: AccountContext,
-        peerId: EnginePeer.Id,
-        savedMusicContext: ProfileSavedMusicContext,
+        source: Source,
         initialOrder: MusicPlaybackSettingsOrder,
         parentNavigationController: NavigationController?
     ) {
         self.context = context
-        self.peerId = peerId
-        self.savedMusicContext = savedMusicContext
+        self.peerId = source.peerId
+        switch source {
+        case let .savedMusic(_, ctx):
+            self.savedMusicContext = ctx
+            self.chatLocationSource = nil
+        case let .chat(loc, _):
+            self.savedMusicContext = nil
+            self.chatLocationSource = loc
+        }
         self.initialOrder = initialOrder
         self.parentNav = parentNavigationController
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -177,6 +209,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     deinit {
         self.presentationDataDisposable?.dispose()
         self.savedMusicDisposable?.dispose()
+        self.chatMusicDisposable?.dispose()
         self.peerDisposable?.dispose()
         self.heroImageDisposable?.dispose()
         self.mediaStateDisposable?.dispose()
@@ -330,7 +363,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.topGlassContainer.isUserInteractionEnabled = false
         root.addSubview(self.topGlassContainer)
         self.topGlassContainer.contentView.addSubview(self.backGlassView)
-        if self.isOwnPlaylist {
+        if self.canAddTracks {
             self.topGlassContainer.contentView.addSubview(self.addGlassView)
         }
         self.topGlassContainer.contentView.addSubview(self.moreGlassView)
@@ -341,7 +374,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.addSpringTouch(to: self.backButton)
         root.addSubview(self.backButton)
 
-        if self.isOwnPlaylist {
+        if self.canAddTracks {
             self.addButton.setImage(UIImage(systemName: "plus", withConfiguration: navCfg), for: .normal)
             self.addButton.addTarget(self, action: #selector(self.addTrackTapped), for: .touchUpInside)
             self.addSpringTouch(to: self.addButton)
@@ -449,20 +482,45 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.updatePeerHeader()
         })
 
-        self.savedMusicDisposable = (self.savedMusicContext.state
-        |> deliverOnMainQueue).start(next: { [weak self] state in
-            guard let self else {
-                return
-            }
-            self.allFiles = state.files
-            self.totalCount = state.count
-            if case let .ready(more) = state.dataState {
-                self.canLoadMore = more
-            } else {
-                self.canLoadMore = false
-            }
-            self.rebuildDisplayedFiles()
-        })
+        if let savedMusicContext = self.savedMusicContext {
+            self.savedMusicDisposable = (savedMusicContext.state
+            |> deliverOnMainQueue).start(next: { [weak self] state in
+                guard let self else {
+                    return
+                }
+                self.allEntries = state.files.map { TrackEntry(file: $0, message: nil) }
+                self.totalCount = state.count
+                if case let .ready(more) = state.dataState {
+                    self.canLoadMore = more
+                } else {
+                    self.canLoadMore = false
+                }
+                self.rebuildDisplayedFiles()
+            })
+        } else {
+            self.canLoadMore = false
+            let searchSignal = self.context.engine.messages.searchMessages(
+                location: .peer(peerId: self.peerId, fromId: nil, tags: .music, reactions: nil, threadId: nil, minDate: nil, maxDate: nil),
+                query: "",
+                state: nil,
+                limit: 120
+            )
+            self.chatMusicDisposable = (searchSignal
+            |> deliverOnMainQueue).start(next: { [weak self] result, _ in
+                guard let self else {
+                    return
+                }
+                var entries: [TrackEntry] = []
+                for msg in result.messages {
+                    if let file = msg.media.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isMusic }) ?? msg.media.compactMap({ $0 as? TelegramMediaFile }).first {
+                        entries.append(TrackEntry(file: file, message: msg))
+                    }
+                }
+                self.allEntries = entries
+                self.totalCount = max(Int32(entries.count), result.totalCount)
+                self.rebuildDisplayedFiles()
+            })
+        }
 
         self.mediaStateDisposable = (self.context.sharedContext.mediaManager.globalMediaPlayerState
         |> deliverOnMainQueue).start(next: { [weak self] value in
@@ -475,6 +533,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             } else {
                 self.currentPlaybackState = nil
                 self.currentPlayingFileId = nil
+                self.currentPlayingMessageId = nil
                 self.isCurrentlyPlaying = false
                 self.updateMiniPlayerVisibility()
                 self.tableView.reloadData()
@@ -566,11 +625,11 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     private func rebuildDisplayedFiles() {
-        var list = self.allFiles
+        var list = self.allEntries
         let query = self.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !query.isEmpty {
-            list = list.filter { file in
-                let meta = GGOfflineMusicStore.extractMetadata(file)
+            list = list.filter { entry in
+                let meta = GGOfflineMusicStore.extractMetadata(entry.file)
                 return meta.title.lowercased().contains(query) || meta.artist.lowercased().contains(query)
             }
         }
@@ -578,20 +637,20 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         case .original:
             break
         case .title:
-            list.sort { GGOfflineMusicStore.extractMetadata($0).title.localizedCaseInsensitiveCompare(GGOfflineMusicStore.extractMetadata($1).title) == .orderedAscending }
+            list.sort { GGOfflineMusicStore.extractMetadata($0.file).title.localizedCaseInsensitiveCompare(GGOfflineMusicStore.extractMetadata($1.file).title) == .orderedAscending }
         case .artist:
-            list.sort { GGOfflineMusicStore.extractMetadata($0).artist.localizedCaseInsensitiveCompare(GGOfflineMusicStore.extractMetadata($1).artist) == .orderedAscending }
+            list.sort { GGOfflineMusicStore.extractMetadata($0.file).artist.localizedCaseInsensitiveCompare(GGOfflineMusicStore.extractMetadata($1.file).artist) == .orderedAscending }
         case .downloadedFirst:
             list.sort {
-                let d0 = GGOfflineMusicStore.shared.isDownloaded(fileId: $0.fileId.id)
-                let d1 = GGOfflineMusicStore.shared.isDownloaded(fileId: $1.fileId.id)
+                let d0 = GGOfflineMusicStore.shared.isDownloaded(fileId: $0.file.fileId.id)
+                let d1 = GGOfflineMusicStore.shared.isDownloaded(fileId: $1.file.fileId.id)
                 return d0 && !d1
             }
         }
-        self.displayedFiles = list
+        self.displayedEntries = list
 
-        let count = Int(self.totalCount ?? Int32(self.allFiles.count))
-        let totalSecs = self.allFiles.reduce(0) { $0 + GGOfflineMusicStore.extractMetadata($1).duration }
+        let count = Int(self.totalCount ?? Int32(self.allEntries.count))
+        let totalSecs = self.allEntries.reduce(0) { $0 + GGOfflineMusicStore.extractMetadata($1.file).duration }
         let hours = totalSecs / 3600
         let mins = (totalSecs % 3600) / 60
         let durationText: String
@@ -619,7 +678,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.downloadRingLayer.strokeEnd = max(0.05, self.downloadProgress)
         } else {
             self.downloadRingLayer.isHidden = true
-            let allDownloaded = !self.allFiles.isEmpty && self.allFiles.allSatisfy { GGOfflineMusicStore.shared.isDownloaded(fileId: $0.fileId.id) }
+            let allDownloaded = !self.allEntries.isEmpty && self.allEntries.allSatisfy { GGOfflineMusicStore.shared.isDownloaded(fileId: $0.file.fileId.id) }
             if allDownloaded {
                 self.downloadButton.setImage(UIImage(systemName: "checkmark", withConfiguration: iconCfg), for: .normal)
                 self.downloadButton.tintColor = self.appleAccent
@@ -647,7 +706,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self?.shuffleTapped()
         }
         var moreChildren: [UIMenuElement] = [shuffleAction, downloadAction]
-        if self.isOwnPlaylist {
+        if self.canAddTracks {
             let addAction = UIAction(
                 title: self.isCyrillic ? "Добавить трек" : "Add Track",
                 image: UIImage(systemName: "plus.circle")
@@ -774,12 +833,16 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.miniPlayButton.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: ctrlCfg), for: .normal)
 
         var activeId: Int64?
+        var activeMsgId: EngineMessage.Id?
         if let itemId = state.item.id as? PeerMessagesMediaPlaylistItemId {
-            let match = self.allFiles.first(where: { Int32(clamping: $0.fileId.id % Int64(Int32.max)) == itemId.messageId.id })
-            activeId = match?.fileId.id
+            activeMsgId = itemId.messageId
+            if let match = self.allEntries.first(where: { $0.message?.id == itemId.messageId || Int32(clamping: $0.file.fileId.id % Int64(Int32.max)) == itemId.messageId.id }) {
+                activeId = match.file.fileId.id
+            }
         }
-        if activeId != self.currentPlayingFileId {
+        if activeId != self.currentPlayingFileId || activeMsgId != self.currentPlayingMessageId {
             self.currentPlayingFileId = activeId
+            self.currentPlayingMessageId = activeMsgId
             self.tableView.reloadData()
         }
 
@@ -851,7 +914,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.moreGlassView.update(size: moreFrame.size, cornerRadius: btnSide * 0.5, isDark: self.isOwnPlaylist ? isDark : true, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
         self.moreButton.frame = moreFrame
 
-        if self.isOwnPlaylist {
+        if self.canAddTracks {
             let addFrame = CGRect(x: moreFrame.minX - 10.0 - btnSide, y: btnY, width: btnSide, height: btnSide)
             self.addGlassView.frame = addFrame
             self.addGlassView.update(size: addFrame.size, cornerRadius: btnSide * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
@@ -859,7 +922,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
 
         let titleMinX = backFrame.maxX + 12.0
-        let titleMaxX = (self.isOwnPlaylist ? self.addButton.frame.minX : moreFrame.minX) - 12.0
+        let titleMaxX = (self.canAddTracks ? self.addButton.frame.minX : moreFrame.minX) - 12.0
         self.stickyTitleLabel.frame = CGRect(x: titleMinX, y: btnY, width: max(60.0, titleMaxX - titleMinX), height: btnSide)
 
         // Header Layout
@@ -1083,9 +1146,26 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         return true
     }
 
-    private func playTrack(_ file: TelegramMediaFile, shuffle: Bool = false) {
-        let localId = Int32(clamping: file.fileId.id % Int64(Int32.max))
-        let location: PeerMessagesPlaylistLocation = .savedMusic(context: self.savedMusicContext, at: localId, canReorder: self.isOwnPlaylist)
+    private func fileReference(for entry: TrackEntry) -> FileMediaReference {
+        if let message = entry.message {
+            return .message(message: MessageReference(message), media: entry.file)
+        }
+        if let peer = self.peer, let peerRef = PeerReference(peer._asPeer()) {
+            return .savedMusic(peer: peerRef, media: entry.file)
+        }
+        return .standalone(media: entry.file)
+    }
+
+    private func playEntry(_ entry: TrackEntry, shuffle: Bool = false) {
+        let location: PeerMessagesPlaylistLocation
+        if let savedMusicContext = self.savedMusicContext {
+            let localId = Int32(clamping: entry.file.fileId.id % Int64(Int32.max))
+            location = .savedMusic(context: savedMusicContext, at: localId, canReorder: self.isOwnPlaylist)
+        } else if let chatLoc = self.chatLocationSource, let msg = entry.message {
+            location = .messages(chatLocation: chatLoc, tagMask: .music, at: msg.id)
+        } else {
+            return
+        }
         let playlist = PeerMessagesMediaPlaylist(context: self.context, location: location, chatLocationContextHolder: nil)
         self.context.sharedContext.mediaManager.setPlaylist((self.context, playlist), type: .music, control: .playback(.play))
         let order: MusicPlaybackSettingsOrder = shuffle ? .random : self.initialOrder
@@ -1095,22 +1175,22 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     @objc private func playAllTapped() {
-        guard let first = self.displayedFiles.first else {
+        guard let first = self.displayedEntries.first else {
             return
         }
         let feedback = UIImpactFeedbackGenerator(style: .medium)
         feedback.impactOccurred()
-        self.playTrack(first, shuffle: false)
+        self.playEntry(first, shuffle: false)
     }
 
     @objc private func shuffleTapped() {
-        guard !self.displayedFiles.isEmpty else {
+        guard !self.displayedEntries.isEmpty else {
             return
         }
         let feedback = UIImpactFeedbackGenerator(style: .light)
         feedback.impactOccurred()
-        let picked = self.displayedFiles.randomElement() ?? self.displayedFiles[0]
-        self.playTrack(picked, shuffle: true)
+        let picked = self.displayedEntries.randomElement() ?? self.displayedEntries[0]
+        self.playEntry(picked, shuffle: true)
     }
 
     @objc private func downloadAllTapped() {
@@ -1122,14 +1202,14 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.rebuildMenus()
             return
         }
-        guard !self.allFiles.isEmpty, let peer = self.peer, let peerRef = PeerReference(peer._asPeer()) else {
+        guard !self.allEntries.isEmpty else {
             return
         }
         let feedback = UIImpactFeedbackGenerator(style: .light)
         feedback.impactOccurred()
 
-        let items: [(file: TelegramMediaFile, reference: FileMediaReference)] = self.allFiles.map { file in
-            (file: file, reference: .savedMusic(peer: peerRef, media: file))
+        let items: [(file: TelegramMediaFile, reference: FileMediaReference)] = self.allEntries.map { entry in
+            (file: entry.file, reference: self.fileReference(for: entry))
         }
         self.isDownloadingAll = true
         self.downloadProgress = 0.05
@@ -1162,7 +1242,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     @objc private func addTrackTapped() {
-        guard let nav = self.navigationController as? NavigationController ?? self.parentNav else {
+        guard let savedMusicContext = self.savedMusicContext, let nav = self.navigationController as? NavigationController ?? self.parentNav else {
             return
         }
         var dismissImpl: (() -> Void)?
@@ -1207,7 +1287,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
                             }
                             if case let .result(.media(resultMedia)) = value, let resultFile = resultMedia.media as? TelegramMediaFile {
                                 self.context.engine.resources.moveResourceData(from: EngineMediaResource.Id(file.resource.id), to: EngineMediaResource.Id(resultFile.resource.id), synchronous: true)
-                                let _ = self.savedMusicContext.addMusic(file: .standalone(media: resultFile)).start()
+                                let _ = savedMusicContext.addMusic(file: .standalone(media: resultFile)).start()
                             }
                         })
                     })
@@ -1215,10 +1295,10 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
                 self.present(picker, in: .window(.root))
             },
             send: { [weak self] mediaReferences, _, _, _ in
-                guard let self, let reference = mediaReferences.first?.concrete(TelegramMediaFile.self) else {
+                guard let self, let savedMusicContext = self.savedMusicContext, let reference = mediaReferences.first?.concrete(TelegramMediaFile.self) else {
                     return
                 }
-                let _ = self.savedMusicContext.addMusic(file: reference).start()
+                let _ = savedMusicContext.addMusic(file: reference).start()
             }
         ) as! AttachmentFileControllerImpl
         controller.navigationPresentation = .modal
@@ -1324,30 +1404,30 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
 
         // 4. Infinite scroll pagination
-        if self.canLoadMore && scrollView.contentSize.height > 0.0 && offsetY + scrollView.bounds.height > scrollView.contentSize.height - 320.0 {
+        if self.canLoadMore, let savedMusicContext = self.savedMusicContext, scrollView.contentSize.height > 0.0 && offsetY + scrollView.bounds.height > scrollView.contentSize.height - 320.0 {
             self.canLoadMore = false
-            self.savedMusicContext.loadMore()
+            savedMusicContext.loadMore()
         }
     }
 
     // MARK: - UITableViewDataSource & UITableViewDelegate
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return self.displayedFiles.count
+        return self.displayedEntries.count
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         guard let cell = tableView.dequeueReusableCell(withIdentifier: GGAppleMusicTrackRowCell.reuseId, for: indexPath) as? GGAppleMusicTrackRowCell else {
             return UITableViewCell()
         }
-        let file = self.displayedFiles[indexPath.row]
-        let isActive = self.currentPlayingFileId == file.fileId.id
-        let isOffline = GGOfflineMusicStore.shared.isDownloaded(fileId: file.fileId.id)
-        let menu = self.buildTrackMenu(for: file, isOffline: isOffline)
+        let entry = self.displayedEntries[indexPath.row]
+        let isActive = (entry.message != nil && self.currentPlayingMessageId == entry.message?.id) || self.currentPlayingFileId == entry.file.fileId.id
+        let isOffline = GGOfflineMusicStore.shared.isDownloaded(fileId: entry.file.fileId.id)
+        let menu = self.buildTrackMenu(for: entry, isOffline: isOffline)
         cell.configure(
             context: self.context,
-            peer: self.peer,
-            file: file,
+            fileReference: self.fileReference(for: entry),
+            file: entry.file,
             isActive: isActive,
             isPlaying: isActive && self.isCurrentlyPlaying,
             isOffline: isOffline,
@@ -1359,24 +1439,25 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let file = self.displayedFiles[indexPath.row]
-        if self.currentPlayingFileId == file.fileId.id {
+        let entry = self.displayedEntries[indexPath.row]
+        let isActive = (entry.message != nil && self.currentPlayingMessageId == entry.message?.id) || self.currentPlayingFileId == entry.file.fileId.id
+        if isActive {
             self.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .music)
         } else {
-            self.playTrack(file, shuffle: false)
+            self.playEntry(entry, shuffle: false)
         }
     }
 
-    private func buildTrackMenu(for file: TelegramMediaFile, isOffline: Bool) -> UIMenu {
+    private func buildTrackMenu(for entry: TrackEntry, isOffline: Bool) -> UIMenu {
+        let file = entry.file
         let meta = GGOfflineMusicStore.extractMetadata(file)
-        let peerRef = self.peer.flatMap { PeerReference($0._asPeer()) }
-        let fileRef: FileMediaReference = peerRef.map { .savedMusic(peer: $0, media: file) } ?? .standalone(media: file)
+        let fileRef = self.fileReference(for: entry)
 
         let playAction = UIAction(
             title: self.isCyrillic ? "Воспроизвести" : "Play",
             image: UIImage(systemName: "play.fill")
         ) { [weak self] _ in
-            self?.playTrack(file, shuffle: false)
+            self?.playEntry(entry, shuffle: false)
         }
 
         let offlineAction = UIAction(
@@ -1404,21 +1485,22 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
                 return
             }
             self.context.sharedContext.openSearch(filter: .music, query: meta.artist)
-            self.navigationController?.popViewController(animated: true)
+            self.backTapped()
         }
 
+        let isOwnSaved = self.savedMusicContext != nil && self.isOwnPlaylist
         let profileAction = UIAction(
-            title: self.isOwnPlaylist
+            title: isOwnSaved
                 ? (self.isCyrillic ? "Убрать из профиля" : "Remove from Profile")
                 : (self.isCyrillic ? "Добавить в профиль" : "Add to Profile"),
-            image: UIImage(systemName: self.isOwnPlaylist ? "minus.circle" : "plus.circle"),
-            attributes: self.isOwnPlaylist ? .destructive : []
+            image: UIImage(systemName: isOwnSaved ? "minus.circle" : "plus.circle"),
+            attributes: isOwnSaved ? .destructive : []
         ) { [weak self] _ in
             guard let self else {
                 return
             }
-            if self.isOwnPlaylist {
-                let _ = self.savedMusicContext.removeMusic(file: fileRef).start()
+            if let savedMusicContext = self.savedMusicContext, self.isOwnPlaylist {
+                let _ = savedMusicContext.removeMusic(file: fileRef).start()
             } else {
                 let _ = self.context.engine.peers.addSavedMusic(file: fileRef).start()
                 let msg = self.isCyrillic ? "Добавлено в ваш профиль" : "Added to your profile"
@@ -1511,7 +1593,7 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
 
     func configure(
         context: AccountContext,
-        peer: EnginePeer?,
+        fileReference: FileMediaReference,
         file: TelegramMediaFile,
         isActive: Bool,
         isPlaying: Bool,
@@ -1567,19 +1649,13 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         // Only rebind artwork signal when the cell actually displays a different track (120 FPS smooth!)
         if self.boundFileId != file.fileId.id {
             self.boundFileId = file.fileId.id
-            let fileRef: FileMediaReference
-            if let peer, let peerRef = PeerReference(peer._asPeer()) {
-                fileRef = .savedMusic(peer: peerRef, media: file)
-            } else {
-                fileRef = .standalone(media: file)
-            }
             let art = SharedMediaPlaybackAlbumArt(
-                thumbnailResource: ExternalMusicAlbumArtResource(file: fileRef, title: meta.title, performer: meta.artist, isThumbnail: true),
-                fullSizeResource: ExternalMusicAlbumArtResource(file: fileRef, title: meta.title, performer: meta.artist, isThumbnail: false)
+                thumbnailResource: ExternalMusicAlbumArtResource(file: fileReference, title: meta.title, performer: meta.artist, isThumbnail: true),
+                fullSizeResource: ExternalMusicAlbumArtResource(file: fileReference, title: meta.title, performer: meta.artist, isThumbnail: false)
             )
             self.coverNode.setSignal(playerAlbumArt(
                 engine: context.engine,
-                fileReference: fileRef,
+                fileReference: fileReference,
                 albumArt: art,
                 thumbnail: true,
                 emptyColor: .clear,

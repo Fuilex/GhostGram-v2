@@ -12,9 +12,6 @@ public enum GGPlaylistSettings {
     private static let mirrorKey = "gg.playlist.appleMusicRedesign"
 
     public static var isAppleMusicPlaylistEnabled: Bool {
-        if let stored = UserDefaults.standard.object(forKey: GGPlaylistSettings.mirrorKey) as? Bool {
-            return stored
-        }
         return GGPlaylistSettings.appleMusicPlaylist.value
     }
 

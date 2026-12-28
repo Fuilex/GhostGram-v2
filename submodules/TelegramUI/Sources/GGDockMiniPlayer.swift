@@ -17,6 +17,7 @@ import MusicAlbumArtResources
 import InstantPageUI
 import GGCore
 import GGAppearanceSettings
+import GGAppearance
 
 // MARK: - 1. Exact Closed-Form 1D Damped Harmonic Spring Engine (ported from Qiwi Spotify PlayerMorph.x)
 
@@ -1042,13 +1043,45 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         guard let current = self.currentState, let nav = self.rootController else {
             return
         }
-        let useMorphAnimation = GGDockSettings.playlistAnimation.value != "telegram"
+        let appleMusicOn = GGPlaylistSettings.isAppleMusicPlaylistEnabled
+        let useMorphAnimation = !appleMusicOn && GGDockSettings.playlistAnimation.value != "telegram"
 
         let controllerContext: AccountContext
         if current.account.id == self.context.account.id {
             controllerContext = self.context
         } else {
             controllerContext = self.context.sharedContext.makeTempAccountContext(account: current.account)
+        }
+
+        if appleMusicOn,
+           let itemId = current.state.item.id as? PeerMessagesMediaPlaylistItemId,
+           let playlistLocation = current.state.playlistLocation as? PeerMessagesPlaylistLocation {
+            self.window?.endEditing(true)
+            if nav.topViewController is GGAppleMusicPlaylistController {
+                return
+            }
+            switch playlistLocation {
+            case let .savedMusic(savedMusicContext, _, _):
+                let playlistVC = GGAppleMusicPlaylistController(
+                    context: controllerContext,
+                    source: .savedMusic(peerId: savedMusicContext.peerId, context: savedMusicContext),
+                    initialOrder: current.state.order,
+                    parentNavigationController: nav
+                )
+                nav.pushViewController(playlistVC)
+                return
+            case let .messages(chatLocation, _, _):
+                let playlistVC = GGAppleMusicPlaylistController(
+                    context: controllerContext,
+                    source: .chat(chatLocation: chatLocation, peerId: itemId.messageId.peerId),
+                    initialOrder: current.state.order,
+                    parentNavigationController: nav
+                )
+                nav.pushViewController(playlistVC)
+                return
+            default:
+                break
+            }
         }
 
         if let instantLoc = current.state.playlistLocation as? InstantPagePlaylistLocation, let messageId = instantLoc.messageId {

@@ -206,17 +206,19 @@ enum InterfaceMenu {
 
         let main = InterfaceMenu.panelsTabBar
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: main, screen: .tab(tab), order: 250))
-        let dockPlayerOn: (GGMenuContext) -> Bool = { _ in GGDockSettings.dockMiniPlayer.value }
+        let dockPlaylistOptionsVisible: (GGMenuContext) -> Bool = { _ in
+            GGDockSettings.dockMiniPlayer.value && !UserDefaults.standard.bool(forKey: "gg.playlist.appleMusicRedesign")
+        }
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.dockStandardSize", section: main, order: 50, title: { GGStrings.Interface.Menu.dockStandardSize }, subtitle: { GGStrings.Interface.Menu.dockStandardSizeInfo }, kind: .toggle(.global(GGDockSettings.dockStandardSize)), searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.dockMiniPlayer", section: main, order: 75, title: { GGStrings.Interface.Menu.dockMiniPlayer }, subtitle: { GGStrings.Interface.Menu.dockMiniPlayerInfo }, kind: .toggle(.global(GGDockSettings.dockMiniPlayer)), searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.playlistAnimation", section: main, order: 85, title: { GGStrings.Interface.Menu.playlistAnimation }, kind: .choice(.global(GGDockSettings.playlistAnimation), options: [
             GGMenuChoiceOption(value: "morph", title: { GGStrings.Interface.Menu.playlistAnimationMorph }),
             GGMenuChoiceOption(value: "telegram", title: { GGStrings.Interface.Menu.playlistAnimationTelegram })
-        ]), isVisible: dockPlayerOn, searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
+        ]), isVisible: dockPlaylistOptionsVisible, searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.playlistSize", section: main, order: 90, title: { GGStrings.Interface.Menu.playlistSize }, kind: .choice(.global(GGDockSettings.playlistSize), options: [
             GGMenuChoiceOption(value: "compact", title: { GGStrings.Interface.Menu.playlistSizeCompact }),
             GGMenuChoiceOption(value: "standard", title: { GGStrings.Interface.Menu.playlistSizeStandard })
-        ]), isVisible: dockPlayerOn, searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
+        ]), isVisible: dockPlaylistOptionsVisible, searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.organizer", section: main, order: 100, title: { GGStrings.Interface.TabBar.organizerTitle }, subtitle: { GGStrings.Interface.Menu.tabOrganizerInfo }, kind: .action({ menu in
             menu.push(GGTabBarScreens.makeOrganizer(context: menu.context))
         }), searchKeywords: { [GGStrings.Interface.Menu.tabKeywords] }, label: { _ in

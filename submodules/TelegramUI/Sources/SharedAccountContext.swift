@@ -2165,17 +2165,34 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func makeOverlayAudioPlayerController(context: AccountContext, chatLocation: ChatLocation, type: MediaManagerPlayerType, initialMessageId: EngineMessage.Id, initialOrder: MusicPlaybackSettingsOrder, playlistLocation: SharedMediaPlaylistLocation?, parentNavigationController: NavigationController?) -> ViewController & OverlayAudioPlayerController {
-        if type == .music,
-           GGPlaylistSettings.isAppleMusicPlaylistEnabled,
-           let peerLocation = playlistLocation as? PeerMessagesPlaylistLocation,
-           case let .savedMusic(savedMusicContext, _, _) = peerLocation {
-            return GGAppleMusicPlaylistController(
-                context: context,
-                peerId: savedMusicContext.peerId,
-                savedMusicContext: savedMusicContext,
-                initialOrder: initialOrder,
-                parentNavigationController: parentNavigationController
-            )
+        if type == .music && GGPlaylistSettings.isAppleMusicPlaylistEnabled {
+            if let peerLocation = playlistLocation as? PeerMessagesPlaylistLocation {
+                switch peerLocation {
+                case let .savedMusic(savedMusicContext, _, _):
+                    return GGAppleMusicPlaylistController(
+                        context: context,
+                        source: .savedMusic(peerId: savedMusicContext.peerId, context: savedMusicContext),
+                        initialOrder: initialOrder,
+                        parentNavigationController: parentNavigationController
+                    )
+                case let .messages(messagesChatLocation, _, _):
+                    return GGAppleMusicPlaylistController(
+                        context: context,
+                        source: .chat(chatLocation: messagesChatLocation, peerId: initialMessageId.peerId),
+                        initialOrder: initialOrder,
+                        parentNavigationController: parentNavigationController
+                    )
+                default:
+                    break
+                }
+            } else if playlistLocation == nil {
+                return GGAppleMusicPlaylistController(
+                    context: context,
+                    source: .chat(chatLocation: chatLocation, peerId: initialMessageId.peerId),
+                    initialOrder: initialOrder,
+                    parentNavigationController: parentNavigationController
+                )
+            }
         }
         return OverlayAudioPlayerControllerImpl(context: context, chatLocation: chatLocation, type: type, initialMessageId: initialMessageId, initialOrder: initialOrder, playlistLocation: playlistLocation, parentNavigationController: parentNavigationController)
     }
