@@ -1222,6 +1222,23 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     /// - Blooming opaque sheet fill (`morphFieldFill`) + subtle specular glass rim (`morphRimLayer`)
     /// - Crisp unstretched mini-player snapshot (`barRiderView`) riding inside the card so folding back
     ///   into the dock pill is completely seamless with zero blink or double-draw.
+    private func resolvedRestingContainerMetrics() -> (scale: CGFloat, translationY: CGFloat, cornerRadius: CGFloat) {
+        guard let layout = self.validLayout else {
+            return (1.0, 0.0, 38.0)
+        }
+        if case .regular = layout.metrics.widthClass {
+            return (1.0, 0.0, 0.0)
+        }
+        let expandDistance = max(1.0, self.effectiveHeaderHeight)
+        let topOffsetFraction = max(0.0, min(1.0, self.historyContentOffset / expandDistance))
+        let minScale: CGFloat = (layout.size.width - 6.0 * 2.0) / max(1.0, layout.size.width)
+        let minScaledTranslation: CGFloat = (layout.size.height - layout.size.height * minScale) * 0.5 - 6.0
+        let scale = minScale * (1.0 - topOffsetFraction) + topOffsetFraction
+        let scaledTranslation = minScaledTranslation * (1.0 - topOffsetFraction)
+        let radius = max(22.0, layout.deviceMetrics.screenCornerRadius)
+        return (scale, scaledTranslation, radius)
+    }
+
     private func resolvedTargetSheet() -> (rect: CGRect, radius: CGFloat) {
         let full = self.bounds
         let layoutTopInset = max(self.validLayout?.statusBarHeight ?? 0.0, self.validLayout?.safeInsets.top ?? 0.0)
@@ -1233,10 +1250,17 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         } else {
             sheetTop = max(layoutTopInset, full.height * 0.35)
         }
-        let rect = CGRect(x: 0.0, y: sheetTop, width: full.width, height: max(120.0, full.height - sheetTop))
-        let screenCorner = max(22.0, self.validLayout?.deviceMetrics.screenCornerRadius ?? 38.0)
-        let radius: CGFloat = sheetTop <= layoutTopInset + 4.0 ? screenCorner : 38.0
-        return (rect, radius)
+        let resting = self.resolvedRestingContainerMetrics()
+        // Map the resting containerContainingNode scale & translation into self.view coordinates
+        // so at p == 1.0 the morph card matches the live sheet pixel-for-pixel (zero snap on settle).
+        let centerX = full.width * 0.5
+        let centerY = full.height * 0.5
+        let visualX = centerX + (0.0 - centerX) * resting.scale
+        let visualW = full.width * resting.scale
+        let visualTop = centerY + (sheetTop - centerY) * resting.scale + resting.translationY
+        let visualBottom = centerY + (full.height - centerY) * resting.scale + resting.translationY
+        let rect = CGRect(x: visualX, y: visualTop, width: max(24.0, visualW), height: max(120.0, visualBottom - visualTop))
+        return (rect, resting.cornerRadius)
     }
 
     private func setupMorphHierarchyIfNeeded(opening: Bool, startRect: CGRect, startRadius: CGFloat) {
@@ -1482,17 +1506,24 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         )
         let radius = max(0.0, startRadius + (topRadius - startRadius) * p)
 
-        // Material & choreography curves calibrated from Apple Music / Qiwi Spotify PlayerMorph.x
-        let fieldAlpha = GGSpring1D.smoothstep(0.36, 0.90, p)
-        let rimAlpha = Float(0.12 * GGSpring1D.smoothstep(0.0, 0.24, p) * (1.0 - GGSpring1D.smoothstep(0.30, 0.82, p)))
-        let miniAlpha = 1.0 - GGSpring1D.smoothstep(0.17, 0.58, p)
-        let contentAlpha = GGSpring1D.smoothstep(0.28, 0.82, p)
-        let controlsAlpha = GGSpring1D.smoothstep(0.36, 0.88, p)
-        let controlsLiftY = 14.0 * (1.0 - GGSpring1D.smoothstep(0.48, 1.0, p))
+        // Material & choreography curves: seamless Liquid Glass <-> sheet cross-dissolve over [0.0, 0.24]
+        let morphCardAlpha = GGSpring1D.smoothstep(0.0, 0.24, p)
+        let fieldAlpha = GGSpring1D.smoothstep(0.28, 0.86, p)
+        let rimAlpha = Float(0.12 * GGSpring1D.smoothstep(0.06, 0.28, p) * (1.0 - GGSpring1D.smoothstep(0.32, 0.82, p)))
+        let miniAlpha = GGSpring1D.smoothstep(0.04, 0.22, p) * (1.0 - GGSpring1D.smoothstep(0.22, 0.54, p))
+        let contentAlpha = GGSpring1D.smoothstep(0.24, 0.78, p)
+        let controlsAlpha = GGSpring1D.smoothstep(0.32, 0.84, p)
+        let controlsLiftY = 14.0 * (1.0 - GGSpring1D.smoothstep(0.46, 1.0, p))
 
-        // Pure 1:1 translation (scale = 1.0): zero text blur, zero glass distortion.
-        let shiftX = sheet.midX - target.rect.midX
-        let shiftY = sheet.minY - target.rect.minY
+        let resting = self.resolvedRestingContainerMetrics()
+        var restingTransform = CATransform3DIdentity
+        restingTransform = CATransform3DTranslate(restingTransform, 0.0, resting.translationY, 0.0)
+        restingTransform = CATransform3DScale(restingTransform, resting.scale, resting.scale, resting.scale)
+
+        // Translate contentNode inside containerContainingNode's resting transform so p == 1.0 is exact 0 shift
+        let invScale = resting.scale > 0.001 ? (1.0 / resting.scale) : 1.0
+        let shiftX = (sheet.midX - target.rect.midX) * invScale
+        let shiftY = (sheet.minY - target.rect.minY) * invScale
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1500,10 +1531,11 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         // 1. Background dimming scrim
         self.dimNode.alpha = p
 
-        // 2. Frosted glass card + blooming sheet fill + glass specular rim
+        // 2. Frosted glass card + blooming sheet fill + glass specular rim (fades cleanly into real Liquid Glass at p -> 0)
         if let sheetView = self.morphSheetView {
             sheetView.frame = sheet
             sheetView.layer.cornerRadius = radius
+            sheetView.alpha = morphCardAlpha
             self.morphFieldFill?.alpha = fieldAlpha
             if let rim = self.morphRimLayer {
                 rim.frame = sheetView.bounds
@@ -1512,12 +1544,13 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             }
         }
 
-        // 3. Live playlist container masked identically to `sheet` at native 1.0 scale
-        self.containerContainingNode.layer.transform = CATransform3DIdentity
+        // 3. Keep resting containerTransform active throughout so tearing down the morph causes ZERO snap
+        self.containerContainingNode.layer.transform = restingTransform
         self.containerContainingNode.layer.sublayerTransform = CATransform3DIdentity
         if let mask = self.morphMaskView {
-            mask.frame = sheet
-            mask.layer.cornerRadius = radius
+            let localMaskFrame = self.view.convert(sheet, to: self.containerContainingNode.view)
+            mask.frame = localMaskFrame
+            mask.layer.cornerRadius = radius * invScale
             if self.containerContainingNode.view.mask !== mask {
                 self.containerContainingNode.view.mask = mask
             }
@@ -1542,7 +1575,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             rider.alpha = miniAlpha
         }
 
-        // 5. Real dock pill stays hidden while morph owns the pixels; restores seamlessly at p == 0
+        // 5. Real Liquid Glass dock pill cross-dissolves seamlessly over [0.0, 0.24]
         self.dockSource?.setPlaylistProgress(p)
 
         CATransaction.commit()

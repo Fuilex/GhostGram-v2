@@ -925,12 +925,15 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     }
 
     func setPlaylistProgress(_ progress: CGFloat) {
-        let hideBar = progress > 0.001
+        let clamped = max(0.0, min(1.0, progress))
+        // Smooth cross-dissolve with the morph sheet over [0.0, 0.24] so Liquid Glass
+        // emerges seamlessly with zero abrupt blur/glass pop when opening or closing.
+        let dockAlpha = 1.0 - GGSpring1D.smoothstep(0.0, 0.24, clamped)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        self.pillHost.alpha = hideBar ? 0.0 : 1.0
-        self.glassView.alpha = hideBar ? 0.0 : 1.0
-        self.pillHost.isUserInteractionEnabled = !hideBar
+        self.pillHost.alpha = dockAlpha
+        self.glassView.alpha = dockAlpha
+        self.pillHost.isUserInteractionEnabled = clamped <= 0.05
         CATransaction.commit()
     }
 
