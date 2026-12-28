@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="Ghostgram/Features/Interface/Assets/AppIcons/GhostV2-readme.png" width="116" height="116" alt="GhostGram v2">
+<img src="Ghostgram/Features/Interface/Assets/AppIcons/Ghost-readme.png" width="116" height="116" alt="GhostGram v2">
 
 <h1>GhostGram v2</h1>
 
@@ -37,10 +37,6 @@
   &nbsp;|&nbsp;
   <a href="https://t.me/frayserboy1">Contact Developer</a>
 </p>
-
-<br>
-
-<img src="Ghostgram/Features/Interface/Assets/AppIcons/GhostV2-showcase.png" width="644" alt="GhostGram v2 App Icons">
 
 </div>
 
