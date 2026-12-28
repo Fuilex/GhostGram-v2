@@ -1,86 +1,133 @@
-<p align="center">
-  <img src="Ghostgram/Features/Interface/Assets/AppIcons/GhostV2-readme.png" width="112" height="112" alt="GhostGram v2">
-</p>
+<div align="center">
 
-<h1 align="center">GhostGram v2</h1>
+<img src="Ghostgram/Features/Interface/Assets/AppIcons/GhostV2-readme.png" width="116" height="116" alt="GhostGram v2">
 
-<p align="center">
+<h1>GhostGram v2</h1>
+
+<p>
   Rework by <b>Fuilex</b> (<a href="https://t.me/frayserboy1">@frayserboy1</a>)<br>
   Unofficial Telegram client for iOS based on Telegram 13.5 and Ghostgram
 </p>
 
-<p align="center">
+<p>
+  <a href="https://github.com/Fuilex/GhostGram-v2/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Fuilex/GhostGram-v2?style=for-the-badge&logo=apple&logoColor=white&label=Release&color=111318" alt="Latest Release">
+  </a>
+  <a href="https://github.com/Fuilex/GhostGram-v2/releases">
+    <img src="https://img.shields.io/github/downloads/Fuilex/GhostGram-v2/total?style=for-the-badge&label=Downloads&color=2AABEE" alt="Downloads">
+  </a>
+  <a href="https://t.me/frayserboy1">
+    <img src="https://img.shields.io/badge/Telegram-@frayserboy1-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Developer">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-GPL%20v2-30363D?style=for-the-badge" alt="License">
+  </a>
+</p>
+
+<p>
   <b>English</b>
-  /
+  &nbsp;|&nbsp;
   <a href="README.ru.md">Русский</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/Fuilex/GhostGram-v2/releases/latest">Download IPA (Releases)</a>
-  /
-  <a href="GHOSTGRAM_V2.md">Sideload Push Setup</a>
-  /
+<p>
+  <a href="https://github.com/Fuilex/GhostGram-v2/releases/latest"><b>Download IPA</b></a>
+  &nbsp;|&nbsp;
+  <a href="GHOSTGRAM_V2.md">Sideload Push Guide</a>
+  &nbsp;|&nbsp;
   <a href="https://t.me/frayserboy1">Contact Developer</a>
 </p>
 
-All mod settings live in one place: **Settings -> Ghostgram** (works in both classic Settings and Settings v2).
+<br>
 
-## What is new and reworked in v2
+<img src="Ghostgram/Features/Interface/Assets/AppIcons/GhostV2-showcase.png" width="644" alt="GhostGram v2 App Icons">
 
-### Dock bar and mini-player
-**Where:** `Settings -> Ghostgram -> Appearance -> Panels`
-- **Dock Mini-Player**: live morphing of the native Telegram tab bar into a compact Liquid Glass mini-player on scroll, with a live interactive preview right in settings.
-- **Spring playlist transition**: smooth spring open/close morph directly between the mini-player pill and the playlist, with options to choose spring or standard Telegram animation and playlist size.
-- **Standard dock size**: keeps the tab bar proportions consistent and clean by default, with an option to unlock custom sizing.
+</div>
 
-### Profile music card and Profile v2 NFT lighting
-**Where:** `Settings -> Ghostgram -> Appearance -> Profile & Settings`
-- **Large profile track card**: works in both classic profiles and Profile v2 with album artwork and live preview in settings.
-- **Card styles**: Telegram, Liquid Glass (reacts to real-time NFT gift illumination in Profile v2), blur, and custom two-color gradient, plus adjustable corner radius and position (above or below action buttons).
-- **Patterns and sound-reactive animations**: paper planes, Telegram Premium profile icons, or custom gift/emoji symbols, plus audio-reactive playback animations.
+<br>
 
-### Context menu backdrop blur
-**Where:** `Settings -> Ghostgram -> Appearance -> Panels -> Context Menu`
-- **Menu Background Blur (`0%` to `150%`)**: controls the real Gaussian blur radius behind message context menus (from completely sharp `0%` to extra deep `150%`, with `100%` matching Telegram default).
-- **Real chat preview**: updates live on top of your actual Telegram chat wallpaper, theme, real message bubbles, and Liquid Glass context menu.
+> [!TIP]
+> All mod settings live in one place: **Settings -> Ghostgram** (works in both classic Settings and Settings v2 right under **My Profile**).
 
-### Chat list tweaks
-**Where:** `Settings -> Ghostgram -> Appearance -> Chat List`
-- **Pinned chats background**: toggle to completely remove the gray tint on pinned chats and Archive, or fine-tune its intensity (`0%` to `100%`) live with instant preview.
-- **Bot banner in chats**: toggle to show or hide the top "bot manages this chat" business bot banner inside chats.
+## Highlights in v2
 
-### Apple Liquid Glass app icon studio
-**Where:** `Settings -> Ghostgram -> Appearance -> Icons -> App Icon`
-- **Liquid Glass redesign**: hero preview card, animated segmented category bar (`Ghost`, `V2`, `Peek`, `Telegram`), and spring selection animations.
-- **13 built-in Ghostgram icons**: `Dark`, `Light`, `Midnight`, `Titanium`, `Blue`, `Dark V2`, `Light V2`, `Midnight V2`, `Titanium V2`, `Blue V2`, `GG Peek`, `Peek`, `Peek V2`, plus all built-in Telegram icons.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Dock Bar Mini-Player</h3>
+      <code>Settings -> Ghostgram -> Appearance -> Panels</code>
+      <br><br>
+      Live morphing of the native Telegram tab bar into a compact Liquid Glass mini-player on scroll with a spring transition into the playlist. Includes standard dock size toggle, playlist animation & size picker, and a live preview.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Profile Music + NFT Lighting</h3>
+      <code>Settings -> Ghostgram -> Appearance -> Profile & Settings</code>
+      <br><br>
+      Large track card for classic profiles and Profile v2 with album artwork, card styles (Telegram, Liquid Glass, blur, gradient), real-time Profile v2 NFT gift illumination on Liquid Glass, custom patterns, and audio-reactive animations.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Context Menu Blur</h3>
+      <code>Settings -> Ghostgram -> Appearance -> Panels -> Context Menu</code>
+      <br><br>
+      Controls the real Gaussian blur radius behind message context menus from <code>0%</code> (completely sharp) to <code>150%</code> (deep blur), paired with a live preview rendered over your real chat wallpaper and theme.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Liquid Glass App Icon Studio</h3>
+      <code>Settings -> Ghostgram -> Appearance -> Icons -> App Icon</code>
+      <br><br>
+      Redesigned icon picker with a Liquid Glass hero showcase, animated categories (<code>Ghost</code>, <code>V2</code>, <code>Peek</code>, <code>Telegram</code>), spring feedback, and 13 built-in Ghostgram icons plus all Telegram icons.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Sideload Push & Battery Optimization</h3>
+      <code>Settings -> Ghostgram -> More -> Sideload Push</code>
+      <br><br>
+      Native local notifications via low-power Background Keep-Alive (with avatars, auto-clear on read, sender/text toggles, and zero <code>You have a new message</code> spam) or Web Push Relay (<code>token_type = 10</code>) to Bark, ntfy, or Webhook. Plus foreground & background battery optimizations.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Dynamic Island Badge</h3>
+      <code>Settings -> Ghostgram -> Appearance -> Island Badge</code>
+      <br><br>
+      Dedicated section with live preview: logo + title, logo only, <code>@username</code>, or custom text. Adjustable size, logo scale, font, colors, light/dark themes, exact Dynamic Island fit (on by default), and automatic hide in App Switcher.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Chat List & Bot Banner Tweaks</h3>
+      <code>Settings -> Ghostgram -> Appearance -> Chat List</code>
+      <br><br>
+      Disable the gray background tint on pinned chats and Archive completely, or adjust its intensity (<code>0%</code> to <code>100%</code>) live. Also includes a toggle to hide the top business bot banner inside chats.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Flexible Local Premium & Updater</h3>
+      <code>Appearance -> Profile & Settings</code> / <code>More -> About</code>
+      <br><br>
+      Granular Local Premium toggles (badge, icons, avatars, HD stories, folders, bio links, no ads, hide News feed), hide red <code>!</code> notification warning toggle, native Telegram-style DEV badge, and built-in GitHub update checker (manual + every 24h).
+    </td>
+  </tr>
+</table>
 
-### Dynamic Island badge
-**Where:** `Settings -> Ghostgram -> Appearance -> Island Badge`
-- Dedicated section with live preview.
-- Modes: logo + title, logo only, account `@username`, or custom text (with or without `@`).
-- Adjustable badge scale, logo scale, font size, colors, light/dark themes, and exact Dynamic Island fit (enabled by default).
-- Automatically hides when entering the App Switcher while staying visible in screenshots and screen recordings.
+## Feature Map
 
-### Sideload notifications and battery optimization
-**Where:** `Settings -> Ghostgram -> More -> Sideload Push`
-- **Background Keep-Alive**: native local notifications directly from GhostGram with sender avatars, auto-clear when messages are read, sender name and message text toggles, sound toggle, and muted/group/channel filters.
-- **No `You have a new message` spam**: automatically unregisters the broken sideload APNs token on Telegram servers and cleans up undecryptable fallback alerts.
-- **Hide notifications warning**: toggle to remove Telegram's red `!` badge from the Settings tab and the "Notifications and Sounds" row when system notifications are disabled.
-- **Web Push Relay (`token_type = 10`)**: instant pushes through your own free Cloudflare Worker (`push-relay/`) to Bark (App Store), ntfy, or a custom Webhook. Works even when the app is completely closed.
-- **Battery and heating optimization**: optimized foreground and background activity so the phone stays cool while keeping notifications fast and reliable.
+| Feature | Where to find it |
+| :--- | :--- |
+| Dock Mini-Player & Playlist Animation | `Settings -> Ghostgram -> Appearance -> Panels` |
+| Context Menu Blur (`0%` to `150%`) | `Settings -> Ghostgram -> Appearance -> Panels -> Context Menu` |
+| Profile Music Card & NFT Lighting | `Settings -> Ghostgram -> Appearance -> Profile & Settings` |
+| Flexible Local Premium | `Settings -> Ghostgram -> Appearance -> Profile & Settings` |
+| Pinned Chats Gray Tint & Intensity | `Settings -> Ghostgram -> Appearance -> Chat List` |
+| Hide Business Bot Banner in Chats | `Settings -> Ghostgram -> Appearance -> Chat List` |
+| Liquid Glass App Icon Studio | `Settings -> Ghostgram -> Appearance -> Icons -> App Icon` |
+| Dynamic Island Badge | `Settings -> Ghostgram -> Appearance -> Island Badge` |
+| Sideload Push & Hide `!` Warning | `Settings -> Ghostgram -> More -> Sideload Push` |
+| Auto & Manual Update Checker | `Settings -> Ghostgram -> More -> About` |
 
-### Flexible Local Premium
-**Where:** `Settings -> Ghostgram -> Appearance -> Profile & Settings`
-- Granular toggles for the Premium profile badge, premium app icons, avatar backgrounds/stickers/videos, HD stories, folders, clickable bio links, ad hiding, and hiding the News feed. Server-side limits still require a real subscription.
-
-### Built-in update checker and fixes
-**Where:** `Settings -> Ghostgram -> More -> About`
-- **Check for Updates**: manual GitHub Releases check right under Version with release notes popup and direct download link.
-- **Auto-Check Updates**: lightweight background check at most once every 24 hours.
-- **Native Telegram DEV badge**: clean native Telegram admin-style badge always visible on developer accounts.
-- **Settings v2 and bug fixes**: native Ghostgram entry in Settings v2 right under "My Profile", plus fixes for picking/sending files from the Files app, Share Extension handoff, and pasting media from the clipboard.
-
-## Core Ghostgram features
+<details>
+<summary><b>Core Ghostgram features included</b></summary>
+<br>
 
 - **Privacy** (`Settings -> Ghostgram -> Privacy`): Ghost Mode (read messages and view stories silently, hide typing and online status, read on action, exceptions by chat or folder), delayed sending, anonymous mode, local phone number and profile spoofing.
 - **Messages** (`Settings -> Ghostgram -> Messages`): keep deleted messages and edit history with media, copy and screenshot in protected chats, keep self-destructing media, translation and translate before sending, word replacement rules, bookmarks, chat export to HTML and JSON.
@@ -88,14 +135,19 @@ All mod settings live in one place: **Settings -> Ghostgram** (works in both cla
 - **Media and calls** (`Settings -> Ghostgram -> Media & Calls`): voice changer and equalizer, voice and video message transcription (Apple Speech without Premium), AR masks in video messages and calls, call recording, faster downloads.
 - **Appearance** (`Settings -> Ghostgram -> Appearance`): AMOLED theme and keyboard, custom bubbles (including Liquid Glass), custom fonts, animated chat and profile backgrounds, snowfall, icon packs, user ID, DC and registration date in profiles.
 - **Built-in VPN** (`Settings -> Ghostgram -> More`): VLESS subscriptions and servers powered by Xray-core inside the app.
+- **Fixes**: fixed picking and sending files from the Files app, Share Extension handoff, and pasting media from the clipboard.
+
+</details>
 
 ## Installation
 
 1. Open [Releases](https://github.com/Fuilex/GhostGram-v2/releases/latest) and download the latest `GhostGram-*.ipa`.
-2. Sign and install it with GBox, ESign, Feather, or another sideloader using your certificate.
-3. For notifications, go to **Settings -> Ghostgram -> More -> Sideload Push** or read [GHOSTGRAM_V2.md](GHOSTGRAM_V2.md).
+2. Sign and install it with **GBox**, **ESign**, **Feather**, or another sideloader using your certificate.
+3. For sideload notifications, open **Settings -> Ghostgram -> More -> Sideload Push** or follow [GHOSTGRAM_V2.md](GHOSTGRAM_V2.md).
 
-## Building from source
+<details>
+<summary><b>Building from source</b></summary>
+<br>
 
 Requires macOS with Xcode and Python 3 (Bazel is downloaded automatically), or use the included GitHub Actions workflow `.github/workflows/build-ghostgram-v2.yml`.
 
@@ -105,6 +157,8 @@ cd GhostGram-v2
 cp build-system/ghostgram-configuration.example.json build-system/ghostgram-configuration.json
 build-system/GGBuildRelease.sh 20018
 ```
+
+</details>
 
 ## Links
 
