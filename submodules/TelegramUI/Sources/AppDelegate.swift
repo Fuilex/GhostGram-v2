@@ -1021,6 +1021,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     PresentationAppIcon(name: "GhostMidnight", imageName: "GhostgramMidnightIcon@3x", isDefault: false),
                     PresentationAppIcon(name: "GhostSteel", imageName: "GhostgramSteelIcon@3x", isDefault: false),
                     PresentationAppIcon(name: "GhostBlue", imageName: "GhostgramBlueIcon@3x", isDefault: false),
+                    PresentationAppIcon(name: "GhostPeek", imageName: "GhostgramPeekIcon@3x", isDefault: false),
                     PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon@3x", isDefault: false),
                     PresentationAppIcon(name: "BlueClassicIcon", imageName: "BlueClassicIcon@3x", isDefault: false),
                     PresentationAppIcon(name: "BlueFilledIcon", imageName: "BlueFilledIcon@3x", isDefault: false),

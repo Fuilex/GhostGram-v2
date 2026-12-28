@@ -91,6 +91,12 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+filegroup(
+    name = "GhostPeekAppIcon",
+    srcs = glob(["Assets/AppIcons/GhostPeek.alticon/*.png"]),
+    visibility = ["//visibility:public"],
+)
+
 swift_library(
     name = "GGInterface",
     module_name = "GGInterface",

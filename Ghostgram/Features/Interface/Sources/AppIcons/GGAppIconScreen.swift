@@ -54,6 +54,8 @@ enum GGAppIconScreens {
             return "Titanium"
         case "GhostBlue":
             return "Telegram"
+        case "GhostPeek":
+            return "GG Peek"
         case "BlueIcon":
             return strings.Appearance_AppIconDefault
         case "BlackIcon":
@@ -85,7 +87,7 @@ enum GGAppIconScreens {
 
     fileprivate static func needsHairlineBorder(_ icon: PresentationAppIcon) -> Bool {
         switch icon.name {
-        case "GhostLight", "WhiteFilled", "WhiteFilledIcon", "BlueIcon", "BlackIcon", "BlueClassicIcon", "BlackClassicIcon", "Ghost", "GhostV2", "GhostMidnight", "GhostSteel":
+        case "GhostLight", "WhiteFilled", "WhiteFilledIcon", "BlueIcon", "BlackIcon", "BlueClassicIcon", "BlackClassicIcon", "Ghost", "GhostV2", "GhostMidnight", "GhostSteel", "GhostPeek":
             return true
         default:
             return false
@@ -94,7 +96,7 @@ enum GGAppIconScreens {
 
     fileprivate static func isGhostgramIcon(_ icon: PresentationAppIcon) -> Bool {
         switch icon.name {
-        case "Ghost", "GhostLight", "GhostV2", "GhostMidnight", "GhostSteel", "GhostBlue":
+        case "Ghost", "GhostLight", "GhostV2", "GhostMidnight", "GhostSteel", "GhostBlue", "GhostPeek":
             return true
         default:
             return false

@@ -426,6 +426,8 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                                     name = "Titanium"
                                 case "GhostBlue":
                                     name = "Telegram"
+                                case "GhostPeek":
+                                    name = "GG Peek"
                                 default:
                                     name = icon.name
                             }
