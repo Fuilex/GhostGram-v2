@@ -164,7 +164,15 @@ private func ggSkeletonTabs() -> [GGSkeletonTab] {
         GGSkeletonTab(id: .appearanceIcons, section: .appearanceTabs, order: 500, title: { GGStrings.Menu.Tab.Appearance.icons }, info: { GGStrings.Menu.Tab.Appearance.iconsInfo }, icon: .bundle("Chat/Context Menu/Apps"), emoji: "🖼"),
         GGSkeletonTab(id: .appearanceIslandBadge, section: .appearanceTabs, order: 550, title: { GGStrings.Menu.Tab.Appearance.islandBadge }, info: { GGStrings.Menu.Tab.Appearance.islandBadgeInfo }, icon: .ghost, emoji: "👻"),
         GGSkeletonTab(id: .appearanceProfileSettings, section: .appearanceTabs, order: 600, title: { GGStrings.Menu.Tab.Appearance.profileSettings }, info: { GGStrings.Menu.Tab.Appearance.profileSettingsInfo }, icon: .bundle("Chat/Context Menu/User"), emoji: "🪪"),
-        GGSkeletonTab(id: .appearanceProfileMusic, section: .appearanceTabs, order: 650, title: { GGStrings.Menu.Tab.Appearance.profileMusic }, info: { GGStrings.Menu.Tab.Appearance.profileMusicInfo }, icon: .system("music.note"), emoji: "🎵"),
+        GGSkeletonTab(id: .appearanceProfileMusic, section: .appearanceTabs, order: 650, title: {
+            GGStrings.Menu.Tab.Appearance.profileMusic.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+                ? "Плеер и плейлист"
+                : "Player & Playlist"
+        }, info: {
+            GGStrings.Menu.Tab.Appearance.profileMusic.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+                ? "Карточка трека в профиле, редизайн плейлиста и оффлайн музыка"
+                : "Profile track card, playlist redesign and offline music"
+        }, icon: .system("music.note"), emoji: "🎵"),
 
         GGSkeletonTab(id: .securityChatProtection, section: .securityTabs, order: 100, title: { GGStrings.Menu.Tab.Security.chatProtection }, info: { GGStrings.Menu.Tab.Security.chatProtectionInfo }, icon: .bundle("Chat/Context Menu/Lock"), emoji: "🔐"),
         GGSkeletonTab(id: .securityPasscode, section: .securityTabs, order: 300, title: { GGStrings.Menu.Tab.Security.passcode }, info: { GGStrings.Menu.Tab.Security.passcodeInfo }, icon: .bundle("Chat/Context Menu/FaceId"), emoji: "🔢"),

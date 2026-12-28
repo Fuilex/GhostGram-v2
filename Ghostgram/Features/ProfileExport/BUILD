@@ -26,6 +26,8 @@ swift_library(
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/Display:Display",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+        "//submodules/AvatarNode:AvatarNode",
+        "//submodules/TelegramUI/Components/GlassBackgroundComponent:GlassBackgroundComponent",
         # Screens: lists, inputs, alerts, toasts, context menus.
         "//submodules/ItemListUI:ItemListUI",
         "//submodules/PresentationDataUtils:PresentationDataUtils",

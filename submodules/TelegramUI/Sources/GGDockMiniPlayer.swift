@@ -27,14 +27,14 @@ struct GGSpring1D {
     var response: Double
     var damping: Double
 
-    static let openResponse: Double = 0.398
-    static let openDamping: Double = 0.94
-    static let closeResponse: Double = 0.392
-    static let closeDamping: Double = 0.925
-    static let releaseCloseResponse: Double = 0.389
-    static let releaseCloseDamping: Double = 0.92
-    static let settlePosEps: Double = 0.0015
-    static let settleVelEps: Double = 0.015
+    static let openResponse: Double = 0.44
+    static let openDamping: Double = 0.87
+    static let closeResponse: Double = 0.42
+    static let closeDamping: Double = 0.88
+    static let releaseCloseResponse: Double = 0.40
+    static let releaseCloseDamping: Double = 0.87
+    static let settlePosEps: Double = 0.0008
+    static let settleVelEps: Double = 0.012
 
     init(position: Double, velocity: Double = 0.0, target: Double, response: Double, damping: Double) {
         self.position = position
@@ -1029,7 +1029,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     }
 
     func setPlaylistProgress(_ progress: CGFloat) {
-        let hideBar = progress > 0.001
+        let hideBar = progress > 0.0001
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.pillHost.alpha = hideBar ? 0.0 : 1.0
@@ -1056,7 +1056,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             if let indexProviding = current.state.item.id as? InstantPagePlaylistItemIndexProviding {
                 anchorId = EngineMessage.Id(peerId: messageId.peerId, namespace: Namespaces.Message.Local, id: Int32(clamping: indexProviding.instantPageMediaIndex))
             }
-            let playerController = self.context.sharedContext.makeOverlayAudioPlayerController(
+            let playerController = OverlayAudioPlayerControllerImpl(
                 context: controllerContext,
                 chatLocation: .peer(id: messageId.peerId),
                 type: .music,
@@ -1067,7 +1067,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             )
             self.window?.endEditing(true)
             if useMorphAnimation {
-                (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                playerController.dockSource = self
             }
             self.context.sharedContext.mainWindow?.present(playerController, on: .root)
             return
@@ -1097,7 +1097,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                     guard let self, let nav else {
                         return
                     }
-                    let playerController = self.context.sharedContext.makeOverlayAudioPlayerController(
+                    let playerController = OverlayAudioPlayerControllerImpl(
                         context: controllerContext,
                         chatLocation: chatLocation,
                         type: .music,
@@ -1108,12 +1108,12 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                     )
                     self.window?.endEditing(true)
                     if useMorphAnimation {
-                        (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                        playerController.dockSource = self
                     }
                     self.context.sharedContext.mainWindow?.present(playerController, on: .root)
                 })
             default:
-                let playerController = self.context.sharedContext.makeOverlayAudioPlayerController(
+                let playerController = OverlayAudioPlayerControllerImpl(
                     context: controllerContext,
                     chatLocation: .peer(id: itemId.messageId.peerId),
                     type: .music,
@@ -1124,7 +1124,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                 )
                 self.window?.endEditing(true)
                 if useMorphAnimation {
-                    (playerController as? OverlayAudioPlayerControllerImpl)?.dockSource = self
+                    playerController.dockSource = self
                 }
                 self.context.sharedContext.mainWindow?.present(playerController, on: .root)
             }

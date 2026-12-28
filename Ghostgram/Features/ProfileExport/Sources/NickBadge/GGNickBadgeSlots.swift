@@ -223,10 +223,15 @@ func ggPresentNickBadgeBulletin(context: AccountContext, peerId: EnginePeer.Id) 
     }
     let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
     |> deliverOnMainQueue).start(next: { peer in
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        if badge.kind == .developer {
+            let modal = GGDeveloperBadgeModalController(context: context, peer: peer, presentationData: presentationData)
+            context.sharedContext.applicationBindings.presentNativeController(modal)
+            return
+        }
         guard let (_, topController) = ggProfileExportTopController(context: context) else {
             return
         }
-        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let name = peer?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) ?? ""
         let text = ggNickBadgePlainMarkdown(ggNickBadgeCaption(badge: badge, name: name))
         let image = GGNickBadgeArt.image(for: badge, height: GGNickBadgeSlots.bulletinHeight)

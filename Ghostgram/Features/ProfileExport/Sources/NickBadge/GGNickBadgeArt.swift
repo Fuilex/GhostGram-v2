@@ -168,77 +168,37 @@ enum GGNickBadgeArt {
 
     // MARK: - Badges
 
-    /// Authentic native Telegram-style staff/admin DEV badge:
-    /// official Telegram Blue scalloped verified seal + crisp flat tinted DEV tag (zero neon/gloss slop).
+    /// Clean native Telegram verified checkmark seal for Ghostgram v2 developers.
     private static func drawDeveloper(height: CGFloat) -> UIImage {
         let tgBlue = UIColor(red: 0.20, green: 0.56, blue: 0.93, alpha: 1.0) // #3390EC native Telegram blue
-        let sealSide = (height * 0.94 * 2.0).rounded() / 2.0
-        let gap = max(2.0, (height * 0.14 * 2.0).rounded() / 2.0)
-
-        let tagHeight = (height * 0.80 * 2.0).rounded() / 2.0
-        let fontSize = tagHeight * 0.62
-        let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: tgBlue,
-            .kern: fontSize * 0.04
-        ]
-        let label = NSAttributedString(string: "DEV", attributes: attrs)
-        let labelSize = label.size()
-        let padX = max(3.5, tagHeight * 0.28)
-        let tagWidth = ((labelSize.width + padX * 2.0) * 2.0).rounded() / 2.0
-
-        let totalWidth = ((sealSide + gap + tagWidth) * 2.0).rounded() / 2.0
-        let canvas = CGSize(width: totalWidth, height: height)
+        let side = (height * 0.98 * 2.0).rounded() / 2.0
+        let canvas = CGSize(width: height, height: height)
+        let sealRect = CGRect(
+            x: (height - side) * 0.5,
+            y: (height - side) * 0.5,
+            width: side,
+            height: side
+        )
 
         return GGNickBadgeArt.render(size: canvas) { context in
-            // 1. Native Telegram scalloped verified seal with crisp white checkmark.
-            let sealRect = CGRect(
-                x: 0.0,
-                y: (height - sealSide) * 0.5,
-                width: sealSide,
-                height: sealSide
-            )
             context.saveGState()
             context.beginTransparencyLayer(auxiliaryInfo: nil)
             context.setFillColor(tgBlue.cgColor)
             context.addPath(GGNickBadgeArt.sealPath(in: sealRect).cgPath)
             context.fillPath()
 
-            // Crisp Telegram checkmark cut out cleanly from the seal.
             let check = UIBezierPath()
             check.move(to: CGPoint(x: sealRect.minX + sealRect.width * 0.29, y: sealRect.minY + sealRect.height * 0.52))
             check.addLine(to: CGPoint(x: sealRect.minX + sealRect.width * 0.44, y: sealRect.minY + sealRect.height * 0.67))
             check.addLine(to: CGPoint(x: sealRect.minX + sealRect.width * 0.72, y: sealRect.minY + sealRect.height * 0.36))
             context.setBlendMode(.clear)
-            context.setLineWidth(max(1.4, sealSide * 0.115))
+            context.setLineWidth(max(1.4, side * 0.118))
             context.setLineCap(.round)
             context.setLineJoin(.round)
             context.addPath(check.cgPath)
             context.strokePath()
             context.endTransparencyLayer()
             context.restoreGState()
-
-            // 2. Native Telegram admin/role tinted pill with crisp SF Pro Semibold "DEV".
-            let tagRect = CGRect(
-                x: sealSide + gap,
-                y: (height - tagHeight) * 0.5,
-                width: tagWidth,
-                height: tagHeight
-            )
-            let tagRadius = tagHeight * 0.30
-            let tagPath = UIBezierPath(roundedRect: tagRect, cornerRadius: tagRadius)
-            context.saveGState()
-            context.setFillColor(tgBlue.withAlphaComponent(0.16).cgColor)
-            context.addPath(tagPath.cgPath)
-            context.fillPath()
-            context.restoreGState()
-
-            let textOrigin = CGPoint(
-                x: tagRect.midX - labelSize.width * 0.5,
-                y: tagRect.midY - labelSize.height * 0.5
-            )
-            label.draw(at: textOrigin)
         }
     }
 

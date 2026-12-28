@@ -1484,12 +1484,16 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
                 self.ggSpringLink?.invalidate()
                 self.ggSpringLink = nil
                 self.ggSpring = nil
-                self.applyGGSpringProgress(CGFloat(targetPos), opening: opening)
                 if opening {
+                    self.applyGGSpringProgress(CGFloat(targetPos), opening: true)
                     self.teardownMorphHierarchy(restoreContainerTransform: true)
                 } else {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.applyGGSpringProgress(0.0, opening: false)
                     self.dockSource?.setPlaylistProgress(0.0)
                     self.teardownMorphHierarchy(restoreContainerTransform: false)
+                    CATransaction.commit()
                 }
                 let done = self.ggSpringCompletion
                 self.ggSpringCompletion = nil
@@ -1504,7 +1508,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             return
         }
         let p = max(0.0, min(1.0, rawP))
-        let travelY = max(-0.012, min(1.012, rawP))
+        let travelY = opening ? max(-0.006, min(1.024, rawP)) : max(-0.004, min(1.015, rawP))
 
         let target = self.resolvedTargetSheet()
         let topSheet = self.morphStartSheet ?? target.rect
@@ -1526,14 +1530,14 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         )
         let radius = max(0.0, startRadius + (topRadius - startRadius) * p)
 
-        // Material & choreography curves: real Liquid Glass card folds directly into the dock pill
-        // with zero material mismatch at p == 0 (identical GlassBackgroundView on both sides).
+        // Apple Music spatial choreography: keep the morph card at full opacity all the way to p == 0
+        // so it physically lands onto the dock pill before swapping in one atomic transaction.
         let isDark = self.presentationData.theme.overallDarkAppearance
-        let fieldAlpha = GGSpring1D.smoothstep(0.24, 0.84, p)
-        let rimAlpha = Float(0.10 * GGSpring1D.smoothstep(0.06, 0.28, p) * (1.0 - GGSpring1D.smoothstep(0.32, 0.82, p)))
-        let miniAlpha = 1.0 - GGSpring1D.smoothstep(0.16, 0.54, p)
-        let contentAlpha = GGSpring1D.smoothstep(0.26, 0.80, p)
-        let controlsAlpha = GGSpring1D.smoothstep(0.34, 0.86, p)
+        let fieldAlpha = GGSpring1D.smoothstep(0.16, 0.72, p)
+        let rimAlpha = Float(0.10 * GGSpring1D.smoothstep(0.05, 0.24, p) * (1.0 - GGSpring1D.smoothstep(0.32, 0.80, p)))
+        let miniAlpha = 1.0 - GGSpring1D.smoothstep(0.08, 0.46, p)
+        let contentAlpha = GGSpring1D.smoothstep(0.24, 0.76, p)
+        let controlsAlpha = GGSpring1D.smoothstep(0.32, 0.84, p)
         let controlsLiftY = 14.0 * (1.0 - GGSpring1D.smoothstep(0.46, 1.0, p))
 
         let resting = self.resolvedRestingContainerMetrics()
@@ -1552,13 +1556,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         // 1. Background dimming scrim
         self.dimNode.alpha = p
 
-        // 2. Real Liquid Glass card + blooming sheet fill + specular rim
-        // On close, reveal the real dock pill underneath once p <= 0.12 and dissolve the overlay card
-        // cleanly over [0.12 -> 0.0] so removing the overlay controller causes zero visual blink.
-        let closeOverlayAlpha: CGFloat = opening ? 1.0 : GGSpring1D.smoothstep(0.0, 0.12, p)
+        // 2. Real Liquid Glass card + blooming sheet fill + specular rim (never fades early!)
         if let sheetView = self.morphSheetView {
             sheetView.frame = sheet
-            sheetView.alpha = closeOverlayAlpha
+            sheetView.alpha = 1.0
             let innerBounds = CGRect(origin: .zero, size: sheet.size)
             if let glassContainer = self.morphGlassContainer, let glassView = self.morphGlassView {
                 glassContainer.frame = innerBounds
@@ -1595,11 +1596,11 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         self.controlsNode.layer.transform = CATransform3DMakeTranslation(0.0, controlsLiftY, 0.0)
         self.controlsNode.alpha = controlsAlpha
 
-        // 4. Crisp unstretched mini-player content pinned to the top edge of the morphing card
+        // 4. Crisp unstretched mini-player content riding inside the morphing card all the way home
         if let wrap = self.barRiderWrap, let rider = self.barRiderView {
             wrap.frame = sheet
             wrap.layer.cornerRadius = radius
-            wrap.alpha = closeOverlayAlpha
+            wrap.alpha = 1.0
             let riderLift = 2.0 * GGSpring1D.smoothstep(0.0, 0.35, p)
             rider.frame = CGRect(
                 x: (sheet.width - start.width) * 0.5,
@@ -1610,10 +1611,8 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             rider.alpha = miniAlpha
         }
 
-        // 5. Real Liquid Glass dock pill cross-dissolves seamlessly; on close it reaches full opacity
-        // underneath the overlay before the overlay fades out over [0.12 -> 0.0].
-        let dockProgress = opening ? p : max(0.0, (p - 0.12) / 0.88)
-        self.dockSource?.setPlaylistProgress(dockProgress)
+        // 5. Keep the real dock pill hidden until the card physically lands at p == 0.0
+        self.dockSource?.setPlaylistProgress(p)
 
         CATransaction.commit()
     }

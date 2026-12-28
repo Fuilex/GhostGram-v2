@@ -58,6 +58,7 @@ import StatisticsUI
 import ChatHistoryEntry
 import ChatMessageItem
 import ChatMessageItemImpl
+import GGAppearance
 import ChatRecentActionsController
 import PeerInfoScreen
 import PeerInfoPaneNode
@@ -2164,6 +2165,18 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func makeOverlayAudioPlayerController(context: AccountContext, chatLocation: ChatLocation, type: MediaManagerPlayerType, initialMessageId: EngineMessage.Id, initialOrder: MusicPlaybackSettingsOrder, playlistLocation: SharedMediaPlaylistLocation?, parentNavigationController: NavigationController?) -> ViewController & OverlayAudioPlayerController {
+        if type == .music,
+           GGPlaylistSettings.isAppleMusicPlaylistEnabled,
+           let peerLocation = playlistLocation as? PeerMessagesPlaylistLocation,
+           case let .savedMusic(savedMusicContext, _, _) = peerLocation {
+            return GGAppleMusicPlaylistController(
+                context: context,
+                peerId: savedMusicContext.peerId,
+                savedMusicContext: savedMusicContext,
+                initialOrder: initialOrder,
+                parentNavigationController: parentNavigationController
+            )
+        }
         return OverlayAudioPlayerControllerImpl(context: context, chatLocation: chatLocation, type: type, initialMessageId: initialMessageId, initialOrder: initialOrder, playlistLocation: playlistLocation, parentNavigationController: parentNavigationController)
     }
     

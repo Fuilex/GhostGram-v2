@@ -45,6 +45,7 @@ enum GGAppearanceMenu {
     // Sections of «Плеер в профиле» (dedicated tab).
     static let profileMusicPattern = GGMenuSectionID("appearance.profileMusic.pattern")
     static let profileMusicAnim = GGMenuSectionID("appearance.profileMusic.animation")
+    static let playlistRedesign = GGMenuSectionID("appearance.profileMusic.playlistRedesign")
     // The font tab.
     static let fontTab = GGMenuTabID("appearance.font")
     static let fontSystem = GGMenuSectionID("appearance.font.systemDesigns")
@@ -740,5 +741,63 @@ enum GGAppearanceMenu {
             GGMenuChoiceOption(value: "vinyl", title: { GGStrings.Appearance.Profile.musicAnimVinyl }),
             GGMenuChoiceOption(value: "wave", title: { GGStrings.Appearance.Profile.musicAnimWave })
         ]), isVisible: isLarge))
+
+        // Apple Music Playlist Redesign (Beta) + Offline Downloads Manager
+        GGPlaylistSettings.declare()
+        let isCyrillicMusic: () -> Bool = {
+            GGStrings.Appearance.Profile.musicDisplay.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        }
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
+            id: GGAppearanceMenu.playlistRedesign,
+            screen: .tab(tab),
+            order: 500,
+            header: { isCyrillicMusic() ? "Плейлист (Бета)" : "Playlist (Beta)" },
+            footer: { _ in
+                isCyrillicMusic()
+                    ? "Полноэкранный плейлист в стиле Apple Music с аватаркой в шапке, док баром и скачиванием треков для оффлайн прослушивания"
+                    : "Full screen Apple Music style playlist with hero avatar, dock bar and offline track downloads"
+            }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "appearance.playlist.preview",
+            section: GGAppearanceMenu.playlistRedesign,
+            order: 100,
+            title: { "" },
+            kind: .preview(.custom(height: GGPlaylistRedesignPreviewView.height, make: { _ in
+                return GGPlaylistRedesignPreviewView(frame: CGRect())
+            }))
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "appearance.playlist.appleMusicRedesign",
+            section: GGAppearanceMenu.playlistRedesign,
+            order: 200,
+            title: { isCyrillicMusic() ? "Редизайн плейлиста (Бета)" : "Apple Music Playlist (Beta)" },
+            subtitle: {
+                isCyrillicMusic()
+                    ? "Открывает плейлисты профилей на весь экран в стиле Apple Music с сохранением док бара и мини плеера"
+                    : "Opens profile playlists full screen in Apple Music style while keeping the dock bar and mini player"
+            },
+            kind: .toggle(.global(GGPlaylistSettings.appleMusicPlaylist)),
+            searchKeywords: { ["playlist", "apple music", "плейлист", "музыка", "бета"] }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "appearance.playlist.offlineTracks",
+            section: GGAppearanceMenu.playlistRedesign,
+            order: 300,
+            title: { isCyrillicMusic() ? "Скачанные треки" : "Downloaded Tracks" },
+            icon: .system("arrow.down.circle"),
+            kind: .action({ menuContext in
+                menuContext.push(GGOfflineTracksController(context: menuContext.context))
+            }),
+            searchKeywords: { ["offline", "download", "cache", "скачанные", "оффлайн", "треки"] },
+            label: { _ in
+                let count = GGOfflineMusicStore.shared.count()
+                if count == 0 {
+                    return isCyrillicMusic() ? "Пусто" : "Empty"
+                }
+                let size = GGOfflineMusicStore.formattedByteCount(GGOfflineMusicStore.shared.totalSizeBytes())
+                return "\(count) (\(size))"
+            }
+        ))
     }
 }
