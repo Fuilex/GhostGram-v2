@@ -251,6 +251,9 @@ func titlePanelForChatPresentationInterfaceState(_ chatPresentationInterfaceStat
 /// bot bar for the lifetime of every transient context (an in-progress request, a toast) that
 /// displaces the report bar without showing it.
 func managingBotTitlePanelForChatPresentationInterfaceState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, displayedTitlePanel: ChatTitleAccessoryPanelNode?, currentPanel: ChatManagingBotTitlePanelNode?, interfaceInteraction: ChatPanelInterfaceInteraction?) -> ChatManagingBotTitlePanelNode? {
+    if let show = UserDefaults.standard.object(forKey: "gg.interface.showBusinessBotBanner") as? Bool, !show {
+        return nil
+    }
     guard let contactStatus = chatPresentationInterfaceState.contactStatus, contactStatus.managingBot != nil else {
         return nil
     }

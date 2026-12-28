@@ -81,6 +81,10 @@ enum InterfaceSettings {
     static let disablePinnedTint = GGSetting<Bool>("interface.chatList.disablePinnedTint", default: false)
     /// Intensity of pinned chats background tint in percent (0 = same as regular chats, 100 = Telegram default).
     static let pinnedTintIntensity = GGSetting<Double>("interface.chatList.pinnedTintIntensity", default: 100.0)
+    /// Shows or hides the top "bot manages this chat" business bot banner in chats.
+    static let showBusinessBotBanner = GGSetting<Bool>("interface.chat.showBusinessBotBanner", default: true)
+    /// Backdrop blur intensity behind message context menus (0% = clear, 100% = Telegram default).
+    static let contextMenuBlur = GGSetting<Double>("interface.contextMenu.blur", default: 100.0)
     /// SG-B2: lines of message preview, "1" / "2" / "3". "2" is Telegram's layout.
     static let previewLines = GGSetting<String>("interface.chatList.previewLines", default: "2")
     /// Row height in percent of Telegram's ("80" … "130").
@@ -266,6 +270,8 @@ enum InterfaceSettings {
         let _ = InterfaceSettings.storyRingColor
         let _ = InterfaceSettings.disablePinnedTint
         let _ = InterfaceSettings.pinnedTintIntensity
+        let _ = InterfaceSettings.showBusinessBotBanner
+        let _ = InterfaceSettings.contextMenuBlur
 
         let _ = InterfaceSettings.foldersAtBottom
         let _ = InterfaceSettings.foldersAtBottomImported

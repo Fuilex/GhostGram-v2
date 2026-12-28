@@ -373,6 +373,13 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
         }
     }
     
+    private static func ggContextMenuBlurAlpha() -> CGFloat {
+        if let raw = UserDefaults.standard.object(forKey: "gg.interface.contextMenuBlur") as? Double {
+            return CGFloat(max(0.0, min(100.0, raw)) / 100.0)
+        }
+        return 1.0
+    }
+
     @objc private func dimNodeTapped() {
         guard self.animatedIn else {
             return
@@ -542,8 +549,15 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
                 let propertyAnimator = propertyAnimator as? UIViewPropertyAnimator
                 propertyAnimator?.stopAnimation(true)
             }
-            self.effectView.effect = makeCustomZoomBlurEffect(isLight: presentationData.theme.rootController.keyboardColor == .light)
-            self.effectView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2 * animationDurationFactor)
+            let targetBlurAlpha = ContextControllerNode.ggContextMenuBlurAlpha()
+            if targetBlurAlpha > 0.001 {
+                self.effectView.effect = makeCustomZoomBlurEffect(isLight: presentationData.theme.rootController.keyboardColor == .light)
+                self.effectView.alpha = targetBlurAlpha
+                self.effectView.layer.animateAlpha(from: 0.0, to: targetBlurAlpha, duration: 0.2 * animationDurationFactor)
+            } else {
+                self.effectView.effect = nil
+                self.effectView.alpha = 0.0
+            }
             self.propertyAnimator = UIViewPropertyAnimator(duration: 0.2 * animationDurationFactor * UIView.animationDurationFactor(), curve: .easeInOut, animations: {
             })
         }
@@ -559,8 +573,15 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
                 })
             }
         } else {
+            let targetBlurAlpha = ContextControllerNode.ggContextMenuBlurAlpha()
             UIView.animate(withDuration: 0.2 * animationDurationFactor, animations: {
-                self.effectView.effect = makeCustomZoomBlurEffect(isLight: self.presentationData.theme.rootController.keyboardColor == .light)
+                if targetBlurAlpha > 0.001 {
+                    self.effectView.effect = makeCustomZoomBlurEffect(isLight: self.presentationData.theme.rootController.keyboardColor == .light)
+                    self.effectView.alpha = targetBlurAlpha
+                } else {
+                    self.effectView.effect = nil
+                    self.effectView.alpha = 0.0
+                }
             }, completion: { [weak self] _ in
                 self?.didCompleteAnimationIn = true
                 self?.actionsContainerNode.animateIn()
@@ -888,7 +909,8 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
                         intermediateCompletion()
                     })
                 }
-                self.effectView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2 * animationDurationFactor, delay: 0.0, timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, removeOnCompletion: false)
+                let currentBlurAlpha = self.effectView.alpha
+                self.effectView.layer.animateAlpha(from: currentBlurAlpha, to: 0.0, duration: 0.2 * animationDurationFactor, delay: 0.0, timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, removeOnCompletion: false)
             } else {
                 UIView.animate(withDuration: 0.21 * animationDurationFactor, animations: {
                     if #available(iOS 9.0, *) {
@@ -1037,7 +1059,8 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
                         intermediateCompletion()
                     })
                 }
-                self.effectView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.05 * animationDurationFactor, delay: 0.15, timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, removeOnCompletion: false)
+                let currentBlurAlpha = self.effectView.alpha
+                self.effectView.layer.animateAlpha(from: currentBlurAlpha, to: 0.0, duration: 0.05 * animationDurationFactor, delay: 0.15, timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, removeOnCompletion: false)
             } else {
                 UIView.animate(withDuration: 0.21 * animationDurationFactor, animations: {
                     if #available(iOS 9.0, *) {
@@ -1268,7 +1291,14 @@ final class ContextControllerNode: ViewControllerTracingNode, ASScrollViewDelega
                         propertyAnimator?.stopAnimation(true)
                     }
                 }
-                self.effectView.effect = makeCustomZoomBlurEffect(isLight: presentationData.theme.rootController.keyboardColor == .light)
+                let targetBlurAlpha = ContextControllerNode.ggContextMenuBlurAlpha()
+                if targetBlurAlpha > 0.001 {
+                    self.effectView.effect = makeCustomZoomBlurEffect(isLight: presentationData.theme.rootController.keyboardColor == .light)
+                    self.effectView.alpha = targetBlurAlpha
+                } else {
+                    self.effectView.effect = nil
+                    self.effectView.alpha = 0.0
+                }
                 self.dimNode.alpha = 1.0
             }
             self.dimNode.isHidden = false

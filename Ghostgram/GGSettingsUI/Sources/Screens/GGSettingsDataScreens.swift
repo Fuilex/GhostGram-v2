@@ -76,6 +76,11 @@ func ggRegisterBuiltInRows() {
         isDestructive: true
     ))
 
+    let _ = GGUpdateChecker.autoCheckEnabled
+    let isCyrillicAbout: () -> Bool = {
+        GGStrings.Menu.About.version.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+    }
+
     GGMenuRegistry.register(GGMenuRow(
         id: "menu.about.version",
         section: .aboutInfo,
@@ -89,6 +94,33 @@ func ggRegisterBuiltInRows() {
         label: { _ in
             return ggAppVersionString()
         }
+    ))
+    GGMenuRegistry.register(GGMenuRow(
+        id: "menu.about.checkUpdates",
+        section: .aboutInfo,
+        order: 200,
+        title: { isCyrillicAbout() ? "Проверить обновления" : "Check for Updates" },
+        icon: .bundle("Chat/Context Menu/Download"),
+        kind: .action({ menuContext in
+            GGUpdateChecker.shared.checkManually(menuContext: menuContext, isCyrillic: isCyrillicAbout())
+        }),
+        searchKeywords: { ["update", "updates", "обновление", "обновления"] },
+        label: { _ in
+            GGUpdateChecker.shared.checkIfDueSilently()
+            return GGUpdateChecker.shared.statusLabel(isCyrillic: isCyrillicAbout())
+        }
+    ))
+    GGMenuRegistry.register(GGMenuRow(
+        id: "menu.about.autoCheckUpdates",
+        section: .aboutInfo,
+        order: 300,
+        title: { isCyrillicAbout() ? "Автопроверка обновлений" : "Auto-Check Updates" },
+        subtitle: {
+            isCyrillicAbout()
+                ? "Редко проверяет новые релизы на GitHub (раз в 24 часа)."
+                : "Infrequently checks GitHub releases (once every 24 hours)."
+        },
+        kind: .toggle(.global(GGUpdateChecker.autoCheckEnabled))
     ))
     for (index, link) in ggMenuLinks.enumerated() {
         let id = link.id

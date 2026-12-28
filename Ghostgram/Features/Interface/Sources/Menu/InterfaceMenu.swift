@@ -23,6 +23,7 @@ enum InterfaceMenu {
     private static let panelsTyping = GGMenuSectionID("appearance.panels.typing")
     private static let panelsButtons = GGMenuSectionID("appearance.panels.buttons")
     private static let panelsReactions = GGMenuSectionID("appearance.panels.reactions")
+    private static let panelsContextMenu = GGMenuSectionID("appearance.panels.contextMenu")
     private static let badgeSize = GGMenuSectionID("appearance.islandBadge.size")
     private static let badgeStyle = GGMenuSectionID("appearance.islandBadge.style")
     private static let badgeStudio = GGMenuSectionID("appearance.islandBadge.studio")
@@ -98,6 +99,19 @@ enum InterfaceMenu {
             title: { isCyrillic() ? "Интенсивность фона закрепленных" : "Pinned Background Intensity" },
             kind: .slider(.global(InterfaceSettings.pinnedTintIntensity), range: 0.0 ... 100.0, step: 5.0, format: InterfaceMenu.percent),
             isVisible: { _ in !InterfaceSettings.disablePinnedTint.value }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.chat.showBusinessBotBanner",
+            section: main,
+            order: 190,
+            title: { isCyrillic() ? "Плашка бота в чатах" : "Bot Banner in Chats" },
+            subtitle: {
+                isCyrillic()
+                    ? "Показывает или скрывает верхнюю плашку «бот управляет этим чатом»."
+                    : "Shows or hides the top 'bot manages this chat' banner inside chats."
+            },
+            kind: .toggle(.global(InterfaceSettings.showBusinessBotBanner)),
+            searchKeywords: { ["bot", "banner", "бот", "плашка"] }
         ))
 
         let toggles: [(String, Int, () -> String, (() -> String)?, GGSetting<Bool>, () -> [String])] = [
@@ -281,6 +295,34 @@ enum InterfaceMenu {
             return "\(InterfaceSettings.customReactionsList.value.count)"
         }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.customReactions.appendStandard", section: InterfaceMenu.panelsReactions, order: 300, title: { GGStrings.Interface.Menu.appendStandardReactions }, kind: .toggle(.global(InterfaceSettings.customReactionsAppendStandard)), isVisible: { _ in InterfaceSettings.customReactions.value }))
+
+        // Context menu backdrop blur
+        let isCyrillicPanels: () -> Bool = {
+            GGStrings.Interface.Menu.compactList.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        }
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
+            id: InterfaceMenu.panelsContextMenu,
+            screen: .tab(tab),
+            order: 650,
+            header: { isCyrillicPanels() ? "Контекстное меню" : "Context Menu" }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.contextMenu.blurPreview",
+            section: InterfaceMenu.panelsContextMenu,
+            order: 100,
+            title: { "" },
+            kind: .preview(.custom(height: GGContextMenuBlurPreviewView.height, make: { _ in
+                return GGContextMenuBlurPreviewView(frame: CGRect())
+            }))
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.contextMenu.blur",
+            section: InterfaceMenu.panelsContextMenu,
+            order: 200,
+            title: { isCyrillicPanels() ? "Размытие за меню" : "Menu Background Blur" },
+            kind: .slider(.global(InterfaceSettings.contextMenuBlur), range: 0.0 ... 100.0, step: 5.0, format: InterfaceMenu.percent),
+            searchKeywords: { ["blur", "context", "menu", "размытие", "меню"] }
+        ))
     }
 
     private static func presetTitle(_ preset: String) -> String {

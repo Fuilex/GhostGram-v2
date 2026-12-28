@@ -124,6 +124,8 @@ struct GGInterfaceSnapshot: Equatable {
         let pinnedTintIntensity: Int = InterfaceSettings.disablePinnedTint.value
             ? 0
             : Int(min(100.0, max(0.0, InterfaceSettings.pinnedTintIntensity.value)).rounded())
+        UserDefaults.standard.set(InterfaceSettings.showBusinessBotBanner.value, forKey: "gg.interface.showBusinessBotBanner")
+        UserDefaults.standard.set(InterfaceSettings.contextMenuBlur.value, forKey: "gg.interface.contextMenuBlur")
 
         return GGInterfaceSnapshot(
             rowStyle: rowStyle,
