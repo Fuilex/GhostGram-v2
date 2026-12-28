@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Ghostgram/Features/Interface/Assets/AppIcons/Ghost.alticon/GhostgramIcon@3x.png" width="112" height="112" alt="GhostGram">
+  <img src="Ghostgram/Features/Interface/Assets/AppIcons/GhostV2-readme.png" width="112" height="112" alt="GhostGram v2">
 </p>
 
 <h1 align="center">GhostGram v2</h1>
