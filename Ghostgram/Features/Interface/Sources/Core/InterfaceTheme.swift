@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Display
 import SwiftSignalKit
 import TelegramPresentationData
 
@@ -65,6 +66,13 @@ enum InterfaceTheme {
         var chatList = base.chatList
         if let ringColor = GGColorHex.color(snapshot.storyRingColor) {
             chatList = chatList.withUpdated(storyUnseenColors: PresentationThemeGradientColors(topColor: ringColor, bottomColor: ringColor))
+        }
+        if snapshot.pinnedTintIntensity < 100 {
+            let alpha = CGFloat(max(0, min(100, snapshot.pinnedTintIntensity))) / 100.0
+            let adjustedPinned = alpha <= 0.001
+                ? chatList.itemBackgroundColor
+                : chatList.itemBackgroundColor.mixedWith(chatList.pinnedItemBackgroundColor, alpha: alpha)
+            chatList = chatList.withUpdated(pinnedItemBackgroundColor: adjustedPinned)
         }
         // Always a new instance, even when no color changed: the instance is what tells the
         // screens to rebuild with the new snapshot.

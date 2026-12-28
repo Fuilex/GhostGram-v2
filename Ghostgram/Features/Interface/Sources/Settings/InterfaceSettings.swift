@@ -77,6 +77,10 @@ enum InterfaceSettings {
 
     /// SG-B1: smaller rows and avatars.
     static let compactList = GGSetting<Bool>("interface.chatList.compact", default: false)
+    /// Completely removes the gray background tint on pinned chats and archive.
+    static let disablePinnedTint = GGSetting<Bool>("interface.chatList.disablePinnedTint", default: false)
+    /// Intensity of pinned chats background tint in percent (0 = same as regular chats, 100 = Telegram default).
+    static let pinnedTintIntensity = GGSetting<Double>("interface.chatList.pinnedTintIntensity", default: 100.0)
     /// SG-B2: lines of message preview, "1" / "2" / "3". "2" is Telegram's layout.
     static let previewLines = GGSetting<String>("interface.chatList.previewLines", default: "2")
     /// Row height in percent of Telegram's ("80" … "130").
@@ -260,6 +264,8 @@ enum InterfaceSettings {
         let _ = InterfaceSettings.avatarCorners
         let _ = InterfaceSettings.roundAvatarsInForums
         let _ = InterfaceSettings.storyRingColor
+        let _ = InterfaceSettings.disablePinnedTint
+        let _ = InterfaceSettings.pinnedTintIntensity
 
         let _ = InterfaceSettings.foldersAtBottom
         let _ = InterfaceSettings.foldersAtBottomImported

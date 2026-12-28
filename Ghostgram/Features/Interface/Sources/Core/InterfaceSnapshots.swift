@@ -17,6 +17,8 @@ struct GGInterfaceSnapshot: Equatable {
     var titleStyle: GGChatListTitleStyle
     /// "RRGGBB" or "" (the theme's colors).
     var storyRingColor: String
+    /// 0...100 (0 = disabled, matches regular chat background; 100 = Telegram default).
+    var pinnedTintIntensity: Int
     var hideSearchField: Bool
     var folderAllChatsTitle: String
     var compactFolderTabs: Bool
@@ -39,7 +41,7 @@ struct GGInterfaceSnapshot: Equatable {
     /// What the published theme depends on: a change re-emits PresentationData with a new theme
     /// instance, which recreates ChatListPresentationData (row style) and redraws avatars.
     var themeKey: GGInterfaceThemeKey {
-        return GGInterfaceThemeKey(rowStyle: self.rowStyle, avatarShape: self.avatarShape, storyRingColor: self.storyRingColor, titleStyle: self.titleStyle, hideSearchField: self.hideSearchField, folderKey: "\(self.folderAllChatsTitle)|\(self.compactFolderTabs)|\(self.folderBarHeightOffset)|\(self.foldersAtBottom)", rowContentKey: self.rowContentKey)
+        return GGInterfaceThemeKey(rowStyle: self.rowStyle, avatarShape: self.avatarShape, storyRingColor: self.storyRingColor, pinnedTintIntensity: self.pinnedTintIntensity, titleStyle: self.titleStyle, hideSearchField: self.hideSearchField, folderKey: "\(self.folderAllChatsTitle)|\(self.compactFolderTabs)|\(self.folderBarHeightOffset)|\(self.foldersAtBottom)", rowContentKey: self.rowContentKey)
     }
 
     static func rowContentKey(hidePreview: Bool, hidePreviewScope: String, swipeActions: String) -> String {
@@ -119,12 +121,17 @@ struct GGInterfaceSnapshot: Equatable {
             )
         }
 
+        let pinnedTintIntensity: Int = InterfaceSettings.disablePinnedTint.value
+            ? 0
+            : Int(min(100.0, max(0.0, InterfaceSettings.pinnedTintIntensity.value)).rounded())
+
         return GGInterfaceSnapshot(
             rowStyle: rowStyle,
             avatarShape: avatarShape,
             tabBarStyle: tabBarStyle,
             titleStyle: titleStyle,
             storyRingColor: GGColorHex.normalized(InterfaceSettings.storyRingColor.value) ?? "",
+            pinnedTintIntensity: pinnedTintIntensity,
             hideSearchField: InterfaceSettings.hideSearchField.value,
             folderAllChatsTitle: InterfaceSettings.allChatsTitle.value,
             compactFolderTabs: InterfaceSettings.compactFolderTabs.value,
@@ -148,6 +155,7 @@ struct GGInterfaceThemeKey: Equatable {
     var rowStyle: GGChatListRowStyle
     var avatarShape: GGAvatarShape
     var storyRingColor: String
+    var pinnedTintIntensity: Int
     var titleStyle: GGChatListTitleStyle
     var hideSearchField: Bool
     var folderKey: String
@@ -155,7 +163,7 @@ struct GGInterfaceThemeKey: Equatable {
 
     var isUpstream: Bool {
         let upstreamLook: Bool = self.rowStyle == GGChatListRowStyle.upstream && self.avatarShape == GGAvatarShape.upstream && self.titleStyle == GGChatListTitleStyle.upstream
-        let upstreamContent: Bool = self.storyRingColor.isEmpty && !self.hideSearchField && self.folderKey == GGInterfaceThemeKey.upstreamFolderKey && self.rowContentKey.isEmpty
+        let upstreamContent: Bool = self.storyRingColor.isEmpty && self.pinnedTintIntensity == 100 && !self.hideSearchField && self.folderKey == GGInterfaceThemeKey.upstreamFolderKey && self.rowContentKey.isEmpty
         return upstreamLook && upstreamContent
     }
 

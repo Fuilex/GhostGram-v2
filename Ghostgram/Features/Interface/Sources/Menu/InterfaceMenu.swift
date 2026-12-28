@@ -76,6 +76,30 @@ enum InterfaceMenu {
             }
         })
 
+        let isCyrillic: () -> Bool = {
+            GGStrings.Interface.Menu.compactList.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        }
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.chatList.disablePinnedTint",
+            section: main,
+            order: 150,
+            title: { isCyrillic() ? "Убрать серый фон закрепленных" : "Disable Pinned Chats Tint" },
+            subtitle: {
+                isCyrillic()
+                    ? "Делает фон закрепленных чатов и архива таким же, как у обычных чатов."
+                    : "Makes pinned chats and archive match the regular chat list background."
+            },
+            kind: .toggle(.global(InterfaceSettings.disablePinnedTint))
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.chatList.pinnedTintIntensity",
+            section: main,
+            order: 175,
+            title: { isCyrillic() ? "Интенсивность фона закрепленных" : "Pinned Background Intensity" },
+            kind: .slider(.global(InterfaceSettings.pinnedTintIntensity), range: 0.0 ... 100.0, step: 5.0, format: InterfaceMenu.percent),
+            isVisible: { _ in !InterfaceSettings.disablePinnedTint.value }
+        ))
+
         let toggles: [(String, Int, () -> String, (() -> String)?, GGSetting<Bool>, () -> [String])] = [
             ("interface.chatList.compact", 200, { GGStrings.Interface.Menu.compactList }, { GGStrings.Interface.Menu.compactListInfo }, InterfaceSettings.compactList, { [] }),
             ("interface.chatList.senderAvatars", 600, { GGStrings.Interface.Menu.senderAvatars }, { GGStrings.Interface.Menu.senderAvatarsInfo }, InterfaceSettings.senderAvatars, { [] }),
