@@ -13,6 +13,7 @@ import ChatListFilterSettingsHeaderItem
 import PremiumUI
 import UndoUI
 import ChatFolderLinkPreviewScreen
+import GGAppearanceSettings
 
 private final class ChatListFilterPresetListControllerArguments {
     let context: AccountContext
@@ -608,7 +609,7 @@ public func chatListFilterPresetListController(context: AccountContext, mode: Ch
         let updatedTheme = presentationData.theme.withModalBlocksBackground()
         presentationData = presentationData.withUpdated(theme: updatedTheme)
         
-        let isPremium = peer?.isPremium ?? false
+        let isPremium = (peer?.isPremium ?? false) || GGAppearanceSettings.localPremiumFoldersEnabled
         let limits = allLimits.0
         let premiumLimits = allLimits.1
         
@@ -786,7 +787,7 @@ public func chatListFilterPresetListController(context: AccountContext, mode: Ch
             context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
         )
         |> deliverOnMainQueue).start(next: { order, peer in
-            let isPremium = peer?.isPremium ?? false
+            let isPremium = (peer?.isPremium ?? false) || GGAppearanceSettings.localPremiumFoldersEnabled
             if !isPremium, let order = order, order.first != 0 {
                 updatedFilterOrder.set(.single(previousOrder))
 

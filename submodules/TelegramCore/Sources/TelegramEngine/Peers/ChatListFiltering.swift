@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import GGCore
 internal import TelegramApi
 
 
@@ -1142,7 +1143,7 @@ func _internal_generateNewChatListFilterId(filters: [ChatListFilter]) -> Int32 {
     }
 }
 
-func _internal_updateChatListFiltersInteractively(postbox: Postbox, _ f: @escaping ([ChatListFilter]) -> [ChatListFilter]) -> Signal<[ChatListFilter], NoError> {
+func _internal_updateChatListFiltersInteractively(postbox: Postbox, accountPeerId: PeerId? = nil, _ f: @escaping ([ChatListFilter]) -> [ChatListFilter]) -> Signal<[ChatListFilter], NoError> {
     return postbox.transaction { transaction -> [ChatListFilter] in
         var updated: [ChatListFilter] = []
         var hasUpdates = false
@@ -1160,15 +1161,21 @@ func _internal_updateChatListFiltersInteractively(postbox: Postbox, _ f: @escapi
             return PreferencesEntry(state)
         })
         if hasUpdates {
+            if let accountPeerId,
+               GGLocalPremium.foldersEnabled,
+               !((transaction.getPeer(accountPeerId) as? TelegramUser)?.flags.contains(.isPremium) ?? false) {
+                GGLocalPremiumOverrides.shared.recordFolderTagColors(accountPeerId: accountPeerId, filters: updated)
+            }
             requestChatListFiltersSync(transaction: transaction)
         }
         return updated
     }
 }
 
-func _internal_updateChatListFiltersDisplayTagsInteractively(postbox: Postbox, displayTags: Bool) -> Signal<Never, NoError> {
+func _internal_updateChatListFiltersDisplayTagsInteractively(postbox: Postbox, accountPeerId: PeerId? = nil, displayTags: Bool) -> Signal<Never, NoError> {
     return postbox.transaction { transaction -> Void in
         var hasUpdates = false
+        var updatedFiltersForLocal: [ChatListFilter]?
         transaction.updatePreferencesEntry(key: PreferencesKeys.chatListFilters, { entry in
             var state = entry?.get(ChatListFiltersState.self) ?? ChatListFiltersState.default
             if displayTags != state.displayTags {
@@ -1187,6 +1194,7 @@ func _internal_updateChatListFiltersDisplayTagsInteractively(postbox: Postbox, d
                             }
                         }
                     }
+                    updatedFiltersForLocal = state.filters
                 }
                 
                 hasUpdates = true
@@ -1197,6 +1205,14 @@ func _internal_updateChatListFiltersDisplayTagsInteractively(postbox: Postbox, d
             return PreferencesEntry(state)
         })
         if hasUpdates {
+            if let accountPeerId,
+               GGLocalPremium.foldersEnabled,
+               !((transaction.getPeer(accountPeerId) as? TelegramUser)?.flags.contains(.isPremium) ?? false) {
+                GGLocalPremiumOverrides.shared.setFolderDisplayTags(accountPeerId: accountPeerId, enabled: displayTags)
+                if let updatedFiltersForLocal {
+                    GGLocalPremiumOverrides.shared.recordFolderTagColors(accountPeerId: accountPeerId, filters: updatedFiltersForLocal)
+                }
+            }
             requestChatListFiltersSync(transaction: transaction)
         }
     }
@@ -1718,16 +1734,26 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
         |> mapToSignal { remoteFilters, remoteTagsEnabled -> Signal<Never, NoError> in
             if localFilters == locallyKnownRemoteFilters && localDisplayTags == locallyKnownRemoteDisplayTags {
                 return postbox.transaction { transaction -> Void in
+                    let isLocalFoldersOnly = GGLocalPremium.foldersEnabled && !((transaction.getPeer(accountPeerId) as? TelegramUser)?.flags.contains(.isPremium) ?? false)
                     let _ = updateChatListFiltersState(transaction: transaction, { state in
                         var state = state
                         let currentFilters = state.filters
                         let serverFilters = remoteFilters.map { remoteFilter in
                             return remoteFilter.withLocalOnlyPeers(from: currentFilters.first(where: { $0.id == remoteFilter.id }))
                         }
-                        state.filters = chatListFiltersMergedOntoCurrent(current: currentFilters, read: localFilters, merged: serverFilters)
+                        var nextFilters = chatListFiltersMergedOntoCurrent(current: currentFilters, read: localFilters, merged: serverFilters)
+                        if isLocalFoldersOnly {
+                            nextFilters = GGLocalPremiumOverrides.shared.applyingFolderTagColors(accountPeerId: accountPeerId, to: nextFilters)
+                        }
+                        state.filters = nextFilters
                         state.remoteFilters = serverFilters
-                        state.displayTags = remoteTagsEnabled
-                        state.remoteDisplayTags = state.displayTags
+                        if isLocalFoldersOnly, let localTagsOverride = GGLocalPremiumOverrides.shared.folderDisplayTagsOverride(accountPeerId: accountPeerId) {
+                            state.displayTags = localTagsOverride
+                            state.remoteDisplayTags = remoteTagsEnabled
+                        } else {
+                            state.displayTags = remoteTagsEnabled
+                            state.remoteDisplayTags = state.displayTags
+                        }
                         return state
                     })
                 }
@@ -1918,35 +1944,45 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             // The local folders move with it (the merge applied onto them, as the last write does), so a sync stopped
             // after this write leaves the two agreeing: the base alone moved made a folder made elsewhere read as
             // deleted here, and one deleted elsewhere as made here, by the next sync.
-            let storeAtAnswer = storeAnswered({ state in
-                state.filters = chatListFiltersMergedOntoCurrent(current: state.filters, read: localFilters, merged: mergedFilters)
-                var base = state.remoteFilters ?? []
-                for remoteFilter in remoteFilters {
-                    guard let merged = mergedFilters.first(where: { $0.id == remoteFilter.id }), remoteFilter.withLocalOnlyPeers(from: merged) == merged else {
-                        continue
+            let storeAtAnswer = postbox.transaction { transaction -> Void in
+                let isLocalFoldersOnly = GGLocalPremium.foldersEnabled && !((transaction.getPeer(accountPeerId) as? TelegramUser)?.flags.contains(.isPremium) ?? false)
+                let _ = updateChatListFiltersState(transaction: transaction, { state in
+                    var state = state
+                    var nextFilters = chatListFiltersMergedOntoCurrent(current: state.filters, read: localFilters, merged: mergedFilters)
+                    if isLocalFoldersOnly {
+                        nextFilters = GGLocalPremiumOverrides.shared.applyingFolderTagColors(accountPeerId: accountPeerId, to: nextFilters)
                     }
-                    if let index = base.firstIndex(where: { $0.id == remoteFilter.id }) {
-                        base[index] = merged
-                    } else {
-                        base.append(merged)
-                    }
-                }
-                base.removeAll(where: { filter in !remoteFilterIds.contains(filter.id) && !mergedFilterIds.contains(filter.id) })
-                if !reorderedLocally {
-                    let position: (ChatListFilter) -> Int = { filter in
-                        return remoteFilterIds.firstIndex(of: filter.id) ?? remoteFilterIds.count
-                    }
-                    base = base.enumerated().sorted(by: { lhs, rhs in
-                        let lhsPosition = position(lhs.element)
-                        let rhsPosition = position(rhs.element)
-                        if lhsPosition != rhsPosition {
-                            return lhsPosition < rhsPosition
+                    state.filters = nextFilters
+                    var base = state.remoteFilters ?? []
+                    for remoteFilter in remoteFilters {
+                        guard let merged = mergedFilters.first(where: { $0.id == remoteFilter.id }), remoteFilter.withLocalOnlyPeers(from: merged) == merged else {
+                            continue
                         }
-                        return lhs.offset < rhs.offset
-                    }).map { $0.element }
-                }
-                state.remoteFilters = base
-            })
+                        if let index = base.firstIndex(where: { $0.id == remoteFilter.id }) {
+                            base[index] = merged
+                        } else {
+                            base.append(merged)
+                        }
+                    }
+                    base.removeAll(where: { filter in !remoteFilterIds.contains(filter.id) && !mergedFilterIds.contains(filter.id) })
+                    if !reorderedLocally {
+                        let position: (ChatListFilter) -> Int = { filter in
+                            return remoteFilterIds.firstIndex(of: filter.id) ?? remoteFilterIds.count
+                        }
+                        base = base.enumerated().sorted(by: { lhs, rhs in
+                            let lhsPosition = position(lhs.element)
+                            let rhsPosition = position(rhs.element)
+                            if lhsPosition != rhsPosition {
+                                return lhsPosition < rhsPosition
+                            }
+                            return lhs.offset < rhs.offset
+                        }).map { $0.element }
+                    }
+                    state.remoteFilters = base
+                    return state
+                })
+            }
+            |> ignoreValues
             
             return storeAtAnswer
             |> then(
@@ -1963,9 +1999,14 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
             )
             |> then(
                 postbox.transaction { transaction -> Void in
+                    let isLocalFoldersOnly = GGLocalPremium.foldersEnabled && !((transaction.getPeer(accountPeerId) as? TelegramUser)?.flags.contains(.isPremium) ?? false)
                     let _ = updateChatListFiltersState(transaction: transaction, { state in
                         var state = state
-                        state.filters = chatListFiltersMergedOntoCurrent(current: state.filters, read: localFilters, merged: mergedFilters)
+                        var nextFilters = chatListFiltersMergedOntoCurrent(current: state.filters, read: localFilters, merged: mergedFilters)
+                        if isLocalFoldersOnly {
+                            nextFilters = GGLocalPremiumOverrides.shared.applyingFolderTagColors(accountPeerId: accountPeerId, to: nextFilters)
+                        }
+                        state.filters = nextFilters
                         state.remoteFilters = chatListFiltersKnownToServer(
                             remoteFilters: remoteFilters,
                             mergedFilters: mergedFilters,
@@ -1975,6 +2016,9 @@ func synchronizeChatListFilters(transaction: Transaction, accountPeerId: PeerId,
                             succeededUpdates: succeededUpdates.with { $0 },
                             reordered: !reorderNeeded || reorderSucceeded.with { $0 }
                         )
+                        if isLocalFoldersOnly, let localTagsOverride = GGLocalPremiumOverrides.shared.folderDisplayTagsOverride(accountPeerId: accountPeerId) {
+                            state.displayTags = localTagsOverride
+                        }
                         if !tagsNeeded || tagsSucceeded.with({ $0 }) {
                             state.remoteDisplayTags = state.displayTags
                         } else {

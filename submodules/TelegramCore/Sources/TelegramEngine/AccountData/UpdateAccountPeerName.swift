@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import GGCore
 internal import TelegramApi
 import MtProtoKit
 
@@ -101,7 +102,7 @@ private func _internal_applyAccountPeerColor(postbox: Postbox, network: Network,
     }
 }
 
-func _internal_updateNameColorAndEmoji(account: Account, nameColor: UpdateNameColor, profileColor: PeerNameColor?, profileBackgroundEmojiId: Int64?) -> Signal<Void, UpdateNameColorAndEmojiError> {
+func _internal_updateNameColorAndEmoji(account: Account, nameColor: UpdateNameColor, profileColor: PeerNameColor?, profileBackgroundEmojiId: Int64?, files: [TelegramMediaFile] = []) -> Signal<Void, UpdateNameColorAndEmojiError> {
     let peerId = account.peerId
     let postbox = account.postbox
     let network = account.network
@@ -130,12 +131,46 @@ func _internal_updateNameColorAndEmoji(account: Account, nameColor: UpdateNameCo
         flagsProfile |= 1 << 1
     }
     let inputProfileColor = Api.PeerColor.peerColor(.init(flags: flagsProfile, color: profileColor?.rawValue, backgroundEmojiId: profileBackgroundEmojiId))
-    return postbox.transaction { transaction -> Bool in
-        return transaction.getPeer(peerId) is TelegramUser
+    enum PeerColorMode {
+        case missingPeer
+        case handledLocally
+        case useServer
+    }
+    return postbox.transaction { transaction -> PeerColorMode in
+        guard let peer = transaction.getPeer(peerId) as? TelegramUser else {
+            return .missingPeer
+        }
+        if !peer.flags.contains(.isPremium), GGLocalPremium.enabled.value {
+            GGLocalPremiumOverrides.shared.setColors(
+                accountPeerId: peerId,
+                nameColor: nameColorValue,
+                backgroundEmojiId: backgroundEmojiIdValue,
+                profileColor: profileColor,
+                profileBackgroundEmojiId: profileBackgroundEmojiId
+            )
+            for file in files {
+                transaction.storeMediaIfNotPresent(media: file)
+            }
+            let updatedPeer = peer
+                .withUpdatedNameColor(nameColorValue)
+                .withUpdatedBackgroundEmojiId(backgroundEmojiIdValue)
+                .withUpdatedProfileColor(profileColor)
+                .withUpdatedProfileBackgroundEmojiId(profileBackgroundEmojiId)
+            updatePeersCustom(transaction: transaction, peers: [updatedPeer], update: { _, updated in updated })
+            return .handledLocally
+        }
+        return .useServer
     }
     |> castError(UpdateNameColorAndEmojiError.self)
-    |> mapToSignal { hasPeer -> Signal<Void, UpdateNameColorAndEmojiError> in
-        guard hasPeer else { return .fail(.generic) }
+    |> mapToSignal { mode -> Signal<Void, UpdateNameColorAndEmojiError> in
+        switch mode {
+        case .missingPeer:
+            return .fail(.generic)
+        case .handledLocally:
+            return .complete()
+        case .useServer:
+            break
+        }
         let replies = _internal_applyAccountPeerColor(postbox: postbox, network: network, peerId: peerId, forProfile: false, color: inputRepliesColor, update: { peer in
             return peer.withUpdatedNameColor(nameColorValue).withUpdatedBackgroundEmojiId(backgroundEmojiIdValue)
         })

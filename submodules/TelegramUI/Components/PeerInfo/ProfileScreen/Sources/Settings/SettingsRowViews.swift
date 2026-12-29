@@ -269,7 +269,7 @@ enum SettingsRowBuilder {
 func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> SettingsFacts {
     var f = SettingsFacts()
     if case let .user(user) = data.peer {
-        f.isPremium = user.isPremium
+        f.isPremium = user.isPremium || context.isPremium
         f.hasEmojiStatus = user.emojiStatus != nil
     }
     f.hasPhoto = !(data.peer?.profileImageRepresentations.isEmpty ?? true)

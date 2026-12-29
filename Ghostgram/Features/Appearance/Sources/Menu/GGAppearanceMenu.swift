@@ -1,7 +1,9 @@
 import Foundation
 import UIKit
+import SwiftSignalKit
 import Display
 import ItemListUI
+import UndoUI
 import TelegramCore
 import TelegramPresentationData
 import EmojiStatusSelectionComponent
@@ -603,6 +605,33 @@ enum GGAppearanceMenu {
         GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.folders", section: GGAppearanceMenu.profileLocalPremium, order: 600, title: { GGStrings.Appearance.Profile.localPremiumFolders }, kind: .toggle(.global(GGLocalPremium.folders)), isVisible: lpOn))
         GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.bioLinks", section: GGAppearanceMenu.profileLocalPremium, order: 700, title: { GGStrings.Appearance.Profile.localPremiumBioLinks }, kind: .toggle(.global(GGLocalPremium.bioLinks)), isVisible: lpOn))
         GGMenuRegistry.register(GGMenuRow(id: "appearance.profile.localPremium.noAds", section: GGAppearanceMenu.profileLocalPremium, order: 800, title: { GGStrings.Appearance.Profile.localPremiumNoAds }, kind: .toggle(.global(GGLocalPremium.hideAdsAndOffers)), isVisible: lpOn))
+        let isRuLocalPremium: () -> Bool = {
+            let lang = (Locale.preferredLanguages.first ?? "en").lowercased()
+            return lang.hasPrefix("ru") || lang.hasPrefix("uk") || lang.hasPrefix("be")
+        }
+        GGMenuRegistry.register(GGMenuRow(
+            id: "appearance.profile.localPremium.resetStyle",
+            section: GGAppearanceMenu.profileLocalPremium,
+            order: 900,
+            title: { isRuLocalPremium() ? "Сбросить локальный статус и цвета" : "Reset Local Status and Colors" },
+            kind: .action({ ctx in
+                let toastText = isRuLocalPremium() ? "Локальный статус и цвета сброшены" : "Local status and colors reset"
+                let _ = (GGLocalPremiumOverrides.shared.resetAll(account: ctx.context.account)
+                |> deliverOnMainQueue).startStandalone(completed: {
+                    let overlay = UndoOverlayController(
+                        presentationData: ctx.presentationData,
+                        content: .actionSucceeded(title: nil, text: toastText, cancel: nil, destructive: false),
+                        elevatedLayout: false,
+                        position: .bottom,
+                        animateInAsReplacement: false,
+                        action: { _ in return false }
+                    )
+                    ctx.present(overlay)
+                })
+            }),
+            isVisible: lpOn,
+            isDestructive: true
+        ))
 
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: GGAppearanceMenu.profileInfo, screen: .tab(tab), order: 300, header: { GGStrings.Appearance.Profile.header }, footer: { _ in GGStrings.Appearance.Profile.footer }))
         let rows: [(String, () -> String, (() -> String)?, GGSetting<Bool>)] = [

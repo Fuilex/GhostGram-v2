@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import GGCore
 internal import TelegramApi
 
 public final class ChatThemes: Codable, Equatable {
@@ -360,6 +361,11 @@ func _internal_setChatWallpaper(postbox: Postbox, network: Network, stateManager
             return .complete()
         }
         return postbox.transaction { transaction -> Signal<Api.Updates, SetChatWallpaperError> in
+            let accountPeerId = stateManager.accountPeerId
+            let isLocalPremiumOnly = GGLocalPremium.enabled.value && !((transaction.getPeer(accountPeerId) as? TelegramUser)?.flags.contains(.isPremium) ?? false)
+            if isLocalPremiumOnly {
+                GGLocalPremiumOverrides.shared.setChatWallpaper(accountPeerId: accountPeerId, peerId: peerId, wallpaper: wallpaper)
+            }
             transaction.updatePeerCachedData(peerIds: Set([peerId]), update: { _, current in
                 if let current = current as? CachedUserData {
                     return current.withUpdatedWallpaper(wallpaper)
@@ -390,6 +396,12 @@ func _internal_setChatWallpaper(postbox: Postbox, network: Network, stateManager
                     return .generic
                 }
             }
+            |> `catch` { error -> Signal<Api.Updates, SetChatWallpaperError> in
+                if isLocalPremiumOnly {
+                    return .single(.updates(Api.Updates.Cons_updates(updates: [], users: [], chats: [], date: 0, seq: 0)))
+                }
+                return .fail(error)
+            }
             |> mapToSignal { updates -> Signal<Api.Updates, SetChatWallpaperError> in
                 if applyUpdates {
                     stateManager.addUpdates(updates)
@@ -414,10 +426,12 @@ func _internal_revertChatWallpaper(account: Account, peerId: EnginePeer.Id) -> S
             return .fail(.generic)
         }
         let flags: Int32 = 1 << 4
+        let accountPeerId = account.peerId
+        GGLocalPremiumOverrides.shared.setChatWallpaper(accountPeerId: accountPeerId, peerId: peerId, wallpaper: nil)
         return account.network.request(Api.functions.messages.setChatWallPaper(flags: flags, peer: inputPeer, wallpaper: nil, settings: nil, id: nil), automaticFloodWait: false)
         |> map(Optional.init)
         |> `catch` { error -> Signal<Api.Updates?, RevertChatWallpaperError> in
-            if error.errorDescription == "WALLPAPER_NOT_FOUND" {
+            if error.errorDescription == "WALLPAPER_NOT_FOUND" || GGLocalPremium.enabled.value {
                 return .single(nil)
             }
             return .fail(.generic)

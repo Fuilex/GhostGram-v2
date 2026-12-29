@@ -23,6 +23,7 @@ import UndoUI
 import NewSessionInfoScreen
 import PresentationDataUtils
 import GlobalControlPanelsContext
+import GGAppearanceSettings
 
 /// A row `.peers` mode lists above the chats.
 public enum ChatListNodeTopPeer: Equatable {
@@ -2484,7 +2485,7 @@ public final class ChatListNode: ListViewImpl {
             sideListParentPeer
         )
         |> map { accountPeer, parentPeer -> ChatListNodeAccountPeerState in
-            return ChatListNodeAccountPeerState(isPremium: accountPeer?.isPremium ?? false, parentPeer: parentPeer)
+            return ChatListNodeAccountPeerState(isPremium: (accountPeer?.isPremium ?? false) || GGAppearanceSettings.localPremiumFoldersEnabled, parentPeer: parentPeer)
         }
         |> distinctUntilChanged
         

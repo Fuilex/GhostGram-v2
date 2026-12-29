@@ -3,6 +3,7 @@ import UIKit
 import Display
 import SwiftSignalKit
 import TelegramCore
+import TelegramStringFormatting
 import AccountContext
 import PremiumUI
 import GiftViewScreen
@@ -10,6 +11,8 @@ import ProfileLevelInfoScreen
 import ProfileModel
 import PeerWalletScreen
 import WalletSendScreen
+import EmojiStatusSelectionComponent
+import EntityKeyboard
 
 /// The header's taps (report I §6): the level badge's sheet, the name badge's Premium intro (an emoji status's with its
 /// pack) and a collectible status's gift. Ported from today's header actions, `displayPremiumIntro` and
@@ -18,6 +21,7 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
     private let environment: ProfileActionEnvironment
     /// Today's 1 s debounce on the Premium intro.
     private var lastPremiumIntroTimestamp: Double?
+    private weak var emojiStatusSelectionController: EmojiStatusSelectionController?
 
     init(environment: ProfileActionEnvironment) {
         self.environment = environment
@@ -104,6 +108,51 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
             return
         }
         self.lastPremiumIntroTimestamp = now
+
+        if peer.id == context.account.peerId && context.isPremium && !context.hasServerPremium, let anchorView = sourceView ?? environment.viewController?.view {
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            self.emojiStatusSelectionController?.dismiss()
+            var selectedItems = Set<EngineMedia.Id>()
+            var currentSelectedFileId: Int64?
+            var topStatusTitle = presentationData.strings.PeerStatusSetup_NoTimerTitle
+            if let emojiStatus = peer.emojiStatus {
+                selectedItems.insert(EngineMedia.Id(namespace: Namespaces.Media.CloudFile, id: emojiStatus.fileId))
+                currentSelectedFileId = emojiStatus.fileId
+                if let timestamp = emojiStatus.expirationDate {
+                    topStatusTitle = peerStatusExpirationString(statusTimestamp: timestamp, relativeTo: Int32(Date().timeIntervalSince1970), strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat)
+                }
+            }
+            let controller = EmojiStatusSelectionController(
+                context: context,
+                mode: .statusSelection,
+                sourceView: anchorView,
+                emojiContent: EmojiPagerContentComponent.emojiInputData(
+                    context: context,
+                    animationCache: context.animationCache,
+                    animationRenderer: context.animationRenderer,
+                    isStandalone: false,
+                    subject: .status,
+                    hasTrending: false,
+                    topReactionItems: [],
+                    areUnicodeEmojiEnabled: false,
+                    areCustomEmojiEnabled: true,
+                    chatPeerId: context.account.peerId,
+                    selectedItems: selectedItems,
+                    topStatusTitle: topStatusTitle
+                ),
+                currentSelection: currentSelectedFileId,
+                destinationItemView: { [weak sourceView] in
+                    return sourceView
+                }
+            )
+            controller.pushController = { [weak environment] c in
+                environment?.push(c)
+            }
+            self.emojiStatusSelectionController = controller
+            environment.viewController?.present(controller, in: .window(.root))
+            return
+        }
+
         guard !PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isPremiumDisabled else {
             return
         }

@@ -551,9 +551,9 @@ public final class EmojiStatusSelectionController: ViewController {
                                 let hasPremium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
                                 |> map { peer -> Bool in
                                     guard case let .user(user) = peer else {
-                                        return false
+                                        return context.isPremium
                                     }
-                                    return user.isPremium
+                                    return user.isPremium || context.isPremium
                                 }
                                 |> distinctUntilChanged
 

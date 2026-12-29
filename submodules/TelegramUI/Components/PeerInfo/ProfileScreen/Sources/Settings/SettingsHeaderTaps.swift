@@ -93,8 +93,8 @@ extension SettingsScreen {
                 topStatusTitle: topStatusTitle
             ),
             currentSelection: currentSelectedFileId,
-            destinationItemView: { [weak sourceView] in
-                return sourceView
+            destinationItemView: { [weak self] in
+                return self?.pageView?.core.headerView.badgeView
             }
         )
         controller.pushController = { [weak self] c in

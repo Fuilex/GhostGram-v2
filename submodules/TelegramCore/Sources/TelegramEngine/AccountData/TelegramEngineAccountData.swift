@@ -1,6 +1,7 @@
 import Foundation
 import SwiftSignalKit
 import Postbox
+import GGCore
 internal import TelegramApi
 
 public enum SetEmojiStatusError {
@@ -16,28 +17,52 @@ private final class AccountEmojiStatusRequestDependencyTag: NetworkRequestDepend
 private func _internal_setAccountEmojiStatus(account: Account, apiEmojiStatus: Api.EmojiStatus, emojiStatus: PeerEmojiStatus?, files: [TelegramMediaFile], recentFile: TelegramMediaFile?) -> Signal<Never, SetEmojiStatusError> {
     let peerId = account.peerId
     let postbox = account.postbox
-    return account.network.request(Api.functions.account.updateEmojiStatus(emojiStatus: apiEmojiStatus), tag: AccountEmojiStatusRequestDependencyTag())
-    |> mapError { _ in SetEmojiStatusError.generic }
-    |> then(.fail(.generic))
-    |> take(1)
-    |> mapToSignal { result -> Signal<Never, SetEmojiStatusError> in
-        guard case .boolTrue = result else {
-            return .fail(.generic)
+    return postbox.transaction { transaction -> Bool in
+        guard let peer = transaction.getPeer(peerId) as? TelegramUser else {
+            return false
         }
-        return postbox.transaction { transaction -> Void in
-            for file in files {
-                transaction.storeMediaIfNotPresent(media: file)
-            }
-            if let recentFile, let entry = CodableEntry(RecentMediaItem(recentFile)) {
-                let itemEntry = OrderedItemListEntry(id: RecentMediaItemId(recentFile.fileId).rawValue, contents: entry)
-                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStatusEmoji, item: itemEntry, removeTailIfCountExceeds: 32)
-            }
-            if let peer = transaction.getPeer(peerId) as? TelegramUser {
-                updatePeersCustom(transaction: transaction, peers: [peer.withUpdatedEmojiStatus(emojiStatus)], update: { _, updated in updated })
-            }
+        guard !peer.flags.contains(.isPremium), GGLocalPremium.enabled.value else {
+            return false
         }
-        |> castError(SetEmojiStatusError.self)
-        |> ignoreValues
+        GGLocalPremiumOverrides.shared.setEmojiStatus(accountPeerId: peerId, status: emojiStatus)
+        for file in files {
+            transaction.storeMediaIfNotPresent(media: file)
+        }
+        if let recentFile, let entry = CodableEntry(RecentMediaItem(recentFile)) {
+            let itemEntry = OrderedItemListEntry(id: RecentMediaItemId(recentFile.fileId).rawValue, contents: entry)
+            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStatusEmoji, item: itemEntry, removeTailIfCountExceeds: 32)
+        }
+        updatePeersCustom(transaction: transaction, peers: [peer.withUpdatedEmojiStatus(emojiStatus)], update: { _, updated in updated })
+        return true
+    }
+    |> castError(SetEmojiStatusError.self)
+    |> mapToSignal { handledLocally -> Signal<Never, SetEmojiStatusError> in
+        if handledLocally {
+            return .complete()
+        }
+        return account.network.request(Api.functions.account.updateEmojiStatus(emojiStatus: apiEmojiStatus), tag: AccountEmojiStatusRequestDependencyTag())
+        |> mapError { _ in SetEmojiStatusError.generic }
+        |> then(.fail(.generic))
+        |> take(1)
+        |> mapToSignal { result -> Signal<Never, SetEmojiStatusError> in
+            guard case .boolTrue = result else {
+                return .fail(.generic)
+            }
+            return postbox.transaction { transaction -> Void in
+                for file in files {
+                    transaction.storeMediaIfNotPresent(media: file)
+                }
+                if let recentFile, let entry = CodableEntry(RecentMediaItem(recentFile)) {
+                    let itemEntry = OrderedItemListEntry(id: RecentMediaItemId(recentFile.fileId).rawValue, contents: entry)
+                    transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStatusEmoji, item: itemEntry, removeTailIfCountExceeds: 32)
+                }
+                if let peer = transaction.getPeer(peerId) as? TelegramUser {
+                    updatePeersCustom(transaction: transaction, peers: [peer.withUpdatedEmojiStatus(emojiStatus)], update: { _, updated in updated })
+                }
+            }
+            |> castError(SetEmojiStatusError.self)
+            |> ignoreValues
+        }
     }
 }
 
@@ -118,8 +143,8 @@ public extension TelegramEngine {
             return _internal_observeAvailableColorOptions(postbox: self.account.postbox, scope: scope)
         }
         
-        public func updateNameColorAndEmoji(nameColor: UpdateNameColor, profileColor: PeerNameColor?, profileBackgroundEmojiId: Int64?) -> Signal<Void, UpdateNameColorAndEmojiError> {
-            return _internal_updateNameColorAndEmoji(account: self.account, nameColor: nameColor, profileColor: profileColor, profileBackgroundEmojiId: profileBackgroundEmojiId)
+        public func updateNameColorAndEmoji(nameColor: UpdateNameColor, profileColor: PeerNameColor?, profileBackgroundEmojiId: Int64?, files: [TelegramMediaFile] = []) -> Signal<Void, UpdateNameColorAndEmojiError> {
+            return _internal_updateNameColorAndEmoji(account: self.account, nameColor: nameColor, profileColor: profileColor, profileBackgroundEmojiId: profileBackgroundEmojiId, files: files)
         }
 
         public func unregisterNotificationToken(token: Data, type: NotificationTokenType, otherAccountUserIds: [PeerId.Id]) -> Signal<Never, NoError> {

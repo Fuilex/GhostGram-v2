@@ -792,7 +792,14 @@ final class UserAppearanceScreenComponent: Component {
                 case let .collectible(peerCollectibleColor):
                     nameColor = .collectible(peerCollectibleColor)
                 }
-                signals.append(component.context.engine.accountData.updateNameColorAndEmoji(nameColor: nameColor, profileColor: resolvedState.profileColor, profileBackgroundEmojiId: resolvedState.backgroundFileId)
+                var colorIconFiles: [TelegramMediaFile] = []
+                if let replyFileId = resolvedState.replyFileId, let file = self.cachedIconFiles[replyFileId] {
+                    colorIconFiles.append(file)
+                }
+                if let backgroundFileId = resolvedState.backgroundFileId, let file = self.cachedIconFiles[backgroundFileId] {
+                    colorIconFiles.append(file)
+                }
+                signals.append(component.context.engine.accountData.updateNameColorAndEmoji(nameColor: nameColor, profileColor: resolvedState.profileColor, profileBackgroundEmojiId: resolvedState.backgroundFileId, files: colorIconFiles)
                 |> ignoreValues
                 |> mapError { _ -> ApplyError in
                     return .generic

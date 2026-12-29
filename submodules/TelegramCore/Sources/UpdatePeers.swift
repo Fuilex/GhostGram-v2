@@ -167,6 +167,9 @@ func updatePeers(transaction: Transaction, accountPeerId: PeerId, peers: Accumul
                 }
                 
                 if !isMin {
+                    if user.peerId == accountPeerId {
+                        GGLocalPremiumOverrides.shared.recordServerBaseline(for: telegramUser)
+                    }
                     let isContact = (flags & (1 << 11)) != 0
                     _internal_updatePeerIsContact(transaction: transaction, user: telegramUser, isContact: isContact)
                 }
@@ -324,6 +327,9 @@ public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (
         
         if let previous = previous as? TelegramUser, let updatedUser = updated as? TelegramUser {
             updated = TelegramUser.merge(lhs: previous, rhs: updatedUser)
+        }
+        if let updatedUser = updated as? TelegramUser {
+            updated = GGLocalPremiumOverrides.shared.applyIfActive(to: updatedUser)
         }
         
         if let updatedChannel = updated as? TelegramChannel {

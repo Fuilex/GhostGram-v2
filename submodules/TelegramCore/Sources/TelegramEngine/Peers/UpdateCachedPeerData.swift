@@ -1,5 +1,6 @@
 import Foundation
 import Postbox
+import GGCore
 internal import TelegramApi
 import SwiftSignalKit
 
@@ -292,6 +293,8 @@ func _internal_fetchAndUpdateCachedPeerData(accountPeerId: PeerId, peerId rawPee
                                 updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers)
                                 transaction.updateCurrentPeerNotificationSettings([peerId: TelegramPeerNotificationSettings(apiSettings: userFullNotifySettings)])
                             }
+                            let accountHasServerPremium = (transaction.getPeer(accountPeerId) as? TelegramUser)?.flags.contains(.isPremium) ?? false
+                            let localChatWallpaper: TelegramWallpaper? = (GGLocalPremium.enabled.value && !accountHasServerPremium) ? GGLocalPremiumOverrides.shared.chatWallpaperOverride(accountPeerId: accountPeerId, peerId: peerId) : nil
                             transaction.updatePeerCachedData(peerIds: [peerId], update: { peerId, current in
                                 let previous: CachedUserData
                                 if let current = current as? CachedUserData {
@@ -492,7 +495,7 @@ func _internal_fetchAndUpdateCachedPeerData(accountPeerId: PeerId, peerId rawPee
                                             .withUpdatedPersonalPhoto(.known(personalPhoto))
                                             .withUpdatedFallbackPhoto(.known(fallbackPhoto))
                                             .withUpdatedVoiceMessagesAvailable(voiceMessagesAvailable)
-                                            .withUpdatedWallpaper(wallpaper)
+                                            .withUpdatedWallpaper(wallpaper ?? localChatWallpaper)
                                             .withUpdatedFlags(flags)
                                             .withUpdatedBusinessHours(mappedBusinessHours)
                                             .withUpdatedBusinessLocation(mappedBusinessLocation)

@@ -315,6 +315,7 @@ public final class AccountContextImpl: AccountContext {
     public private(set) var audioTranscriptionTrial: AudioTranscription.TrialState
     
     private let localPremiumSession: GGLocalPremium.Session?
+    private var localPremiumOverridesDisposable: Disposable?
     public private(set) var hasServerPremium: Bool
     public var isPremium: Bool {
         return self.hasServerPremium || (self.localPremiumSession != nil && GGLocalPremium.enabled.value)
@@ -341,6 +342,9 @@ public final class AccountContextImpl: AccountContext {
         self.hasServerPremium = premium?.isPremium ?? false
         self.localPremiumSession = sharedContext.applicationBindings.isMainApp && !temp
             ? GGLocalPremium.Session(id: account.peerId.toInt64()) : nil
+        if self.localPremiumSession != nil {
+            GGLocalPremiumOverrides.shared.registerOwnAccount(account.peerId)
+        }
         self.isFrozen = false
         
         self.downloadedMediaStoreManager = DownloadedMediaStoreManagerImpl(postbox: account.postbox, accountManager: sharedContext.accountManager)
@@ -619,6 +623,15 @@ public final class AccountContextImpl: AccountContext {
         })
         
         let localMode: Signal<Bool, NoError> = self.localPremiumSession == nil ? .single(false) : GGLocalPremium.enabled.signal
+        if self.localPremiumSession != nil {
+            self.localPremiumOverridesDisposable = (combineLatest(
+                GGLocalPremium.enabled.signal |> distinctUntilChanged,
+                GGLocalPremium.folders.signal |> distinctUntilChanged
+            )
+            |> mapToSignal { enabled, _ -> Signal<Never, NoError> in
+                return GGLocalPremiumOverrides.shared.syncAccountState(account: account, enabled: enabled)
+            }).startStrict()
+        }
         let limitsEngine = self.engine
         self.userLimitsConfigurationDisposable = (combineLatest(
             limitsEngine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId)),
@@ -769,6 +782,10 @@ public final class AccountContextImpl: AccountContext {
         self.premiumGiftStickersDisposable?.dispose()
         self.tonGiftStickersDisposable?.dispose()
         self.userLimitsConfigurationDisposable?.dispose()
+        self.localPremiumOverridesDisposable?.dispose()
+        if self.localPremiumSession != nil {
+            GGLocalPremiumOverrides.shared.unregisterOwnAccount(self.account.peerId)
+        }
         self.peerNameColorsConfigurationDisposable?.dispose()
         self.isFrozenDisposable?.dispose()
     }

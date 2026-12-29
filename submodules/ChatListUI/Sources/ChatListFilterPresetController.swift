@@ -25,6 +25,7 @@ import ChatEntityKeyboardInputNode
 import ComponentFlow
 import ChatPresentationInterfaceState
 import ComponentDisplayAdapters
+import GGAppearanceSettings
 
 private enum FilterSection: Int32, Hashable {
     case include
@@ -1606,7 +1607,7 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
                 updatedCurrentPreset |> take(1)
             ).start(next: { result, state, currentPreset in
                 let (accountPeer, limits, premiumLimits) = result
-                let isPremium = accountPeer?.isPremium ?? false
+                let isPremium = (accountPeer?.isPremium ?? false) || GGAppearanceSettings.localPremiumFoldersEnabled
                 
                 let (_, currentIncludePeers, _) = state
 
@@ -2088,7 +2089,7 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
         
         let (state, includePeers, excludePeers) = stateWithPeers
         
-        let isPremium = peerView.peers[peerView.peerId]?.isPremium ?? false
+        let isPremium = (peerView.peers[peerView.peerId]?.isPremium ?? false) || GGAppearanceSettings.localPremiumFoldersEnabled
         
         let leftNavigationButton = ItemListNavigationButton(content: .icon(.close), style: .regular, enabled: true, action: {
             if let attemptNavigationImpl {
