@@ -63,7 +63,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     /// Set by `GGDockMiniPlayerOverlay` when opened from the floating dock mini-player.
-    weak var dockSource: GGDockMiniPlayerTransitionSource?
+    weak var dockSource: GGDockMiniPlayerOverlay?
 
     private let context: AccountContext
     private let peerId: EnginePeer.Id
