@@ -211,6 +211,18 @@ enum InterfaceMenu {
         }
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.dockStandardSize", section: main, order: 50, title: { GGStrings.Interface.Menu.dockStandardSize }, subtitle: { GGStrings.Interface.Menu.dockStandardSizeInfo }, kind: .toggle(.global(GGDockSettings.dockStandardSize)), searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.dockMiniPlayer", section: main, order: 75, title: { GGStrings.Interface.Menu.dockMiniPlayer }, subtitle: { GGStrings.Interface.Menu.dockMiniPlayerInfo }, kind: .toggle(.global(GGDockSettings.dockMiniPlayer)), searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
+        let isCyrillicPanels: () -> Bool = {
+            GGStrings.Interface.Menu.dockMiniPlayer.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        }
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.tabBar.replaceContactsWithPlaylists",
+            section: main,
+            order: 80,
+            title: { isCyrillicPanels() ? "Заменить Контакты на Плейлисты" : "Replace Contacts with Playlists" },
+            subtitle: { isCyrillicPanels() ? "Открывает раздел с сохраненными плейлистами прямо из док бара" : "Opens your saved playlists library right from the dock bar" },
+            kind: .toggle(.global(InterfaceSettings.replaceContactsWithPlaylists)),
+            searchKeywords: { ["playlists", "contacts", "library", "плейлисты", "контакты", "док"] }
+        ))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.playlistAnimation", section: main, order: 85, title: { GGStrings.Interface.Menu.playlistAnimation }, kind: .choice(.global(GGDockSettings.playlistAnimation), options: [
             GGMenuChoiceOption(value: "morph", title: { GGStrings.Interface.Menu.playlistAnimationMorph }),
             GGMenuChoiceOption(value: "telegram", title: { GGStrings.Interface.Menu.playlistAnimationTelegram })

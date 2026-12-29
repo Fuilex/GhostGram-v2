@@ -81,7 +81,14 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     public var rootTabController: TabBarController?
     private var ggDockMiniPlayer: GGDockMiniPlayerOverlay?
     var activeAppleMusicPlaylist: GGAppleMusicPlaylistController?
+    private weak var floatingDockPlaylist: GGAppleMusicPlaylistController?
     private var lastRootContainerLayout: ContainerViewLayout?
+    private var playlistsLibraryController: GGPlaylistsLibraryController?
+    private var replaceContactsObserver: NSObjectProtocol?
+    private var lastShowCallsTab: Bool = false
+    private var lastShowNewsTab: Bool = false
+    private weak var dockTapRecognizerView: UIView?
+    private var dockTapRecognizer: UITapGestureRecognizer?
     
     public var contactsController: ContactsController?
     private weak var pushedContactsController: ContactsController?
@@ -156,6 +163,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.presentationDataDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
         self.storyUploadEventsDisposable?.dispose()
+        if let obs = self.replaceContactsObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
     }
     
     public func getContactsController() -> ViewController? {
@@ -285,6 +295,27 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         // GHOST: features may reorder, hide or add tabs (GGRootHooks.tabControllers)
         controllers = GGRootHooks.arrangeTabs(controllers, context: GGRootTabContext(context: self.context, contacts: contactsController, calls: showCallsTab ? callListController : nil, chatList: chatListController, settings: accountSettingsController))
                 
+        self.lastShowCallsTab = showCallsTab
+        self.lastShowNewsTab = showNewsTab
+        if self.playlistsLibraryController == nil {
+            self.playlistsLibraryController = GGPlaylistsLibraryController(context: self.context, rootController: self)
+        }
+        if self.replaceContactsObserver == nil {
+            self.replaceContactsObserver = NotificationCenter.default.addObserver(
+                forName: Notification.Name("GGReplaceContactsTabDidChange"),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self else {
+                    return
+                }
+                self.updateRootControllers(showCallsTab: self.lastShowCallsTab, showNewsTab: self.lastShowNewsTab)
+            }
+        }
+        let usePlaylistsTab = UserDefaults.standard.bool(forKey: "gg.tabBar.replaceContactsWithPlaylists")
+        if usePlaylistsTab, let playlistsVC = self.playlistsLibraryController {
+            controllers = controllers.map { ($0 === contactsController) ? playlistsVC : $0 }
+        }
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
         tabBarController.setControllers(controllers, selectedIndex: GGRootHooks.selectedIndex(controllers, preferred: restoreSettignsController != nil ? accountSettingsController : chatListController, fallback: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)) // GHOST: selection after GGRootHooks.tabControllers
         
@@ -307,6 +338,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
         
     public func updateRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
+        self.lastShowCallsTab = showCallsTab
+        self.lastShowNewsTab = showNewsTab
         guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
@@ -324,6 +357,14 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         controllers.append(self.accountSettingsController!)
         // GHOST: features may reorder, hide or add tabs (GGRootHooks.tabControllers)
         controllers = GGRootHooks.arrangeTabs(controllers, context: GGRootTabContext(context: self.context, contacts: self.contactsController!, calls: showCallsTab ? self.callListController : nil, chatList: self.chatListController!, settings: self.accountSettingsController!))
+        if UserDefaults.standard.bool(forKey: "gg.tabBar.replaceContactsWithPlaylists") {
+            if self.playlistsLibraryController == nil {
+                self.playlistsLibraryController = GGPlaylistsLibraryController(context: self.context, rootController: self)
+            }
+            if let playlistsVC = self.playlistsLibraryController, let contactsVC = self.contactsController {
+                controllers = controllers.map { ($0 === contactsVC) ? playlistsVC : $0 }
+            }
+        }
 
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
         var selectedIndex: Int?
@@ -1022,19 +1063,95 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
 
     // MARK: - GHOST: Apple Music Playlist Embedded Inside Real Dock Bar
 
+    private func findRealDockBarView(in container: UIView) -> UIView? {
+        guard let tabBarController = self.rootTabController as? TabBarControllerImpl,
+              let dockFrame = tabBarController.dockBarFrame else {
+            return nil
+        }
+        for subview in container.subviews {
+            if subview !== self.ggDockMiniPlayer && subview !== self.activeAppleMusicPlaylist?.view && abs(subview.frame.minY - dockFrame.minY) < 2.0 && abs(subview.frame.height - dockFrame.height) < 2.0 {
+                return subview
+            }
+        }
+        return nil
+    }
+
+    private func installDockTapWatcher(on dockView: UIView) {
+        if self.dockTapRecognizerView === dockView, self.dockTapRecognizer != nil {
+            return
+        }
+        if let old = self.dockTapRecognizer, let oldView = self.dockTapRecognizerView {
+            oldView.removeGestureRecognizer(old)
+        }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(self.handleRealDockTapped))
+        tap.cancelsTouchesInView = false
+        dockView.addGestureRecognizer(tap)
+        self.dockTapRecognizer = tap
+        self.dockTapRecognizerView = dockView
+    }
+
+    @objc private func handleRealDockTapped() {
+        if self.activeAppleMusicPlaylist != nil {
+            self.dismissAppleMusicPlaylist(animated: true)
+        }
+        if let pushed = self.floatingDockPlaylist {
+            self.detachFloatingDockForPushedPlaylist(pushed)
+            if self.viewControllers.count > 1 {
+                self.popToRoot(animated: true)
+            }
+        }
+    }
+
     private func keepRealDockAbovePlaylist() {
         guard let tabBarController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
-        if let dockFrame = tabBarController.dockBarFrame {
-            for subview in tabBarController.view.subviews {
-                if subview !== self.ggDockMiniPlayer && subview !== self.activeAppleMusicPlaylist?.view && abs(subview.frame.minY - dockFrame.minY) < 2.0 && abs(subview.frame.height - dockFrame.height) < 2.0 {
-                    tabBarController.view.bringSubviewToFront(subview)
-                }
-            }
+        if let dockView = self.findRealDockBarView(in: tabBarController.view) {
+            tabBarController.view.bringSubviewToFront(dockView)
+            self.installDockTapWatcher(on: dockView)
         }
         if let overlay = self.ggDockMiniPlayer {
             tabBarController.view.bringSubviewToFront(overlay)
+        }
+    }
+
+    func attachFloatingDockForPushedPlaylist(_ playlist: GGAppleMusicPlaylistController) {
+        guard let tabBarController = self.rootTabController as? TabBarControllerImpl else {
+            return
+        }
+        self.floatingDockPlaylist = playlist
+        let hostView: UIView = self.view
+        if let dockView = self.findRealDockBarView(in: tabBarController.view) ?? self.findRealDockBarView(in: hostView) {
+            if dockView.superview !== hostView {
+                hostView.addSubview(dockView)
+            }
+            hostView.bringSubviewToFront(dockView)
+            self.installDockTapWatcher(on: dockView)
+        }
+        if let overlay = self.ggDockMiniPlayer {
+            if overlay.superview !== hostView {
+                hostView.addSubview(overlay)
+            }
+            hostView.bringSubviewToFront(overlay)
+        }
+    }
+
+    func detachFloatingDockForPushedPlaylist(_ playlist: GGAppleMusicPlaylistController) {
+        guard self.floatingDockPlaylist === playlist else {
+            return
+        }
+        self.floatingDockPlaylist = nil
+        guard let tabBarController = self.rootTabController as? TabBarControllerImpl else {
+            return
+        }
+        let tabView: UIView = tabBarController.view
+        if let dockView = self.findRealDockBarView(in: self.view) {
+            tabView.addSubview(dockView)
+            tabView.bringSubviewToFront(dockView)
+        }
+        if let overlay = self.ggDockMiniPlayer {
+            tabView.addSubview(overlay)
+            tabView.bringSubviewToFront(overlay)
         }
     }
 
@@ -1060,8 +1177,11 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.keepRealDockAbovePlaylist()
 
-        controller.view.transform = CGAffineTransform(translationX: bounds.width, y: 0.0)
-        UIView.animate(withDuration: 0.38, delay: 0.0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+        // Smooth Apple Music spring rise + subtle scale + fade (never clashes over the dock player!)
+        controller.view.alpha = 0.0
+        controller.view.transform = CGAffineTransform(translationX: 0.0, y: 28.0).scaledBy(x: 0.97, y: 0.97)
+        UIView.animate(withDuration: 0.36, delay: 0.0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+            controller.view.alpha = 1.0
             controller.view.transform = .identity
         })
     }
@@ -1071,10 +1191,10 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             return
         }
         self.activeAppleMusicPlaylist = nil
-        let width = playlist.view.bounds.width
         if animated {
-            UIView.animate(withDuration: 0.28, delay: 0.0, options: [.curveEaseInOut, .allowUserInteraction], animations: {
-                playlist.view.transform = CGAffineTransform(translationX: width, y: 0.0)
+            UIView.animate(withDuration: 0.24, delay: 0.0, options: [.curveEaseIn, .allowUserInteraction], animations: {
+                playlist.view.alpha = 0.0
+                playlist.view.transform = CGAffineTransform(translationX: 0.0, y: 22.0).scaledBy(x: 0.97, y: 0.97)
             }, completion: { _ in
                 playlist.view.removeFromSuperview()
             })

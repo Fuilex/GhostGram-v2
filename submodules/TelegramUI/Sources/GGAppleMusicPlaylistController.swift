@@ -69,6 +69,8 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
     private var accentColorDisposable: Disposable?
+    private var followGlassDisposable: Disposable?
+    private var savedPlaylistsObserver: NSObjectProtocol?
     private var savedMusicDisposable: Disposable?
     private var chatMusicDisposable: Disposable?
     private var peerDisposable: Disposable?
@@ -153,10 +155,13 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
     private let topGlassContainer = GlassBackgroundContainerView(spacing: 8.0)
     private let backGlassView = GlassBackgroundView()
+    private let backNativeGlass = UIVisualEffectView(effect: nil)
     private let backButton = UIButton(type: .system)
     private let addGlassView = GlassBackgroundView()
+    private let addNativeGlass = UIVisualEffectView(effect: nil)
     private let addButton = UIButton(type: .system)
     private let moreGlassView = GlassBackgroundView()
+    private let moreNativeGlass = UIVisualEffectView(effect: nil)
     private let moreButton = UIButton(type: .system)
 
     private var lastLayout: ContainerViewLayout?
@@ -238,6 +243,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     deinit {
         self.presentationDataDisposable?.dispose()
         self.accentColorDisposable?.dispose()
+        self.followGlassDisposable?.dispose()
         self.savedMusicDisposable?.dispose()
         self.chatMusicDisposable?.dispose()
         self.peerDisposable?.dispose()
@@ -246,6 +252,23 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.mediaStateDisposable?.dispose()
         if let observer = self.offlineObserver {
             NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.savedPlaylistsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if self.embeddedDismissHandler == nil, let rootNav = self.navigationController as? TelegramRootController {
+            rootNav.attachFloatingDockForPushedPlaylist(self)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if self.embeddedDismissHandler == nil, let rootNav = self.navigationController as? TelegramRootController {
+            rootNav.detachFloatingDockForPushedPlaylist(self)
         }
     }
 
@@ -434,6 +457,15 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
         self.topGlassContainer.contentView.addSubview(self.moreGlassView)
 
+        // Native iOS 26 standard Liquid Glass circles (default when followAppGlassInPlaylist is OFF)
+        for nativeView in [self.backNativeGlass, self.addNativeGlass, self.moreNativeGlass] {
+            nativeView.isUserInteractionEnabled = false
+            nativeView.clipsToBounds = true
+            nativeView.layer.cornerRadius = 22.0
+            root.addSubview(nativeView)
+        }
+        self.addNativeGlass.isHidden = !self.canAddTracks
+
         // Larger 44x44 Apple Music Liquid Glass buttons matching reference
         let navCfg = UIImage.SymbolConfiguration(pointSize: 18.5, weight: .semibold)
         self.backButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: navCfg), for: .normal)
@@ -471,6 +503,19 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self?.applyTheme()
         })
 
+        self.followGlassDisposable = (GGPlaylistSettings.followAppGlassInPlaylist.signal
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            self?.applyTheme()
+        })
+
+        self.savedPlaylistsObserver = NotificationCenter.default.addObserver(
+            forName: GGSavedPlaylistsStore.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.rebuildMenus()
+        }
+
         self.peerDisposable = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.peerId))
         |> deliverOnMainQueue).start(next: { [weak self] peer in
             guard let self else {
@@ -498,18 +543,27 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
                     return
                 }
                 let prevCount = self.allEntries.count
-                self.allEntries = state.files.map { TrackEntry(file: $0, message: nil) }
+                let newEntries = state.files.map { TrackEntry(file: $0, message: nil) }
                 self.totalCount = state.count
                 if case let .ready(more) = state.dataState {
                     self.canLoadMoreSaved = more
-                    // Automatically keep loading all tracks in the playlist (no artificial cap!)
-                    if more {
-                        savedMusicContext.loadMore()
-                    }
                 } else {
                     self.canLoadMoreSaved = false
                 }
-                if self.allEntries.count != prevCount || prevCount == 0 {
+                // Smooth incremental append when new page arrives in default order (zero cover flashing!)
+                if prevCount > 0 && newEntries.count > prevCount && self.sortMode == .original && self.searchQuery.isEmpty {
+                    let appended = Array(newEntries[prevCount..<newEntries.count])
+                    self.allEntries = newEntries
+                    let startRow = self.displayedEntries.count
+                    self.displayedEntries.append(contentsOf: appended)
+                    let indexPaths = (startRow..<self.displayedEntries.count).map { IndexPath(row: $0, section: 0) }
+                    UIView.performWithoutAnimation {
+                        self.tableView.insertRows(at: indexPaths, with: .none)
+                    }
+                    self.updateHeaderMetaCount()
+                    self.updateDownloadAllIcon()
+                } else if newEntries.count != prevCount || prevCount == 0 {
+                    self.allEntries = newEntries
                     self.rebuildDisplayedFiles()
                 }
             })
@@ -565,22 +619,32 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.chatSearchState = nextState
             self.chatSearchCompleted = result.completed || result.messages.isEmpty
 
-            var appended = false
+            var newlyAdded: [TrackEntry] = []
             for msg in result.messages {
                 if self.seenChatMessageIds.insert(msg.id).inserted {
                     if let file = msg.media.compactMap({ $0 as? TelegramMediaFile }).first(where: { $0.isMusic }) ?? msg.media.compactMap({ $0 as? TelegramMediaFile }).first {
-                        self.allEntries.append(TrackEntry(file: file, message: msg))
-                        appended = true
+                        newlyAdded.append(TrackEntry(file: file, message: msg))
                     }
                 }
             }
-            self.totalCount = max(Int32(self.allEntries.count), result.totalCount)
-            if appended || self.displayedEntries.isEmpty {
+            self.totalCount = max(Int32(self.allEntries.count + newlyAdded.count), result.totalCount)
+            if !newlyAdded.isEmpty {
+                let wasEmpty = self.allEntries.isEmpty
+                self.allEntries.append(contentsOf: newlyAdded)
+                if !wasEmpty && self.sortMode == .original && self.searchQuery.isEmpty {
+                    let startRow = self.displayedEntries.count
+                    self.displayedEntries.append(contentsOf: newlyAdded)
+                    let indexPaths = (startRow..<self.displayedEntries.count).map { IndexPath(row: $0, section: 0) }
+                    UIView.performWithoutAnimation {
+                        self.tableView.insertRows(at: indexPaths, with: .none)
+                    }
+                    self.updateHeaderMetaCount()
+                    self.updateDownloadAllIcon()
+                } else {
+                    self.rebuildDisplayedFiles()
+                }
+            } else if self.displayedEntries.isEmpty {
                 self.rebuildDisplayedFiles()
-            }
-            // Automatically continue loading remaining pages until ALL tracks are loaded
-            if !self.chatSearchCompleted {
-                self.loadNextChatMusicPage()
             }
         })
     }
@@ -793,7 +857,13 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             }
         }
         self.displayedEntries = list
+        self.updateHeaderMetaCount()
+        self.updateDownloadAllIcon()
+        self.rebuildMenus()
+        self.tableView.reloadData()
+    }
 
+    private func updateHeaderMetaCount() {
         let count = max(self.allEntries.count, Int(self.totalCount ?? 0))
         let totalSecs = self.allEntries.reduce(0) { $0 + GGOfflineMusicStore.extractMetadata($1.file).duration }
         let hours = totalSecs / 3600
@@ -809,9 +879,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         } else {
             self.metaLabel.text = self.isCyrillic ? "Нет треков" : "No songs"
         }
-        self.updateDownloadAllIcon()
-        self.rebuildMenus()
-        self.tableView.reloadData()
     }
 
     private func updatePlayButtonAppearance(animated: Bool) {
@@ -879,6 +946,21 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self?.shuffleTapped()
         }
         var moreChildren: [UIMenuElement] = [shuffleAction, downloadAction]
+        if !self.isOwnPlaylist || self.isChatPlaylist {
+            let kind = self.isChatPlaylist ? "chat" : "savedMusic"
+            let savedId = GGSavedPlaylistRecord.makeId(kind: kind, peerId: self.peerId.toInt64())
+            let alreadySaved = GGSavedPlaylistsStore.shared.isSaved(id: savedId)
+            let saveAction = UIAction(
+                title: alreadySaved
+                    ? (self.isCyrillic ? "Убрать из плейлистов" : "Remove from Playlists")
+                    : (self.isCyrillic ? "Сохранить плейлист" : "Save Playlist"),
+                image: UIImage(systemName: alreadySaved ? "bookmark.fill" : "bookmark"),
+                attributes: alreadySaved ? .destructive : []
+            ) { [weak self] _ in
+                self?.toggleSavePlaylist()
+            }
+            moreChildren.insert(saveAction, at: 0)
+        }
         if self.canAddTracks {
             let addAction = UIAction(
                 title: self.isCyrillic ? "Добавить трек" : "Add Track",
@@ -959,6 +1041,32 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.addButton.tintColor = topTint
         self.moreButton.tintColor = topTint
 
+        // Standard native iOS 26 Liquid Glass by default (immune to mod glass overrides)
+        let useModGlass = GGPlaylistSettings.followAppGlassInPlaylist.value
+        self.topGlassContainer.isHidden = !useModGlass
+        for nativeView in [self.backNativeGlass, self.moreNativeGlass] {
+            nativeView.isHidden = useModGlass
+            if !useModGlass {
+                if #available(iOS 26.0, *) {
+                    let g = UIGlassEffect(style: .regular)
+                    g.isInteractive = true
+                    nativeView.effect = g
+                } else {
+                    nativeView.effect = UIBlurEffect(style: (self.usesHeroImageLayout || isDark) ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+                }
+            }
+        }
+        self.addNativeGlass.isHidden = useModGlass || !self.canAddTracks
+        if !useModGlass && self.canAddTracks {
+            if #available(iOS 26.0, *) {
+                let g = UIGlassEffect(style: .regular)
+                g.isInteractive = true
+                self.addNativeGlass.effect = g
+            } else {
+                self.addNativeGlass.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+            }
+        }
+
         if self.showsSearchBar {
             self.searchIconView.tintColor = secondary
             self.searchField.textColor = primary
@@ -994,7 +1102,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         let isDark = self.presentationData.theme.overallDarkAppearance
 
         // Extra bottom inset so tracks scroll cleanly above the REAL GhostGram dock bar + mini-player
-        let extraBottom: CGFloat = self.embeddedDismissHandler != nil ? 142.0 : 32.0
+        let extraBottom: CGFloat = 142.0
         self.tableView.frame = CGRect(x: 0.0, y: 0.0, width: w, height: h)
         self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomSafe + extraBottom, right: 0.0)
         self.tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: topSafe + 60.0, left: 0.0, bottom: bottomSafe + extraBottom - 8.0, right: 0.0)
@@ -1017,17 +1125,23 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         let backFrame = CGRect(x: sidePad, y: btnY, width: btnSide, height: btnSide)
         self.backGlassView.frame = backFrame
         self.backGlassView.update(size: backFrame.size, cornerRadius: btnSide * 0.5, isDark: glassIsDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+        self.backNativeGlass.frame = backFrame
+        self.backNativeGlass.layer.cornerRadius = btnSide * 0.5
         self.backButton.frame = backFrame
 
         let moreFrame = CGRect(x: w - sidePad - btnSide, y: btnY, width: btnSide, height: btnSide)
         self.moreGlassView.frame = moreFrame
         self.moreGlassView.update(size: moreFrame.size, cornerRadius: btnSide * 0.5, isDark: glassIsDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+        self.moreNativeGlass.frame = moreFrame
+        self.moreNativeGlass.layer.cornerRadius = btnSide * 0.5
         self.moreButton.frame = moreFrame
 
         if self.canAddTracks {
             let addFrame = CGRect(x: moreFrame.minX - 10.0 - btnSide, y: btnY, width: btnSide, height: btnSide)
             self.addGlassView.frame = addFrame
             self.addGlassView.update(size: addFrame.size, cornerRadius: btnSide * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+            self.addNativeGlass.frame = addFrame
+            self.addNativeGlass.layer.cornerRadius = btnSide * 0.5
             self.addButton.frame = addFrame
         }
 
@@ -1410,6 +1524,31 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
     }
 
+    private func toggleSavePlaylist() {
+        let kind = self.isChatPlaylist ? "chat" : "savedMusic"
+        let id = GGSavedPlaylistRecord.makeId(kind: kind, peerId: self.peerId.toInt64())
+        if GGSavedPlaylistsStore.shared.isSaved(id: id) {
+            GGSavedPlaylistsStore.shared.remove(id: id)
+            let msg = self.isCyrillic ? "Плейлист удален из сохраненных" : "Removed from Playlists"
+            self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: msg, timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in true }), in: .current)
+        } else {
+            let title = self.titleLabel.text ?? (self.isCyrillic ? "Плейлист" : "Playlist")
+            let sub = self.subtitleLabel.text ?? ""
+            let rec = GGSavedPlaylistRecord(
+                id: id,
+                kind: kind,
+                peerId: self.peerId.toInt64(),
+                title: title,
+                subtitle: sub,
+                trackCount: max(self.allEntries.count, Int(self.totalCount ?? 0))
+            )
+            GGSavedPlaylistsStore.shared.save(rec)
+            let msg = self.isCyrillic ? "Плейлист сохранен в раздел Плейлисты" : "Saved to Playlists"
+            self.present(UndoOverlayController(presentationData: self.presentationData, content: .succeed(text: msg, timeout: 2.2, customUndoText: nil), elevatedLayout: false, action: { _ in true }), in: .current)
+        }
+        self.rebuildMenus()
+    }
+
     // MARK: - UIScrollViewDelegate (Stretchable Hero + Smooth Apple Music Progressive Blur)
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -1442,10 +1581,14 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.stickyTitleLabel.alpha = smoothTitle
         self.stickyTitleLabel.transform = CGAffineTransform(translationX: 0.0, y: (1.0 - smoothTitle) * 6.0)
 
-        // 3. Extra pagination guard on scroll
-        if self.canLoadMoreSaved, let savedMusicContext = self.savedMusicContext, scrollView.contentSize.height > 0.0 && offsetY + scrollView.bounds.height > scrollView.contentSize.height - 400.0 {
-            self.canLoadMoreSaved = false
-            savedMusicContext.loadMore()
+        // 3. Smooth on-demand pagination near bottom (prevents CPU spikes & cover flashing on huge playlists)
+        if scrollView.contentSize.height > 0.0 && offsetY + scrollView.bounds.height > scrollView.contentSize.height - 700.0 {
+            if self.canLoadMoreSaved, let savedMusicContext = self.savedMusicContext {
+                self.canLoadMoreSaved = false
+                savedMusicContext.loadMore()
+            } else if self.isChatPlaylist && !self.isLoadingChatPage && !self.chatSearchCompleted {
+                self.loadNextChatMusicPage()
+            }
         }
     }
 

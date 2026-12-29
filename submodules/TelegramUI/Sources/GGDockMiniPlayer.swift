@@ -248,6 +248,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
     private var currentState: (account: Account, state: SharedMediaPlayerItemPlaybackState, type: MediaManagerPlayerType)?
     private var currentTrackId: String?
+    private weak var quickControlsPopover: GGMiniPlayerQuickControlsPopover?
     private var currentMediaId: String?
     private var currentStatus: MediaPlayerStatus?
     private var containerLayout: ContainerViewLayout?
@@ -1058,12 +1059,20 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
            let itemId = current.state.item.id as? PeerMessagesMediaPlaylistItemId,
            let playlistLocation = current.state.playlistLocation as? PeerMessagesPlaylistLocation {
             self.window?.endEditing(true)
-            if let active = nav.activeAppleMusicPlaylist {
-                active.scrollToCurrentTrack()
-                return
-            }
-            if let topPlaylist = nav.topViewController as? GGAppleMusicPlaylistController {
-                topPlaylist.scrollToCurrentTrack()
+            let isInsidePlaylist = (nav.activeAppleMusicPlaylist != nil) || (nav.topViewController is GGAppleMusicPlaylistController)
+            if isInsidePlaylist {
+                if let existing = self.quickControlsPopover {
+                    existing.dismissAnimated()
+                    return
+                }
+                if let hostView = self.window {
+                    let sourceRect = self.pillHost.convert(self.pillHost.bounds, to: hostView)
+                    let popover = GGMiniPlayerQuickControlsPopover(context: controllerContext, sourceRect: sourceRect) { [weak self] in
+                        self?.quickControlsPopover = nil
+                    }
+                    self.quickControlsPopover = popover
+                    popover.present(in: hostView)
+                }
                 return
             }
             switch playlistLocation {

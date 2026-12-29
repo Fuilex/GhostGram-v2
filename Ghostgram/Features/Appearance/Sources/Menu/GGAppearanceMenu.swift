@@ -790,6 +790,20 @@ enum GGAppearanceMenu {
             searchKeywords: { ["playlist", "accent", "color", "цвет", "акцент", "плейлист"] }
         ))
         GGMenuRegistry.register(GGMenuRow(
+            id: "appearance.playlist.followAppGlass",
+            section: GGAppearanceMenu.playlistRedesign,
+            order: 270,
+            title: { isCyrillicMusic() ? "Жидкое стекло мода для кнопок" : "Apply Mod Glass to Buttons" },
+            subtitle: {
+                isCyrillicMusic()
+                    ? "По умолчанию верхние кнопки плейлиста используют стандартное стекло iOS"
+                    : "By default top playlist buttons use standard native iOS Liquid Glass"
+            },
+            kind: .toggle(.global(GGPlaylistSettings.followAppGlassInPlaylist)),
+            isVisible: { _ in GGPlaylistSettings.appleMusicPlaylist.value },
+            searchKeywords: { ["playlist", "glass", "стекло", "кнопки", "плейлист"] }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
             id: "appearance.playlist.offlineTracks",
             section: GGAppearanceMenu.playlistRedesign,
             order: 300,
