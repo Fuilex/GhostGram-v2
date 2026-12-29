@@ -963,9 +963,9 @@ final class AuthorizedApplicationContext {
                     }
                     
                     let chatLocation: NavigateToChatControllerParams.Location
-                    if let threadId = threadId {
+                    if let threadId = threadId, case let .channel(channel) = peer, (channel.flags.contains(.isForum) || channel.flags.contains(.isMonoforum)) {
                         chatLocation = .replyThread(ChatReplyThreadMessage(
-                            peerId: peerId, threadId: threadId, channelMessageId: nil, isChannelPost: false, isForumPost: true, isMonoforumPost: false, maxMessage: nil, maxReadIncomingMessageId: nil, maxReadOutgoingMessageId: nil, unreadCount: 0, initialFilledHoles: IndexSet(), initialAnchor: .automatic, isNotAvailable: false
+                            peerId: peerId, threadId: threadId, channelMessageId: nil, isChannelPost: false, isForumPost: channel.flags.contains(.isForum), isMonoforumPost: channel.flags.contains(.isMonoforum), maxMessage: nil, maxReadIncomingMessageId: nil, maxReadOutgoingMessageId: nil, unreadCount: 0, initialFilledHoles: IndexSet(), initialAnchor: .automatic, isNotAvailable: false
                         ))
                     } else {
                         chatLocation = .peer(peer)

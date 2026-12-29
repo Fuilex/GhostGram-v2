@@ -100,7 +100,7 @@ enum GGSideloadPushMenu {
             order: 400,
             title: { GGStrings.SideloadPush.Menu.testLocal },
             kind: .action({ menuContext in
-                GGLocalNotificationDispatcher.shared.sendTestLocalNotification { ok in
+                GGLocalNotificationDispatcher.shared.sendTestLocalNotification(context: menuContext.context) { ok in
                     menuContext.presentToast(ok ? GGStrings.SideloadPush.Test.scheduled : GGStrings.SideloadPush.Test.permissionDenied)
                 }
             })
@@ -125,6 +125,26 @@ enum GGSideloadPushMenu {
             title: { GGStrings.SideloadPush.Menu.showAvatars },
             kind: .toggle(.global(GGSideloadPushSettings.showAvatars)),
             isVisible: keepAliveOn
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.notificationAvatarStudio",
+            section: localOptions,
+            order: 250,
+            title: {
+                isCyrillicLocale() ? "Аватарка и иконка уведомления" : "Notification Avatar & Icon"
+            },
+            subtitle: {
+                isCyrillicLocale()
+                    ? "Настройка авы отправителя и иконки приложения на пуше"
+                    : "Customize sender avatar and app icon badge on notifications"
+            },
+            kind: .action({ menuContext in
+                menuContext.push(GGNotificationAvatarController(context: menuContext.context))
+            }),
+            isVisible: keepAliveOn,
+            label: { menuContext in
+                GGNotificationAvatarHelper.currentSummaryLabel(context: menuContext.context, isCyrillic: isCyrillicLocale())
+            }
         ))
         GGMenuRegistry.register(GGMenuRow(
             id: "sideloadPush.soundEnabled",

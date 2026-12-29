@@ -17,6 +17,10 @@ public enum GGSideloadPushSettings {
     public static let includeMuted = GGSetting<Bool>("sideloadPush.includeMuted", default: false)
     public static let autoClearRead = GGSetting<Bool>("sideloadPush.autoClearRead", default: true)
     public static let showAvatars = GGSetting<Bool>("sideloadPush.showAvatars", default: true)
+    /// "senderWithAppBadge", "senderOnly", or "appIconOnly"
+    public static let avatarMode = GGSetting<String>("sideloadPush.avatarMode", default: "senderWithAppBadge")
+    /// Empty string = active app icon; otherwise a PresentationAppIcon name (e.g. "GhostV2", "BlueIcon").
+    public static let avatarBadgeIcon = GGSetting<String>("sideloadPush.avatarBadgeIcon", default: "")
     public static let soundEnabled = GGSetting<Bool>("sideloadPush.soundEnabled", default: true)
     public static let includeGroups = GGSetting<Bool>("sideloadPush.includeGroups", default: true)
     public static let includeChannels = GGSetting<Bool>("sideloadPush.includeChannels", default: true)
@@ -45,6 +49,8 @@ public enum GGSideloadPushSettings {
         let _ = includeMuted
         let _ = autoClearRead
         let _ = showAvatars
+        let _ = avatarMode
+        let _ = avatarBadgeIcon
         let _ = soundEnabled
         let _ = includeGroups
         let _ = includeChannels

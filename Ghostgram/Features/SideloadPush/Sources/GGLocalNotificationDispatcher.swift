@@ -6,6 +6,7 @@ import Postbox
 import SwiftSignalKit
 import TelegramCore
 import AccountContext
+import AppBundle
 import GGCore
 import GGFeaturesShared
 
@@ -32,6 +33,8 @@ final class GGLocalNotificationDispatcher {
     private var pendingEmptyCleanup: DispatchWorkItem?
     private var pendingReadClear: DispatchWorkItem?
     private var pendingReadMaxByAccount: [Int64: [Int64: MessageId]] = [:]
+    private var iconImageNamesByName: [String: String] = [:]
+    private var activeAppIconName: String = "Ghost"
     private let maxTrackedIds = 512
 
     private let historyKey = "gg.sideload.delivered.v1"
@@ -52,8 +55,18 @@ final class GGLocalNotificationDispatcher {
         let accountPeerId = context.account.peerId
         let mediaBox = context.account.postbox.mediaBox
 
+        let availableIcons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+        var iconMap: [String: String] = [:]
+        for icon in availableIcons {
+            iconMap[icon.name] = icon.imageName
+        }
+        let systemActive = context.sharedContext.applicationBindings.getAlternateIconName()
+        let resolvedActive = systemActive ?? availableIcons.first(where: { $0.isDefault })?.name ?? "Ghost"
+
         let currentlyActive = UIApplication.shared.applicationState == .active
         self.lock.lock()
+        self.iconImageNamesByName = iconMap
+        self.activeAppIconName = resolvedActive
         self.isAppActive = currentlyActive
         self.disposables[accountId]?.dispose()
         let disposable = context.account.stateManager.notificationMessages.start(next: { [weak self] messageList in
@@ -178,27 +191,94 @@ final class GGLocalNotificationDispatcher {
         }
     }
 
-    func sendTestLocalNotification(completion: @escaping (Bool) -> Void) {
-        self.requestPermissionIfNeeded { granted in
-            guard granted else {
+    func sendTestLocalNotification(context: AccountContext? = nil, completion: @escaping (Bool) -> Void) {
+        self.requestPermissionIfNeeded { [weak self] granted in
+            guard let self, granted else {
                 completion(false)
                 return
             }
-            let content = UNMutableNotificationContent()
-            content.title = "Ghostgram"
-            content.body = GGStrings.SideloadPush.Test.localBody
-            content.sound = .default
-            content.threadIdentifier = "gg.sideload.test"
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1.0, repeats: false)
-            let request = UNNotificationRequest(
-                identifier: "gg.sideload.test.\(UUID().uuidString)",
-                content: content,
-                trigger: trigger
-            )
-            UNUserNotificationCenter.current().add(request) { error in
-                DispatchQueue.main.async {
-                    completion(error == nil)
+            let deliver: (UIImage?) -> Void = { senderImg in
+                let content = UNMutableNotificationContent()
+                content.title = "Ghostgram"
+                content.body = GGStrings.SideloadPush.Test.localBody
+                content.sound = .default
+                content.threadIdentifier = "gg.sideload.test"
+
+                var delivered: UNNotificationContent = content
+                if #available(iOS 15.0, *), GGSideloadPushSettings.showAvatars.value {
+                    let appIcon = self.resolveConfiguredAppIconUIImage(context: context)
+                    let mode = GGSideloadPushSettings.avatarMode.value
+                    if let rendered = GGNotificationAvatarHelper.renderNotificationAvatarData(
+                        senderImage: senderImg,
+                        appIconImage: appIcon,
+                        mode: mode,
+                        customIconSelected: !GGSideloadPushSettings.avatarBadgeIcon.value.isEmpty
+                    ) {
+                        let image = INImage(imageData: rendered)
+                        let sender = INPerson(
+                            personHandle: INPersonHandle(value: "gg.sideload.test", type: .unknown),
+                            nameComponents: nil,
+                            displayName: "Ghostgram",
+                            image: image,
+                            contactIdentifier: nil,
+                            customIdentifier: "gg.sideload.test",
+                            isMe: false,
+                            suggestionType: .none
+                        )
+                        let recipient = INPerson(
+                            personHandle: INPersonHandle(value: "me", type: .unknown),
+                            nameComponents: nil,
+                            displayName: nil,
+                            image: nil,
+                            contactIdentifier: nil,
+                            customIdentifier: "me",
+                            isMe: true,
+                            suggestionType: .none
+                        )
+                        let intent = INSendMessageIntent(
+                            recipients: [recipient],
+                            outgoingMessageType: .outgoingMessageText,
+                            content: content.body,
+                            speakableGroupName: nil,
+                            conversationIdentifier: "gg.sideload.test",
+                            serviceName: nil,
+                            sender: sender,
+                            attachments: nil
+                        )
+                        intent.setImage(image, forParameterNamed: \.sender)
+                        if let updated = try? content.updating(from: intent) {
+                            delivered = updated
+                        }
+                    }
                 }
+
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1.0, repeats: false)
+                let request = UNNotificationRequest(
+                    identifier: "gg.sideload.test.\(UUID().uuidString)",
+                    content: delivered,
+                    trigger: trigger
+                )
+                UNUserNotificationCenter.current().add(request) { error in
+                    DispatchQueue.main.async {
+                        completion(error == nil)
+                    }
+                }
+            }
+
+            if let context {
+                let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { peer in
+                    var img: UIImage?
+                    if let peer, let res = smallestImageRepresentation(peer.profileImageRepresentations)?.resource,
+                       let path = context.account.postbox.mediaBox.completedResourcePath(res),
+                       let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+                        img = UIImage(data: data)
+                    }
+                    deliver(img)
+                })
+            } else {
+                deliver(nil)
             }
         }
     }
@@ -324,11 +404,18 @@ final class GGLocalNotificationDispatcher {
             bodyText = GGStrings.SideloadPush.Notification.hiddenBody
         }
 
+        let isForumOrMonoforum: Bool
+        if let channel = message.peers[peerId] as? TelegramChannel {
+            isForumOrMonoforum = channel.flags.contains(.isForum) || channel.flags.contains(.isMonoforum)
+        } else {
+            isForumOrMonoforum = false
+        }
+
         let content = UNMutableNotificationContent()
         content.title = showsSender ? chatTitle : "Ghostgram"
         if showsSender {
-            if let threadTitle = threadData?.info.title, !threadTitle.isEmpty {
-                content.subtitle = authorTitle.map { "\(threadTitle) · \($0)" } ?? threadTitle
+            if isForumOrMonoforum, let threadTitle = threadData?.info.title, !threadTitle.isEmpty {
+                content.subtitle = authorTitle.map { "\(threadTitle) - \($0)" } ?? threadTitle
             } else if let authorTitle {
                 content.subtitle = authorTitle
             }
@@ -348,7 +435,9 @@ final class GGLocalNotificationDispatcher {
             "messageId.id": message.id.id,
             "gg.localKeepAlive": true
         ]
-        if let threadId = message.threadId {
+        // Only pass threadId for real Forum / MonoForum groups — NEVER for broadcast channels (ТГК),
+        // otherwise tapping a channel push opens a broken infinite-loading "Replies" thread!
+        if isForumOrMonoforum, let threadId = message.threadId {
             userInfo["threadId"] = threadId
         }
         content.userInfo = userInfo
@@ -374,9 +463,10 @@ final class GGLocalNotificationDispatcher {
 
         var delivered: UNNotificationContent = content
         // Never expose hidden senders, locked chats or secret chat avatars to Siri.
-        if #available(iOS 15.0, *), showsSender, GGSideloadPushSettings.showAvatars.value, peerId.namespace != Namespaces.Peer.SecretChat,
-           let peer = message.peers[peerId],
-           let image = self.cachedAvatarImage(peer: peer, peerId: peerId, mediaBox: mediaBox) {
+        let avatarMode = GGSideloadPushSettings.avatarMode.value
+        let allowAvatarIntent = showsSender && GGSideloadPushSettings.showAvatars.value && peerId.namespace != Namespaces.Peer.SecretChat
+        if #available(iOS 15.0, *), allowAvatarIntent,
+           let image = self.cachedAvatarImage(peer: message.peers[peerId], peerId: peerId, mediaBox: mediaBox, mode: avatarMode) {
             let sender = INPerson(personHandle: INPersonHandle(value: content.threadIdentifier, type: .unknown),
                                   nameComponents: nil, displayName: chatTitle, image: image,
                                   contactIdentifier: nil, customIdentifier: content.threadIdentifier,
@@ -425,20 +515,59 @@ final class GGLocalNotificationDispatcher {
         }
     }
 
-    private func cachedAvatarImage(peer: Peer, peerId: PeerId, mediaBox: MediaBox) -> INImage? {
-        guard let resource = smallestImageRepresentation(peer.profileImageRepresentations)?.resource else {
-            return nil
+    private func resolveConfiguredAppIconUIImage(context: AccountContext? = nil) -> UIImage? {
+        let configured = GGSideloadPushSettings.avatarBadgeIcon.value
+        if let context {
+            let icons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+            let targetName = configured.isEmpty
+                ? (context.sharedContext.applicationBindings.getAlternateIconName() ?? icons.first(where: { $0.isDefault })?.name ?? "Ghost")
+                : configured
+            if let match = icons.first(where: { $0.name == targetName }),
+               let img = UIImage(named: match.imageName, in: getAppBundle(), compatibleWith: nil) {
+                return img
+            }
         }
-        let cacheKey = "\(peerId.toInt64())|\(resource.id.stringRepresentation)" as NSString
+        self.lock.lock()
+        let map = self.iconImageNamesByName
+        let fallbackActive = self.activeAppIconName
+        self.lock.unlock()
+        let targetName = configured.isEmpty ? fallbackActive : configured
+        if let imageName = map[targetName],
+           let img = UIImage(named: imageName, in: getAppBundle(), compatibleWith: nil) {
+            return img
+        }
+        return nil
+    }
+
+    private func cachedAvatarImage(peer: Peer?, peerId: PeerId, mediaBox: MediaBox, mode: String) -> INImage? {
+        let selectedIconName = GGSideloadPushSettings.avatarBadgeIcon.value
+        let resource = peer.flatMap { smallestImageRepresentation($0.profileImageRepresentations)?.resource }
+        let resKey = resource?.id.stringRepresentation ?? "none"
+        let cacheKey = "\(peerId.toInt64())|\(resKey)|\(mode)|\(selectedIconName)" as NSString
         if let cached = self.avatarCache.object(forKey: cacheKey) {
             return cached
         }
-        guard let path = mediaBox.completedResourcePath(resource),
-              let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
-              !data.isEmpty else {
+
+        var senderUIImage: UIImage?
+        if let resource, let path = mediaBox.completedResourcePath(resource),
+           let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+           !data.isEmpty {
+            senderUIImage = UIImage(data: data)
+        }
+        if mode != "appIconOnly" && senderUIImage == nil {
             return nil
         }
-        let image = INImage(imageData: data)
+
+        let appIconImg = self.resolveConfiguredAppIconUIImage()
+        guard let pngData = GGNotificationAvatarHelper.renderNotificationAvatarData(
+            senderImage: senderUIImage,
+            appIconImage: appIconImg,
+            mode: mode,
+            customIconSelected: !selectedIconName.isEmpty
+        ) else {
+            return nil
+        }
+        let image = INImage(imageData: pngData)
         self.avatarCache.setObject(image, forKey: cacheKey)
         return image
     }
