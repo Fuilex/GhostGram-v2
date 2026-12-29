@@ -311,9 +311,6 @@ enum InterfaceMenu {
         GGMenuRegistry.register(GGMenuRow(id: "interface.customReactions.appendStandard", section: InterfaceMenu.panelsReactions, order: 300, title: { GGStrings.Interface.Menu.appendStandardReactions }, kind: .toggle(.global(InterfaceSettings.customReactionsAppendStandard)), isVisible: { _ in InterfaceSettings.customReactions.value }))
 
         // Context menu backdrop blur
-        let isCyrillicPanels: () -> Bool = {
-            GGStrings.Interface.Menu.compactList.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
-        }
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(
             id: InterfaceMenu.panelsContextMenu,
             screen: .tab(tab),
