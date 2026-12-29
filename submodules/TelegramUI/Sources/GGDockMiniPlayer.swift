@@ -248,7 +248,6 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
     private var currentState: (account: Account, state: SharedMediaPlayerItemPlaybackState, type: MediaManagerPlayerType)?
     private var currentTrackId: String?
-    private weak var quickControlsPopover: GGMiniPlayerQuickControlsPopover?
     private var currentMediaId: String?
     private var currentStatus: MediaPlayerStatus?
     private var containerLayout: ContainerViewLayout?
@@ -703,7 +702,6 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         let controller = (self.bar?.currentController).map { ObjectIdentifier($0) }
         if controller != self.lastController {
             self.lastController = controller
-            self.rootController?.dismissAppleMusicPlaylist(animated: true)
             self.scrollTrack = GGMinimizeTrack()
             self.scrollDistance = 0
             self.setCompact(false)
@@ -745,36 +743,14 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.layoutPill()
     }
 
-    override func didMoveToSuperview() {
-        super.didMoveToSuperview()
-        self.reattachScrollPanIfNeeded()
-    }
-
-    func reattachScrollPanIfNeeded() {
-        guard self.wasVisible, let target = self.superview else {
-            return
-        }
-        if self.scrollPan.view !== target {
-            self.scrollPan.view?.removeGestureRecognizer(self.scrollPan)
-            target.addGestureRecognizer(self.scrollPan)
-        }
-    }
-
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         return gestureRecognizer === self.scrollPan
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         if gestureRecognizer === self.scrollPan {
-            guard let view = touch.view, !UIAccessibility.isVoiceOverRunning else { return false }
-            if let playlistView = self.rootController?.activeAppleMusicPlaylist?.view, view.isDescendant(of: playlistView) {
-                return true
-            }
-            if let pushedPlaylistView = self.rootController?.floatingDockPlaylistView, view.isDescendant(of: pushedPlaylistView) {
-                return true
-            }
-            guard let page = self.bar?.currentController?.view else { return false }
-            return view.isDescendant(of: page)
+            guard let view = touch.view, let page = self.bar?.currentController?.view else { return false }
+            return view.isDescendant(of: page) && !UIAccessibility.isVoiceOverRunning
         }
         var node = touch.view
         while let view = node, view !== self.pillHost {
@@ -814,7 +790,6 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
     @objc private func activeTabTapped() {
         self.expandTabs()
-        self.rootController?.dismissActiveOrPushedPlaylistToRoot()
         if let bar = self.bar, bar.controllers.indices.contains(self.compactLeftIndex), bar.selectedIndex != self.compactLeftIndex {
             bar.selectedIndex = self.compactLeftIndex
         }
@@ -824,7 +799,6 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         guard let bar = self.bar else { return }
         let index = self.settingsIndex(in: bar)
         self.expandTabs()
-        self.rootController?.dismissActiveOrPushedPlaylistToRoot()
         if bar.controllers.indices.contains(index) { bar.selectedIndex = index }
     }
 
@@ -1083,42 +1057,29 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
            let itemId = current.state.item.id as? PeerMessagesMediaPlaylistItemId,
            let playlistLocation = current.state.playlistLocation as? PeerMessagesPlaylistLocation {
             self.window?.endEditing(true)
-            let isInsidePlaylist = (nav.activeAppleMusicPlaylist != nil) || (nav.topViewController is GGAppleMusicPlaylistController)
-            if isInsidePlaylist {
-                if let existing = self.quickControlsPopover {
-                    existing.dismissAnimated()
-                    return
-                }
-                let hostView: UIView = self.context.sharedContext.mainWindow?.hostView.containerView ?? nav.view
-                let sourceRect = self.pillHost.convert(self.pillHost.bounds, to: hostView)
-                let popover = GGMiniPlayerQuickControlsPopover(context: controllerContext, sourceRect: sourceRect) { [weak self] in
-                    self?.quickControlsPopover = nil
-                }
-                self.quickControlsPopover = popover
-                popover.present(in: hostView)
-                return
-            }
+            let playlistVC: GGAppleMusicPlaylistController?
             switch playlistLocation {
             case let .savedMusic(savedMusicContext, _, _):
-                let playlistVC = GGAppleMusicPlaylistController(
+                playlistVC = GGAppleMusicPlaylistController(
                     context: controllerContext,
                     source: .savedMusic(peerId: savedMusicContext.peerId, context: savedMusicContext),
                     initialOrder: current.state.order,
                     parentNavigationController: nav
                 )
-                nav.presentAppleMusicPlaylist(playlistVC)
-                return
             case let .messages(chatLocation, _, _):
-                let playlistVC = GGAppleMusicPlaylistController(
+                playlistVC = GGAppleMusicPlaylistController(
                     context: controllerContext,
                     source: .chat(chatLocation: chatLocation, peerId: itemId.messageId.peerId),
                     initialOrder: current.state.order,
                     parentNavigationController: nav
                 )
-                nav.presentAppleMusicPlaylist(playlistVC)
-                return
             default:
-                break
+                playlistVC = nil
+            }
+            if let playlistVC {
+                playlistVC.dockSource = self
+                self.context.sharedContext.mainWindow?.present(playlistVC, on: .root)
+                return
             }
         }
 

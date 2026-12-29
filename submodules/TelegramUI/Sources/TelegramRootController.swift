@@ -80,17 +80,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     public var rootTabController: TabBarController?
     private var ggDockMiniPlayer: GGDockMiniPlayerOverlay?
-    var activeAppleMusicPlaylist: GGAppleMusicPlaylistController?
-    private weak var floatingDockPlaylist: GGAppleMusicPlaylistController?
-    var floatingDockPlaylistView: UIView? { self.floatingDockPlaylist?.view }
-    private var lastRootContainerLayout: ContainerViewLayout?
-    private var playlistsLibraryController: GGPlaylistsLibraryController?
-    private var replaceContactsObserver: NSObjectProtocol?
-    private var lastShowCallsTab: Bool = false
-    private var lastShowNewsTab: Bool = false
-    private weak var dockTapRecognizerView: UIView?
-    private var dockTapRecognizer: UITapGestureRecognizer?
-    private let dockTapDelegate = GGDockSimultaneousTapDelegate()
     
     public var contactsController: ContactsController?
     private weak var pushedContactsController: ContactsController?
@@ -165,9 +154,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.presentationDataDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
         self.storyUploadEventsDisposable?.dispose()
-        if let obs = self.replaceContactsObserver {
-            NotificationCenter.default.removeObserver(obs)
-        }
     }
     
     public func getContactsController() -> ViewController? {
@@ -216,13 +202,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             self.updateDetailsPlaceholderNode(nil)
         }
     
-        self.lastRootContainerLayout = layout
         super.containerLayoutUpdated(layout, transition: transition)
-        if let playlist = self.activeAppleMusicPlaylist {
-            playlist.view.frame = CGRect(origin: .zero, size: layout.size)
-            playlist.containerLayoutUpdated(layout, transition: transition)
-            self.keepRealDockAbovePlaylist()
-        }
         if let overlay = self.ggDockMiniPlayer {
             overlay.superview?.bringSubviewToFront(overlay)
             overlay.updateContainerLayout(layout)
@@ -297,27 +277,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         // GHOST: features may reorder, hide or add tabs (GGRootHooks.tabControllers)
         controllers = GGRootHooks.arrangeTabs(controllers, context: GGRootTabContext(context: self.context, contacts: contactsController, calls: showCallsTab ? callListController : nil, chatList: chatListController, settings: accountSettingsController))
                 
-        self.lastShowCallsTab = showCallsTab
-        self.lastShowNewsTab = showNewsTab
-        if self.playlistsLibraryController == nil {
-            self.playlistsLibraryController = GGPlaylistsLibraryController(context: self.context, rootController: self)
-        }
-        if self.replaceContactsObserver == nil {
-            self.replaceContactsObserver = NotificationCenter.default.addObserver(
-                forName: Notification.Name("GGReplaceContactsTabDidChange"),
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                guard let self else {
-                    return
-                }
-                self.updateRootControllers(showCallsTab: self.lastShowCallsTab, showNewsTab: self.lastShowNewsTab)
-            }
-        }
-        let usePlaylistsTab = UserDefaults.standard.bool(forKey: "gg.tabBar.replaceContactsWithPlaylists")
-        if usePlaylistsTab, let playlistsVC = self.playlistsLibraryController {
-            controllers = controllers.map { ($0 === contactsController) ? playlistsVC : $0 }
-        }
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
         tabBarController.setControllers(controllers, selectedIndex: GGRootHooks.selectedIndex(controllers, preferred: restoreSettignsController != nil ? accountSettingsController : chatListController, fallback: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)) // GHOST: selection after GGRootHooks.tabControllers
         
@@ -340,8 +299,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
         
     public func updateRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
-        self.lastShowCallsTab = showCallsTab
-        self.lastShowNewsTab = showNewsTab
         guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
@@ -359,14 +316,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         controllers.append(self.accountSettingsController!)
         // GHOST: features may reorder, hide or add tabs (GGRootHooks.tabControllers)
         controllers = GGRootHooks.arrangeTabs(controllers, context: GGRootTabContext(context: self.context, contacts: self.contactsController!, calls: showCallsTab ? self.callListController : nil, chatList: self.chatListController!, settings: self.accountSettingsController!))
-        if UserDefaults.standard.bool(forKey: "gg.tabBar.replaceContactsWithPlaylists") {
-            if self.playlistsLibraryController == nil {
-                self.playlistsLibraryController = GGPlaylistsLibraryController(context: self.context, rootController: self)
-            }
-            if let playlistsVC = self.playlistsLibraryController, let contactsVC = self.contactsController {
-                controllers = controllers.map { ($0 === contactsVC) ? playlistsVC : $0 }
-            }
-        }
 
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
         var selectedIndex: Int?
@@ -1061,269 +1010,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     public func startNewCall() {
         self.callListController?.tabBarActivateSearch()
-    }
-
-    // MARK: - GHOST: Apple Music Playlist Embedded Inside Real Dock Bar
-
-    private func findRealDockBarView(in container: UIView) -> UIView? {
-        guard let tabBarController = self.rootTabController as? TabBarControllerImpl,
-              let dockFrame = tabBarController.dockBarFrame else {
-            return nil
-        }
-        for subview in container.subviews {
-            if subview !== self.ggDockMiniPlayer && subview !== self.activeAppleMusicPlaylist?.view && abs(subview.frame.minY - dockFrame.minY) < 2.0 && abs(subview.frame.height - dockFrame.height) < 2.0 {
-                return subview
-            }
-        }
-        return nil
-    }
-
-    private func peakMotionRange() -> CAFrameRateRange {
-        let maxHz = self.view.window?.screen.maximumFramesPerSecond ?? UIScreen.main.maximumFramesPerSecond
-        let peak = Float(max(60, min(120, maxHz)))
-        return CAFrameRateRange(minimum: peak, maximum: peak, preferred: peak)
-    }
-
-    private func installDockTapWatcher(on dockView: UIView) {
-        if self.dockTapRecognizerView === dockView, self.dockTapRecognizer != nil {
-            return
-        }
-        if let old = self.dockTapRecognizer, let oldView = self.dockTapRecognizerView {
-            oldView.removeGestureRecognizer(old)
-        }
-        let tap = UITapGestureRecognizer(target: self, action: #selector(self.handleRealDockTapped(_:)))
-        tap.cancelsTouchesInView = false
-        tap.delaysTouchesBegan = false
-        tap.delaysTouchesEnded = false
-        tap.delegate = self.dockTapDelegate
-        dockView.addGestureRecognizer(tap)
-        self.dockTapRecognizer = tap
-        self.dockTapRecognizerView = dockView
-    }
-
-    func dismissActiveOrPushedPlaylistToRoot() {
-        if self.activeAppleMusicPlaylist != nil {
-            self.dismissAppleMusicPlaylist(animated: true)
-        }
-        if let pushed = self.floatingDockPlaylist {
-            self.detachFloatingDockForPushedPlaylist(pushed)
-            if self.viewControllers.count > 1 {
-                self.popToRoot(animated: true)
-            }
-        }
-    }
-
-    @objc private func handleRealDockTapped(_ recognizer: UITapGestureRecognizer) {
-        let tappedTabIndex: Int?
-        if let dockView = recognizer.view, let tabBar = self.rootTabController, !tabBar.controllers.isEmpty, dockView.bounds.width > 1.0 {
-            let locX = max(0.0, min(dockView.bounds.width - 1.0, recognizer.location(in: dockView).x))
-            let idx = Int(locX / (dockView.bounds.width / CGFloat(tabBar.controllers.count)))
-            tappedTabIndex = max(0, min(tabBar.controllers.count - 1, idx))
-        } else {
-            tappedTabIndex = nil
-        }
-
-        if self.activeAppleMusicPlaylist != nil {
-            self.dismissAppleMusicPlaylist(animated: true)
-            if let idx = tappedTabIndex, let tabBar = self.rootTabController, tabBar.selectedIndex != idx {
-                tabBar.selectedIndex = idx
-            }
-        }
-        if let pushed = self.floatingDockPlaylist {
-            self.detachFloatingDockForPushedPlaylist(pushed)
-            if let idx = tappedTabIndex, let tabBar = self.rootTabController {
-                tabBar.selectedIndex = idx
-            }
-            if self.viewControllers.count > 1 {
-                self.popToRoot(animated: true)
-            }
-        }
-    }
-
-    private func keepRealDockAbovePlaylist() {
-        guard let tabBarController = self.rootTabController as? TabBarControllerImpl else {
-            return
-        }
-        if let dockView = self.findRealDockBarView(in: tabBarController.view) {
-            tabBarController.view.bringSubviewToFront(dockView)
-            self.installDockTapWatcher(on: dockView)
-        }
-        if let overlay = self.ggDockMiniPlayer {
-            tabBarController.view.bringSubviewToFront(overlay)
-            overlay.reattachScrollPanIfNeeded()
-        }
-    }
-
-    func attachFloatingDockForPushedPlaylist(_ playlist: GGAppleMusicPlaylistController) {
-        guard let tabBarController = self.rootTabController as? TabBarControllerImpl else {
-            return
-        }
-        let wasAlreadyFloating = (self.floatingDockPlaylist != nil)
-        self.floatingDockPlaylist = playlist
-        let hostView: UIView = self.view
-        let range = self.peakMotionRange()
-
-        var animatedViews: [UIView] = []
-        if let dockView = self.findRealDockBarView(in: tabBarController.view) ?? self.findRealDockBarView(in: hostView) {
-            if dockView.superview !== hostView {
-                hostView.addSubview(dockView)
-            }
-            hostView.bringSubviewToFront(dockView)
-            self.installDockTapWatcher(on: dockView)
-            animatedViews.append(dockView)
-        }
-        if let overlay = self.ggDockMiniPlayer {
-            if overlay.superview !== hostView {
-                hostView.addSubview(overlay)
-            }
-            hostView.bringSubviewToFront(overlay)
-            overlay.reattachScrollPanIfNeeded()
-            animatedViews.append(overlay)
-        }
-
-        // Smooth 120 FPS spring rise when opening a playlist from inside a Chat or Profile
-        if !wasAlreadyFloating {
-            for v in animatedViews {
-                let spring = CASpringAnimation(keyPath: "transform")
-                spring.fromValue = NSValue(caTransform3D: CATransform3DMakeTranslation(0.0, 44.0, 0.0))
-                spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-                spring.mass = 1.0
-                spring.stiffness = 300.0
-                spring.damping = 28.0
-                spring.duration = spring.settlingDuration
-                spring.preferredFrameRateRange = range
-                v.layer.transform = CATransform3DIdentity
-                v.layer.add(spring, forKey: "ggFloatDockIn")
-
-                let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = 0.0
-                fade.toValue = v.layer.opacity
-                fade.duration = 0.20
-                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                fade.preferredFrameRateRange = range
-                v.layer.add(fade, forKey: "ggFloatDockFade")
-            }
-        }
-    }
-
-    func detachFloatingDockForPushedPlaylist(_ playlist: GGAppleMusicPlaylistController) {
-        guard self.floatingDockPlaylist === playlist else {
-            return
-        }
-        self.floatingDockPlaylist = nil
-        guard let tabBarController = self.rootTabController as? TabBarControllerImpl else {
-            return
-        }
-        let tabView: UIView = tabBarController.view
-        if let dockView = self.findRealDockBarView(in: self.view) {
-            dockView.layer.removeAnimation(forKey: "ggFloatDockIn")
-            dockView.layer.removeAnimation(forKey: "ggFloatDockFade")
-            tabView.addSubview(dockView)
-            tabView.bringSubviewToFront(dockView)
-        }
-        if let overlay = self.ggDockMiniPlayer {
-            overlay.layer.removeAnimation(forKey: "ggFloatDockIn")
-            overlay.layer.removeAnimation(forKey: "ggFloatDockFade")
-            tabView.addSubview(overlay)
-            tabView.bringSubviewToFront(overlay)
-            overlay.reattachScrollPanIfNeeded()
-        }
-    }
-
-    func presentAppleMusicPlaylist(_ controller: GGAppleMusicPlaylistController) {
-        if let existing = self.activeAppleMusicPlaylist {
-            existing.view.layer.removeAllAnimations()
-            existing.view.removeFromSuperview()
-            self.activeAppleMusicPlaylist = nil
-        }
-        guard let tabBarController = self.rootTabController as? TabBarControllerImpl, self.viewControllers.count <= 1 else {
-            self.pushViewController(controller)
-            return
-        }
-        controller.embeddedDismissHandler = { [weak self] animated in
-            self?.dismissAppleMusicPlaylist(animated: animated)
-        }
-        let hostView: UIView = tabBarController.view
-        let bounds = hostView.bounds
-        controller.view.frame = bounds
-        hostView.addSubview(controller.view)
-        self.activeAppleMusicPlaylist = controller
-        if let layout = self.lastRootContainerLayout {
-            controller.containerLayoutUpdated(layout, transition: .immediate)
-        }
-        self.keepRealDockAbovePlaylist()
-
-        let feedback = UIImpactFeedbackGenerator(style: .light)
-        feedback.impactOccurred()
-
-        // Pure GPU-composited 120 FPS ProMotion spring (no offscreen cornerRadius/masksToBounds blur jank!)
-        let range = self.peakMotionRange()
-        let startT = CATransform3DScale(CATransform3DMakeTranslation(0.0, 44.0, 0.0), 0.955, 0.955, 1.0)
-
-        let spring = CASpringAnimation(keyPath: "transform")
-        spring.fromValue = NSValue(caTransform3D: startT)
-        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-        spring.mass = 1.0
-        spring.stiffness = 300.0
-        spring.damping = 28.0
-        spring.initialVelocity = 2.5
-        spring.duration = spring.settlingDuration
-        spring.preferredFrameRateRange = range
-        controller.view.layer.transform = CATransform3DIdentity
-        controller.view.layer.add(spring, forKey: "ggPlaylistOpen")
-
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0.0
-        fade.toValue = 1.0
-        fade.duration = 0.16
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        fade.preferredFrameRateRange = range
-        controller.view.layer.opacity = 1.0
-        controller.view.layer.add(fade, forKey: "ggPlaylistFadeIn")
-    }
-
-    func dismissAppleMusicPlaylist(animated: Bool) {
-        guard let playlist = self.activeAppleMusicPlaylist else {
-            return
-        }
-        self.activeAppleMusicPlaylist = nil
-        if animated {
-            let range = self.peakMotionRange()
-            let endT = CATransform3DScale(CATransform3DMakeTranslation(0.0, 38.0, 0.0), 0.955, 0.955, 1.0)
-
-            CATransaction.begin()
-            CATransaction.setCompletionBlock {
-                playlist.view.removeFromSuperview()
-            }
-            let spring = CASpringAnimation(keyPath: "transform")
-            spring.fromValue = NSValue(caTransform3D: playlist.view.layer.presentation()?.transform ?? playlist.view.layer.transform)
-            spring.toValue = NSValue(caTransform3D: endT)
-            spring.mass = 1.0
-            spring.stiffness = 380.0
-            spring.damping = 34.0
-            spring.duration = 0.24
-            spring.preferredFrameRateRange = range
-            playlist.view.layer.transform = endT
-            playlist.view.layer.add(spring, forKey: "ggPlaylistClose")
-
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = playlist.view.layer.presentation()?.opacity ?? 1.0
-            fade.toValue = 0.0
-            fade.duration = 0.18
-            fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            fade.preferredFrameRateRange = range
-            playlist.view.layer.opacity = 0.0
-            playlist.view.layer.add(fade, forKey: "ggPlaylistFadeOut")
-            CATransaction.commit()
-        } else {
-            playlist.view.removeFromSuperview()
-        }
-    }
-}
-
-private final class GGDockSimultaneousTapDelegate: NSObject, UIGestureRecognizerDelegate {
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        return true
     }
 }
 

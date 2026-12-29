@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import MediaPlayer
+import AVFoundation
 import Display
 import AsyncDisplayKit
 import SwiftSignalKit
@@ -23,13 +25,17 @@ import ICloudResources
 import GGCore
 import GGAppearance
 
-/// Full-screen Apple Music style Playlist controller (Beta).
-/// - Uses the real GhostGram Dock Bar + real GGDockMiniPlayerOverlay when embedded on root (zero fake dock bar).
-/// - Supports Profile Saved Music playlists (other users' hero avatar & your own playlist) AND Chat/Channel/Saved Messages playlists.
-/// - Chat playlists with a person show two avatars side-by-side + "Chat Playlist" title + Liquid Glass search & sort.
-/// - Loads ALL tracks with automatic pagination (no 120-track cap).
-/// - Zero cover art flashing on track switch + GPU-offloaded equalizer that smoothly fades out on pause.
-final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
+/// Apple Music style Playlist controller (Beta).
+/// - Floating rounded card (almost full-screen with continuous top & bottom squircle corners) matching Telegram's modal player geometry.
+/// - Opens & closes via closed-form 120 FPS ProMotion `GGSpring1D` + `SharedDisplayLinkDriver(.max)`:
+///   - When opened from the dock mini-player (`dockSource != nil`), morphs straight out of and back into the dock pill seamlessly.
+///   - When opened from a Profile or Chat (`dockSource == nil`), rises & dismisses on a fluid 120 Hz Telegram spring with interactive pull-down velocity handoff.
+/// - Built-in floating Liquid Glass bottom mini-controls card (artwork + track/artist + scrub bar + transport + system volume)
+///   that smoothly 120 Hz spring-collapses into a sleek 52pt mini-player pill on scroll down and expands on scroll up or tap.
+/// - Pure OLED black dark mode, accent avatar rings (own / dual chat), stretched hero avatar (other users),
+///   Telegram app language live, all Glass controls obeying GhostGram's Liquid Glass mod settings, subtle track press highlight,
+///   smooth non-flashing pagination, and low-power GPU equalizer that fades out on pause.
+final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate {
     enum Source {
         case savedMusic(peerId: EnginePeer.Id, context: ProfileSavedMusicContext)
         case chat(chatLocation: ChatLocation, peerId: EnginePeer.Id)
@@ -56,6 +62,9 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         case downloadedFirst = 3
     }
 
+    /// Set by `GGDockMiniPlayerOverlay` when opened from the floating dock mini-player.
+    weak var dockSource: GGDockMiniPlayerTransitionSource?
+
     private let context: AccountContext
     private let peerId: EnginePeer.Id
     private let savedMusicContext: ProfileSavedMusicContext?
@@ -63,14 +72,9 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private let initialOrder: MusicPlaybackSettingsOrder
     private weak var parentNav: NavigationController?
 
-    /// Set by TelegramRootController when embedded inside the real TabBarController.
-    var embeddedDismissHandler: ((Bool) -> Void)?
-
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
     private var accentColorDisposable: Disposable?
-    private var followGlassDisposable: Disposable?
-    private var savedPlaylistsObserver: NSObjectProtocol?
     private var savedMusicDisposable: Disposable?
     private var chatMusicDisposable: Disposable?
     private var peerDisposable: Disposable?
@@ -78,6 +82,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private var heroImageDisposable: Disposable?
     private var mediaStateDisposable: Disposable?
     private var offlineObserver: NSObjectProtocol?
+    private var accountInUseDisposable: Disposable?
 
     private var peer: EnginePeer?
     private var ownPeer: EnginePeer?
@@ -100,17 +105,44 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private var isDownloadingAll: Bool = false
     private var downloadProgress: CGFloat = 0.0
 
-    override var navigationPresentation: ViewControllerNavigationPresentation {
-        get { return .default }
-        set { }
-    }
+    // MARK: - Presentation & 120 Hz Spring Morph State
+
+    private var animatedIn: Bool = false
+    private var isDismissing: Bool = false
+    private var isTransitioning: Bool = false
+    private var dockOrigin: CGRect = .zero
+    private var morphStartSheet: CGRect?
+    private var morphStartRadius: CGFloat?
+    private var pendingDismissDragY: CGFloat = 0.0
+    private var pendingDismissVelocityY: CGFloat = 0.0
+    private var springState: GGSpring1D?
+    private var springLink: SharedDisplayLinkDriver.Link?
+    private var springCompletion: (() -> Void)?
+
+    private var morphSheetView: UIView?
+    private var morphGlassContainer: GlassBackgroundContainerView?
+    private var morphGlassView: GlassBackgroundView?
+    private var morphFieldFill: UIView?
+    private var morphRimLayer: CALayer?
+    private var barRiderWrap: UIView?
+    private var barRiderView: UIImageView?
+
+    private var dismissPanGesture: UIPanGestureRecognizer?
+    private var isInteractiveDraggingDismiss: Bool = false
+    private var lastScrollOffsetY: CGFloat = 0.0
 
     // MARK: - Views
+
+    private let dimView = UIView()
+    private let sheetShadowHost = UIView()
+    private let sheetClipView = UIView()
+    private let contentAnchorView = UIView()
+    private let grabberView = UIView()
 
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let headerHost = UIView()
 
-    // Hero background (for other users' profile playlists & channels/groups)
+    // Hero background (other users' profile playlists)
     private let heroImageView = UIImageView()
     private let heroFallbackGradient = CAGradientLayer()
     private let heroBottomFade = CAGradientLayer()
@@ -127,7 +159,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private let dualRightAvatarGap = UIView()
     private let dualRightAvatarNode = AvatarNode(font: avatarPlaceholderFont(size: 22.0))
 
-    // Liquid Glass Search + Sort bar (shown in own playlist & chat playlists)
+    // Liquid Glass Search + Sort bar (own playlist & chat playlists)
     private let searchGlassContainer = GlassBackgroundContainerView()
     private let searchGlassView = GlassBackgroundView()
     private let searchIconView = UIImageView()
@@ -150,7 +182,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private let downloadRingLayer = CAShapeLayer()
     private let playButton = UIButton(type: .custom)
 
-    // Progressive Apple Music feathered top blur + floating 44pt Liquid Glass buttons
+    // Progressive Apple Music feathered top blur + floating Liquid Glass buttons (ALL obey mod Glass settings!)
     private let topBlurHost = UIView()
     private let topBlurEffectView = UIVisualEffectView(effect: nil)
     private let topBlurTintLayer = CAGradientLayer()
@@ -159,14 +191,14 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
     private let topGlassContainer = GlassBackgroundContainerView(spacing: 8.0)
     private let backGlassView = GlassBackgroundView()
-    private let backNativeGlass = UIVisualEffectView(effect: nil)
     private let backButton = UIButton(type: .system)
     private let addGlassView = GlassBackgroundView()
-    private let addNativeGlass = UIVisualEffectView(effect: nil)
     private let addButton = UIButton(type: .system)
     private let moreGlassView = GlassBackgroundView()
-    private let moreNativeGlass = UIVisualEffectView(effect: nil)
     private let moreButton = UIButton(type: .system)
+
+    // Built-in floating Liquid Glass bottom mini-controls card (smoothly collapses to 52pt mini pill on scroll!)
+    private lazy var bottomPlayerCard = GGPlaylistBottomPlayerCard(context: self.context)
 
     private var lastLayout: ContainerViewLayout?
 
@@ -206,7 +238,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
     private var accentForegroundColor: UIColor {
         if GGPlaylistSettings.accentColor.value == "mono" {
-            return self.presentationData.theme.overallDarkAppearance ? UIColor(rgb: 0x0E0E12) : .white
+            return self.presentationData.theme.overallDarkAppearance ? UIColor.black : .white
         }
         return .white
     }
@@ -237,8 +269,10 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         super.init(navigationBarPresentationData: nil)
         self.displayNavigationBar = false
-        self.statusBar.statusBarStyle = .White
+        self.statusBar.statusBarStyle = .Ignore
+        self.automaticallyControlPresentationContextLayout = false
         self.ready.set(.single(true))
+        self.accountInUseDisposable = context.sharedContext.setAccountUserInterfaceInUse(context.account.id)
     }
 
     required init(coder aDecoder: NSCoder) {
@@ -246,34 +280,18 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     deinit {
+        self.springLink?.invalidate()
         self.presentationDataDisposable?.dispose()
         self.accentColorDisposable?.dispose()
-        self.followGlassDisposable?.dispose()
         self.savedMusicDisposable?.dispose()
         self.chatMusicDisposable?.dispose()
         self.peerDisposable?.dispose()
         self.ownPeerDisposable?.dispose()
         self.heroImageDisposable?.dispose()
         self.mediaStateDisposable?.dispose()
+        self.accountInUseDisposable?.dispose()
         if let observer = self.offlineObserver {
             NotificationCenter.default.removeObserver(observer)
-        }
-        if let observer = self.savedPlaylistsObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        if self.embeddedDismissHandler == nil, let rootNav = self.navigationController as? TelegramRootController {
-            rootNav.attachFloatingDockForPushedPlaylist(self)
-        }
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        if self.embeddedDismissHandler == nil, let rootNav = self.navigationController as? TelegramRootController {
-            rootNav.detachFloatingDockForPushedPlaylist(self)
         }
     }
 
@@ -282,7 +300,29 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
         let root = self.displayNode.view
-        root.clipsToBounds = true
+        root.backgroundColor = .clear
+        root.clipsToBounds = false
+
+        // Dimming scrim behind the floating rounded playlist card
+        self.dimView.alpha = 0.0
+        let dimTap = UITapGestureRecognizer(target: self, action: #selector(self.dimTapped))
+        self.dimView.addGestureRecognizer(dimTap)
+        root.addSubview(self.dimView)
+
+        // Floating card shadow & clip host (rounded top AND bottom squircle corners)
+        self.sheetShadowHost.backgroundColor = .clear
+        self.sheetShadowHost.layer.shadowColor = UIColor.black.cgColor
+        self.sheetShadowHost.layer.shadowOpacity = 0.34
+        self.sheetShadowHost.layer.shadowRadius = 26.0
+        self.sheetShadowHost.layer.shadowOffset = CGSize(width: 0.0, height: 8.0)
+        root.addSubview(self.sheetShadowHost)
+
+        self.sheetClipView.layer.cornerCurve = .continuous
+        self.sheetClipView.clipsToBounds = true
+        self.sheetShadowHost.addSubview(self.sheetClipView)
+
+        self.contentAnchorView.backgroundColor = .clear
+        self.sheetClipView.addSubview(self.contentAnchorView)
 
         self.tableView.dataSource = self
         self.tableView.delegate = self
@@ -293,19 +333,65 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.tableView.contentInsetAdjustmentBehavior = .never
         self.tableView.keyboardDismissMode = .onDrag
         self.tableView.showsVerticalScrollIndicator = true
-        root.addSubview(self.tableView)
+        self.tableView.backgroundColor = .clear
+        self.contentAnchorView.addSubview(self.tableView)
 
         self.setupHeaderViews()
-        self.setupTopBarViews(in: root)
+        self.setupTopBarViews(in: self.contentAnchorView)
 
-        // Interactive left-edge swipe back when embedded inside real TabBarController
-        let edgePan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(self.handleEdgeBackPan(_:)))
-        edgePan.edges = .left
-        root.addGestureRecognizer(edgePan)
+        self.grabberView.layer.cornerRadius = 2.0
+        self.grabberView.isUserInteractionEnabled = false
+        self.contentAnchorView.addSubview(self.grabberView)
+
+        // Built-in floating Liquid Glass bottom mini-controls card (NO dock bar!)
+        self.bottomPlayerCard.onVisibilityChanged = { [weak self] _ in
+            if let self, let layout = self.lastLayout {
+                self.updateTableInsets(for: layout)
+            }
+        }
+        self.sheetClipView.addSubview(self.bottomPlayerCard)
+
+        // Interactive pull-down-to-dismiss gesture (hands velocity straight into 120 Hz GGSpring1D!)
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(self.handleDismissPan(_:)))
+        pan.delegate = self
+        self.sheetClipView.addGestureRecognizer(pan)
+        self.dismissPanGesture = pan
 
         self.bindSignals()
         self.applyTheme()
+
+        // Hide until viewDidAppear kicks off our 120 Hz spring animation
+        self.sheetShadowHost.alpha = 0.0
         self.displayNodeDidLoad()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !self.animatedIn {
+            self.animatedIn = true
+            if let layout = self.lastLayout {
+                self.updateLayout(layout)
+            }
+            self.animateIn()
+        }
+    }
+
+    override func dismiss(completion: (() -> Void)? = nil) {
+        if self.isDismissing {
+            return
+        }
+        self.isDismissing = true
+        self.view.endEditing(true)
+        self.animateOut { [weak self] in
+            if let self {
+                if self.navigationController != nil {
+                    self.dismiss(animated: false, completion: nil)
+                } else {
+                    self.presentingViewController?.dismiss(animated: false, completion: nil)
+                }
+            }
+            completion?()
+        }
     }
 
     private func setupHeaderViews() {
@@ -386,12 +472,12 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             }
         }
 
-        self.titleLabel.font = UIFont.systemFont(ofSize: 26.0, weight: .bold)
+        self.titleLabel.font = UIFont.systemFont(ofSize: 25.0, weight: .bold)
         self.titleLabel.textAlignment = .center
         self.titleLabel.numberOfLines = 2
         self.headerHost.addSubview(self.titleLabel)
 
-        self.subtitleLabel.font = UIFont.systemFont(ofSize: 15.5, weight: .medium)
+        self.subtitleLabel.font = UIFont.systemFont(ofSize: 15.0, weight: .medium)
         self.subtitleLabel.textAlignment = .center
         self.headerHost.addSubview(self.subtitleLabel)
 
@@ -404,7 +490,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.actionsGlassContainer.contentView.addSubview(self.shuffleGlassView)
         self.actionsGlassContainer.contentView.addSubview(self.downloadGlassView)
 
-        let iconCfg = UIImage.SymbolConfiguration(pointSize: 17.5, weight: .semibold)
+        let iconCfg = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .semibold)
         self.shuffleButton.setImage(UIImage(systemName: "shuffle", withConfiguration: iconCfg), for: .normal)
         self.shuffleButton.addTarget(self, action: #selector(self.shuffleTapped), for: .touchUpInside)
         self.addSpringTouch(to: self.shuffleButton)
@@ -421,7 +507,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.downloadRingLayer.strokeEnd = 0.0
         self.downloadButton.layer.addSublayer(self.downloadRingLayer)
 
-        // Tactile primary Play / Pause pill button
         self.playButton.layer.cornerCurve = .continuous
         self.playButton.clipsToBounds = true
         self.playButton.addTarget(self, action: #selector(self.playButtonTouchDown), for: [.touchDown, .touchDragEnter])
@@ -431,11 +516,10 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.updatePlayButtonAppearance(animated: false)
     }
 
-    private func setupTopBarViews(in root: UIView) {
-        // Smooth Apple Music progressive feathered blur header (no hard rectangular cutoff!)
+    private func setupTopBarViews(in container: UIView) {
         self.topBlurHost.alpha = 0.0
         self.topBlurHost.isUserInteractionEnabled = false
-        root.addSubview(self.topBlurHost)
+        container.addSubview(self.topBlurHost)
 
         self.topBlurEffectView.isUserInteractionEnabled = false
         self.topBlurHost.addSubview(self.topBlurEffectView)
@@ -459,46 +543,504 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.stickyTitleLabel.textAlignment = .center
         self.stickyTitleLabel.lineBreakMode = .byTruncatingTail
         self.stickyTitleLabel.alpha = 0.0
-        root.addSubview(self.stickyTitleLabel)
+        container.addSubview(self.stickyTitleLabel)
 
+        // ALL top buttons use GhostGram's GlassBackgroundView (fully obeying mod Liquid Glass settings!)
         self.topGlassContainer.isUserInteractionEnabled = false
-        root.addSubview(self.topGlassContainer)
+        container.addSubview(self.topGlassContainer)
         self.topGlassContainer.contentView.addSubview(self.backGlassView)
         if self.canAddTracks {
             self.topGlassContainer.contentView.addSubview(self.addGlassView)
         }
         self.topGlassContainer.contentView.addSubview(self.moreGlassView)
 
-        // Native iOS 26 standard Liquid Glass circles (default when followAppGlassInPlaylist is OFF)
-        for nativeView in [self.backNativeGlass, self.addNativeGlass, self.moreNativeGlass] {
-            nativeView.isUserInteractionEnabled = false
-            nativeView.clipsToBounds = true
-            nativeView.layer.cornerRadius = 22.0
-            root.addSubview(nativeView)
-        }
-        self.addNativeGlass.isHidden = !self.canAddTracks
-
-        // Larger 44x44 Apple Music Liquid Glass buttons matching reference
-        let navCfg = UIImage.SymbolConfiguration(pointSize: 18.5, weight: .semibold)
-        self.backButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: navCfg), for: .normal)
+        let navCfg = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .semibold)
+        self.backButton.setImage(UIImage(systemName: "xmark", withConfiguration: navCfg), for: .normal)
         self.backButton.addTarget(self, action: #selector(self.backTapped), for: .touchUpInside)
         self.addSpringTouch(to: self.backButton)
-        root.addSubview(self.backButton)
+        container.addSubview(self.backButton)
 
         if self.canAddTracks {
             self.addButton.setImage(UIImage(systemName: "plus", withConfiguration: navCfg), for: .normal)
             self.addButton.addTarget(self, action: #selector(self.addTrackTapped), for: .touchUpInside)
             self.addSpringTouch(to: self.addButton)
-            root.addSubview(self.addButton)
+            container.addSubview(self.addButton)
         }
 
         self.moreButton.setImage(UIImage(systemName: "ellipsis", withConfiguration: navCfg), for: .normal)
         self.moreButton.showsMenuAsPrimaryAction = true
         self.addSpringTouch(to: self.moreButton)
-        root.addSubview(self.moreButton)
+        container.addSubview(self.moreButton)
     }
 
-    // MARK: - Signals & Unlimited Pagination
+    // MARK: - 120 FPS ProMotion Open/Close Morph Engine (Exact GGSpring1D Choreography)
+
+    private func resolvedTargetSheet() -> (rect: CGRect, radius: CGFloat) {
+        let full = self.displayNode.bounds
+        let layout = self.lastLayout
+        let topSafe = max(layout?.statusBarHeight ?? 0.0, layout?.safeInsets.top ?? 0.0)
+        let sideInset: CGFloat = 6.0
+        let top = max(topSafe + 4.0, 20.0)
+        let bottomInset: CGFloat = 6.0
+        let rect = CGRect(
+            x: sideInset,
+            y: top,
+            width: max(120.0, full.width - sideInset * 2.0),
+            height: max(220.0, full.height - top - bottomInset)
+        )
+        let screenCorner = layout?.deviceMetrics.screenCornerRadius ?? 38.0
+        let radius = max(34.0, screenCorner - 4.0)
+        return (rect, radius)
+    }
+
+    private func setupMorphHierarchy(opening: Bool, startRect: CGRect, startRadius: CGFloat) {
+        let isDark = self.presentationData.theme.overallDarkAppearance
+        let sheetBg = isDark ? UIColor.black : UIColor(rgb: 0xF7F7FA)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        UIView.performWithoutAnimation {
+            if self.morphSheetView == nil {
+                let sheet = UIView(frame: startRect)
+                sheet.layer.cornerCurve = .continuous
+                sheet.layer.cornerRadius = startRadius
+                sheet.clipsToBounds = false
+                sheet.isUserInteractionEnabled = false
+                self.displayNode.view.insertSubview(sheet, belowSubview: self.sheetShadowHost)
+                self.morphSheetView = sheet
+
+                let glassContainer = GlassBackgroundContainerView()
+                glassContainer.frame = CGRect(origin: .zero, size: startRect.size)
+                glassContainer.isUserInteractionEnabled = false
+                sheet.addSubview(glassContainer)
+                self.morphGlassContainer = glassContainer
+
+                let glassView = GlassBackgroundView()
+                glassView.frame = CGRect(origin: .zero, size: startRect.size)
+                glassView.isUserInteractionEnabled = false
+                glassContainer.contentView.addSubview(glassView)
+                self.morphGlassView = glassView
+
+                let fill = UIView(frame: CGRect(origin: .zero, size: startRect.size))
+                fill.backgroundColor = sheetBg
+                fill.layer.cornerCurve = .continuous
+                fill.layer.cornerRadius = startRadius
+                fill.clipsToBounds = true
+                fill.alpha = opening ? 0.0 : 1.0
+                sheet.addSubview(fill)
+                self.morphFieldFill = fill
+
+                let rim = CALayer()
+                rim.frame = CGRect(origin: .zero, size: startRect.size)
+                rim.cornerCurve = .continuous
+                rim.cornerRadius = startRadius
+                rim.borderWidth = 1.0 / UIScreen.main.scale
+                rim.borderColor = UIColor.white.cgColor
+                rim.opacity = 0.0
+                sheet.layer.addSublayer(rim)
+                self.morphRimLayer = rim
+            }
+
+            let barSnapshot = self.dockSource?.captureMiniBarSnapshot()
+            if self.barRiderWrap == nil, let barSnapshot {
+                let wrap = UIView(frame: startRect)
+                wrap.clipsToBounds = true
+                wrap.layer.cornerCurve = .continuous
+                wrap.layer.cornerRadius = startRadius
+                wrap.isUserInteractionEnabled = false
+                self.displayNode.view.addSubview(wrap)
+                self.barRiderWrap = wrap
+
+                let rider = UIImageView(image: barSnapshot)
+                rider.contentMode = .scaleToFill
+                rider.frame = CGRect(origin: .zero, size: startRect.size)
+                rider.alpha = opening ? 1.0 : 0.0
+                wrap.addSubview(rider)
+                self.barRiderView = rider
+            } else if let barSnapshot {
+                self.barRiderView?.image = barSnapshot
+            }
+        }
+        CATransaction.commit()
+    }
+
+    private func teardownMorphHierarchy(restoreVisible: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        UIView.performWithoutAnimation {
+            self.morphSheetView?.removeFromSuperview()
+            self.barRiderWrap?.removeFromSuperview()
+            self.morphSheetView = nil
+            self.morphGlassContainer = nil
+            self.morphGlassView = nil
+            self.morphFieldFill = nil
+            self.morphRimLayer = nil
+            self.barRiderWrap = nil
+            self.barRiderView = nil
+            self.morphStartSheet = nil
+            self.morphStartRadius = nil
+
+            let target = self.resolvedTargetSheet()
+            let isDark = self.presentationData.theme.overallDarkAppearance
+            let sheetBg = isDark ? UIColor.black : UIColor(rgb: 0xF7F7FA)
+            if restoreVisible {
+                self.sheetShadowHost.isHidden = false
+                self.sheetShadowHost.alpha = 1.0
+                self.sheetShadowHost.frame = target.rect
+                self.sheetClipView.frame = CGRect(origin: .zero, size: target.rect.size)
+                self.sheetClipView.layer.cornerRadius = target.radius
+                self.sheetClipView.backgroundColor = sheetBg
+                self.sheetClipView.alpha = 1.0
+                self.contentAnchorView.frame = CGRect(origin: .zero, size: target.rect.size)
+                self.contentAnchorView.alpha = 1.0
+                self.bottomPlayerCard.layer.transform = CATransform3DIdentity
+                self.bottomPlayerCard.alpha = self.bottomPlayerCard.hasActiveTrack ? 1.0 : 0.0
+                if let layout = self.lastLayout {
+                    let bottomSafe = max(12.0, min(28.0, max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)))
+                    self.bottomPlayerCard.updateContainerBounds(sheetWidth: target.rect.width, sheetHeight: target.rect.height, bottomInset: bottomSafe)
+                }
+                self.dimView.alpha = 1.0
+            } else {
+                self.sheetShadowHost.isHidden = true
+                self.sheetShadowHost.alpha = 0.0
+                self.dimView.alpha = 0.0
+            }
+        }
+        CATransaction.commit()
+    }
+
+    private func animateIn() {
+        self.startSpringTransition(opening: true, completion: nil)
+    }
+
+    private func animateOut(completion: @escaping () -> Void) {
+        self.startSpringTransition(opening: false, completion: completion)
+    }
+
+    private func startSpringTransition(opening: Bool, completion: (() -> Void)?) {
+        self.springLink?.invalidate()
+        self.springLink = nil
+        self.springCompletion = completion
+        self.isTransitioning = true
+
+        let dragY = opening ? 0.0 : self.pendingDismissDragY
+        let releaseVelY = opening ? 0.0 : self.pendingDismissVelocityY
+        self.pendingDismissDragY = 0.0
+        self.pendingDismissVelocityY = 0.0
+
+        let full = self.displayNode.bounds
+        let target = self.resolvedTargetSheet()
+
+        if let source = self.dockSource, full.width > 0.0 {
+            let liveFrame = source.transitionFrame(in: self.displayNode.view)
+            if liveFrame.width > 20.0 && liveFrame.height > 20.0 {
+                self.dockOrigin = liveFrame
+            }
+        }
+
+        let hasDockMorph = self.dockSource != nil && self.dockOrigin.width > 20.0 && self.dockOrigin.height > 20.0
+        if hasDockMorph {
+            let startOrigin = self.dockOrigin
+            let startRadius = startOrigin.height * 0.5
+
+            if !opening && dragY > 1.0 {
+                let dragged = CGRect(
+                    x: target.rect.minX,
+                    y: min(startOrigin.minY, target.rect.minY + dragY),
+                    width: target.rect.width,
+                    height: max(startOrigin.height, target.rect.height - dragY)
+                )
+                self.morphStartSheet = dragged
+                self.morphStartRadius = target.radius
+            } else if opening {
+                self.morphStartSheet = nil
+                self.morphStartRadius = nil
+            }
+
+            let initialRect = opening ? startOrigin : (self.morphStartSheet ?? target.rect)
+            let initialRadius = opening ? startRadius : (self.morphStartRadius ?? target.radius)
+            self.setupMorphHierarchy(opening: opening, startRect: initialRect, startRadius: initialRadius)
+            self.sheetShadowHost.isHidden = false
+            self.sheetShadowHost.alpha = 1.0
+        } else {
+            // Native Telegram spring sheet rise/fall (opened from Profile or Chat)
+            self.sheetShadowHost.isHidden = false
+            self.sheetShadowHost.alpha = 1.0
+            self.sheetClipView.alpha = 1.0
+            self.sheetClipView.layer.cornerRadius = target.radius
+            if !opening && dragY > 1.0 {
+                self.morphStartSheet = target.rect.offsetBy(dx: 0.0, dy: dragY)
+            } else if opening {
+                self.morphStartSheet = nil
+            }
+        }
+
+        let initialPos = self.springState?.position ?? (opening ? 0.0 : 1.0)
+        let targetPos: Double = opening ? 1.0 : 0.0
+        let usedRelease = !opening && (dragY > 1.0 || releaseVelY > 150.0)
+        let response = opening ? GGSpring1D.openResponse : (usedRelease ? GGSpring1D.releaseCloseResponse : GGSpring1D.closeResponse)
+        let damping = opening ? GGSpring1D.openDamping : (usedRelease ? GGSpring1D.releaseCloseDamping : GGSpring1D.closeDamping)
+
+        let initialVel: Double
+        if let prevVel = self.springState?.velocity {
+            initialVel = prevVel
+        } else if usedRelease {
+            let travel = max(180.0, hasDockMorph ? abs(self.dockOrigin.minY - target.rect.minY) : max(240.0, full.height - target.rect.minY))
+            initialVel = -min(4.8, max(0.35, Double(releaseVelY / travel)))
+        } else {
+            initialVel = 0.0
+        }
+
+        self.springState = GGSpring1D(position: initialPos, velocity: initialVel, target: targetPos, response: response, damping: damping)
+        self.applySpringProgress(CGFloat(initialPos), opening: opening, hasDockMorph: hasDockMorph)
+
+        var elapsed: Double = 0.0
+        self.springLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] rawDt in
+            guard let self, var spring = self.springState else {
+                return
+            }
+            let dt = Double(rawDt)
+            elapsed += min(dt, 0.05)
+            spring.step(dt: dt)
+            self.springState = spring
+            self.applySpringProgress(CGFloat(spring.position), opening: opening, hasDockMorph: hasDockMorph)
+
+            if spring.isSettled || elapsed >= 1.35 {
+                self.springLink?.invalidate()
+                self.springLink = nil
+                self.springState = nil
+                self.isTransitioning = false
+                if opening {
+                    self.applySpringProgress(1.0, opening: true, hasDockMorph: hasDockMorph)
+                    self.teardownMorphHierarchy(restoreVisible: true)
+                } else {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.applySpringProgress(0.0, opening: false, hasDockMorph: hasDockMorph)
+                    self.dockSource?.setPlaylistProgress(0.0)
+                    self.teardownMorphHierarchy(restoreVisible: false)
+                    CATransaction.commit()
+                }
+                let done = self.springCompletion
+                self.springCompletion = nil
+                done?()
+            }
+        })
+    }
+
+    private func applySpringProgress(_ rawP: CGFloat, opening: Bool, hasDockMorph: Bool) {
+        let full = self.displayNode.bounds
+        guard full.width > 0.0, full.height > 0.0 else {
+            return
+        }
+        let p = max(0.0, min(1.0, rawP))
+        let target = self.resolvedTargetSheet()
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        if hasDockMorph {
+            let travelY = opening ? max(-0.006, min(1.024, rawP)) : max(-0.004, min(1.015, rawP))
+            let topSheet = self.morphStartSheet ?? target.rect
+            let topRadius = self.morphStartRadius ?? target.radius
+            let start = self.dockOrigin
+            let startRadius = start.height * 0.5
+
+            let sheet = CGRect(
+                x: start.minX + (topSheet.minX - start.minX) * p,
+                y: start.minY + (topSheet.minY - start.minY) * travelY,
+                width: max(24.0, start.width + (topSheet.width - start.width) * p),
+                height: max(24.0, start.height + (topSheet.height - start.height) * p)
+            )
+            let radius = max(0.0, startRadius + (topRadius - startRadius) * p)
+
+            let isDark = self.presentationData.theme.overallDarkAppearance
+            let fieldAlpha = GGSpring1D.smoothstep(0.16, 0.72, p)
+            let rimAlpha = Float(0.10 * GGSpring1D.smoothstep(0.05, 0.24, p) * (1.0 - GGSpring1D.smoothstep(0.32, 0.80, p)))
+            let miniAlpha = 1.0 - GGSpring1D.smoothstep(0.08, 0.46, p)
+            let contentAlpha = GGSpring1D.smoothstep(0.24, 0.78, p)
+            let bottomControlsAlpha = GGSpring1D.smoothstep(0.36, 0.86, p)
+
+            self.dimView.alpha = p
+
+            if let sheetView = self.morphSheetView {
+                sheetView.frame = sheet
+                sheetView.alpha = 1.0
+                let innerBounds = CGRect(origin: .zero, size: sheet.size)
+                if let gc = self.morphGlassContainer, let gv = self.morphGlassView {
+                    gc.frame = innerBounds
+                    gc.update(size: sheet.size, isDark: isDark, transition: .immediate)
+                    gv.frame = innerBounds
+                    gv.update(size: sheet.size, cornerRadius: radius, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
+                }
+                if let fill = self.morphFieldFill {
+                    fill.frame = innerBounds
+                    fill.layer.cornerRadius = radius
+                    fill.alpha = fieldAlpha
+                }
+                if let rim = self.morphRimLayer {
+                    rim.frame = innerBounds
+                    rim.cornerRadius = radius
+                    rim.opacity = rimAlpha
+                }
+            }
+
+            // Keep sheetClipView transparent during morph so morphFieldFill blooms seamlessly with zero double-darkening!
+            self.sheetShadowHost.frame = sheet
+            self.sheetClipView.frame = CGRect(origin: .zero, size: sheet.size)
+            self.sheetClipView.layer.cornerRadius = radius
+            self.sheetClipView.backgroundColor = .clear
+            self.sheetClipView.alpha = 1.0
+
+            // Keep playlist content horizontally centered inside the morphing pill so nothing clips lopsided
+            self.contentAnchorView.frame = CGRect(
+                x: (sheet.width - target.rect.width) * 0.5,
+                y: 0.0,
+                width: target.rect.width,
+                height: target.rect.height
+            )
+            self.contentAnchorView.alpha = contentAlpha
+
+            // Bottom floating mini-controls ride gracefully with the bottom edge of the morphing card
+            let bottomLift = 16.0 * (1.0 - GGSpring1D.smoothstep(0.38, 1.0, p))
+            let bottomSafe = max(12.0, min(28.0, max(self.lastLayout?.intrinsicInsets.bottom ?? 12.0, self.lastLayout?.safeInsets.bottom ?? 12.0)))
+            self.bottomPlayerCard.updateContainerBounds(sheetWidth: sheet.width, sheetHeight: sheet.height, bottomInset: bottomSafe)
+            self.bottomPlayerCard.layer.transform = CATransform3DMakeTranslation(0.0, bottomLift, 0.0)
+            self.bottomPlayerCard.alpha = self.bottomPlayerCard.hasActiveTrack ? bottomControlsAlpha : 0.0
+
+            if let wrap = self.barRiderWrap, let rider = self.barRiderView {
+                wrap.frame = sheet
+                wrap.layer.cornerRadius = radius
+                wrap.alpha = 1.0
+                let riderLift = 2.0 * GGSpring1D.smoothstep(0.0, 0.35, p)
+                rider.frame = CGRect(
+                    x: (sheet.width - start.width) * 0.5,
+                    y: -riderLift,
+                    width: start.width,
+                    height: start.height
+                )
+                rider.alpha = miniAlpha
+            }
+
+            self.dockSource?.setPlaylistProgress(p)
+        } else {
+            // Native Telegram-style 120 Hz spring sheet slide up/down
+            let isDark = self.presentationData.theme.overallDarkAppearance
+            let sheetBg = isDark ? UIColor.black : UIColor(rgb: 0xF7F7FA)
+            let startY = full.height + 24.0
+            let topY = self.morphStartSheet?.minY ?? target.rect.minY
+            let curY = startY + (topY - startY) * rawP
+            self.dimView.alpha = p
+            self.sheetShadowHost.frame = CGRect(x: target.rect.minX, y: curY, width: target.rect.width, height: target.rect.height)
+            self.sheetClipView.frame = CGRect(origin: .zero, size: target.rect.size)
+            self.sheetClipView.layer.cornerRadius = target.radius
+            self.sheetClipView.backgroundColor = sheetBg
+            self.sheetClipView.alpha = 1.0
+            self.contentAnchorView.frame = CGRect(origin: .zero, size: target.rect.size)
+            self.contentAnchorView.alpha = 1.0
+            self.bottomPlayerCard.layer.transform = CATransform3DIdentity
+            self.bottomPlayerCard.alpha = self.bottomPlayerCard.hasActiveTrack ? 1.0 : 0.0
+        }
+
+        CATransaction.commit()
+    }
+
+    // MARK: - Interactive Pull-Down-To-Dismiss
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === self.dismissPanGesture && otherGestureRecognizer === self.tableView.panGestureRecognizer {
+            return true
+        }
+        return false
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === self.dismissPanGesture, let pan = gestureRecognizer as? UIPanGestureRecognizer else {
+            return true
+        }
+        guard !self.isTransitioning && !self.isDismissing else {
+            return false
+        }
+        let loc = pan.location(in: self.sheetClipView)
+        if !self.bottomPlayerCard.isHidden && self.bottomPlayerCard.frame.contains(loc) {
+            return false
+        }
+        let vel = pan.velocity(in: self.sheetClipView)
+        guard vel.y > 0.0 && vel.y > abs(vel.x) * 1.15 else {
+            return false
+        }
+        // Allow pulling down from top header/grabber OR when list is scrolled to top
+        return loc.y < 88.0 || self.tableView.contentOffset.y <= 1.0
+    }
+
+    @objc private func handleDismissPan(_ recognizer: UIPanGestureRecognizer) {
+        let target = self.resolvedTargetSheet()
+        let ty = max(0.0, recognizer.translation(in: self.displayNode.view).y)
+        let vy = recognizer.velocity(in: self.displayNode.view).y
+
+        switch recognizer.state {
+        case .began:
+            self.isInteractiveDraggingDismiss = true
+            self.view.endEditing(true)
+        case .changed:
+            if self.tableView.contentOffset.y != 0.0 {
+                self.tableView.contentOffset.y = 0.0
+            }
+            let dampedY = ty
+            let scale = max(0.955, 1.0 - dampedY / 3800.0)
+            let w = target.rect.width * scale
+            let x = target.rect.midX - w * 0.5
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.sheetShadowHost.frame = CGRect(x: x, y: target.rect.minY + dampedY, width: w, height: target.rect.height)
+            self.sheetClipView.frame = CGRect(origin: .zero, size: CGSize(width: w, height: target.rect.height))
+            self.contentAnchorView.frame = CGRect(x: (w - target.rect.width) * 0.5, y: 0.0, width: target.rect.width, height: target.rect.height)
+            self.dimView.alpha = max(0.0, 1.0 - dampedY / 360.0)
+            CATransaction.commit()
+        case .ended, .cancelled:
+            self.isInteractiveDraggingDismiss = false
+            if ty > 105.0 || vy > 520.0 {
+                self.pendingDismissDragY = ty
+                self.pendingDismissVelocityY = max(0.0, vy)
+                self.dismiss()
+            } else {
+                // Smooth 120 Hz spring snap-back to resting sheet
+                let fromY = self.sheetShadowHost.frame.minY
+                let fromX = self.sheetShadowHost.frame.minX
+                let fromW = self.sheetShadowHost.frame.width
+                let fromDim = self.dimView.alpha
+                var snap = GGSpring1D(position: 0.0, velocity: 0.0, target: 1.0, response: 0.36, damping: 0.86)
+                self.springLink?.invalidate()
+                self.springLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] rawDt in
+                    guard let self else { return }
+                    snap.step(dt: Double(rawDt))
+                    let t = CGFloat(snap.position)
+                    let curW = fromW + (target.rect.width - fromW) * t
+                    let curX = fromX + (target.rect.minX - fromX) * t
+                    let curY = fromY + (target.rect.minY - fromY) * t
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.sheetShadowHost.frame = CGRect(x: curX, y: curY, width: curW, height: target.rect.height)
+                    self.sheetClipView.frame = CGRect(origin: .zero, size: CGSize(width: curW, height: target.rect.height))
+                    self.contentAnchorView.frame = CGRect(x: (curW - target.rect.width) * 0.5, y: 0.0, width: target.rect.width, height: target.rect.height)
+                    self.dimView.alpha = fromDim + (1.0 - fromDim) * max(0.0, min(1.0, t))
+                    CATransaction.commit()
+                    if snap.isSettled {
+                        self.springLink?.invalidate()
+                        self.springLink = nil
+                        self.sheetShadowHost.frame = target.rect
+                        self.sheetClipView.frame = CGRect(origin: .zero, size: target.rect.size)
+                        self.contentAnchorView.frame = CGRect(origin: .zero, size: target.rect.size)
+                        self.dimView.alpha = 1.0
+                    }
+                })
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: - Signals & Smooth Pagination
 
     private func bindSignals() {
         self.presentationDataDisposable = (self.context.sharedContext.presentationData
@@ -521,19 +1063,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         |> deliverOnMainQueue).start(next: { [weak self] _ in
             self?.applyTheme()
         })
-
-        self.followGlassDisposable = (GGPlaylistSettings.followAppGlassInPlaylist.signal
-        |> deliverOnMainQueue).start(next: { [weak self] _ in
-            self?.applyTheme()
-        })
-
-        self.savedPlaylistsObserver = NotificationCenter.default.addObserver(
-            forName: GGSavedPlaylistsStore.didChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.rebuildMenus()
-        }
 
         self.peerDisposable = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.peerId))
         |> deliverOnMainQueue).start(next: { [weak self] peer in
@@ -569,7 +1098,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
                 } else {
                     self.canLoadMoreSaved = false
                 }
-                // Smooth incremental append when new page arrives in default order (zero cover flashing!)
                 if prevCount > 0 && newEntries.count > prevCount && self.sortMode == .original && self.searchQuery.isEmpty {
                     let appended = Array(newEntries[prevCount..<newEntries.count])
                     self.allEntries = newEntries
@@ -626,7 +1154,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             location: .peer(peerId: self.peerId, fromId: nil, tags: .music, reactions: nil, threadId: nil, minDate: nil, maxDate: nil),
             query: "",
             state: self.chatSearchState,
-            limit: 100
+            limit: 80
         )
         self.chatMusicDisposable?.dispose()
         self.chatMusicDisposable = (searchSignal
@@ -705,7 +1233,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.isThisPlaylistActive = belongsToThisPlaylist
 
         self.updatePlayButtonAppearance(animated: true)
-        // Update ONLY visible cells in-place — NEVER reloadData() so cover art never flashes!
         self.updateVisibleCellsPlaybackState(animated: true)
     }
 
@@ -751,13 +1278,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         return self.currentPlayingFileId == entry.file.fileId.id
     }
 
-    func scrollToCurrentTrack() {
-        guard let idx = self.displayedEntries.firstIndex(where: { self.isEntryActive($0) }) else {
-            return
-        }
-        self.tableView.scrollToRow(at: IndexPath(row: idx, section: 0), at: .middle, animated: true)
-    }
-
     private func updatePeerHeader() {
         let theme = self.presentationData.theme
         let name = self.peer?.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
@@ -769,7 +1289,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.stickyTitleLabel.text = title
             self.subtitleLabel.text = ""
             if let peer = self.peer {
-                self.singleAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 72.0, height: 72.0))
+                self.singleAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 71.0, height: 71.0))
             }
         } else if self.isPrivateUserChatPlaylist {
             let title = self.isCyrillic ? "Плейлист чата" : "Chat Playlist"
@@ -777,10 +1297,10 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.stickyTitleLabel.text = title
             self.subtitleLabel.text = name
             if let me = self.ownPeer {
-                self.dualLeftAvatarNode.setPeer(context: self.context, theme: theme, peer: me, displayDimensions: CGSize(width: 66.0, height: 66.0))
+                self.dualLeftAvatarNode.setPeer(context: self.context, theme: theme, peer: me, displayDimensions: CGSize(width: 65.0, height: 65.0))
             }
             if let peer = self.peer {
-                self.dualRightAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 66.0, height: 66.0))
+                self.dualRightAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 65.0, height: 65.0))
             }
         } else if self.isChatPlaylist {
             let title = name.isEmpty ? (self.isCyrillic ? "Плейлист чата" : "Chat Playlist") : name
@@ -788,7 +1308,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.stickyTitleLabel.text = title
             self.subtitleLabel.text = self.isCyrillic ? "Плейлист чата" : "Chat Playlist"
             if let peer = self.peer {
-                self.singleAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 72.0, height: 72.0))
+                self.singleAvatarNode.setPeer(context: self.context, theme: theme, peer: peer, displayDimensions: CGSize(width: 71.0, height: 71.0))
             }
         } else {
             let title = name.isEmpty
@@ -927,7 +1447,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     private func updateDownloadAllIcon() {
-        let iconCfg = UIImage.SymbolConfiguration(pointSize: 17.5, weight: .semibold)
+        let iconCfg = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .semibold)
         let accent = self.accentColor
         self.downloadRingLayer.strokeColor = accent.cgColor
         if self.isDownloadingAll {
@@ -965,21 +1485,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self?.shuffleTapped()
         }
         var moreChildren: [UIMenuElement] = [shuffleAction, downloadAction]
-        if !self.isOwnPlaylist || self.isChatPlaylist {
-            let kind = self.isChatPlaylist ? "chat" : "savedMusic"
-            let savedId = GGSavedPlaylistRecord.makeId(kind: kind, peerId: self.peerId.toInt64())
-            let alreadySaved = GGSavedPlaylistsStore.shared.isSaved(id: savedId)
-            let saveAction = UIAction(
-                title: alreadySaved
-                    ? (self.isCyrillic ? "Убрать из плейлистов" : "Remove from Playlists")
-                    : (self.isCyrillic ? "Сохранить плейлист" : "Save Playlist"),
-                image: UIImage(systemName: alreadySaved ? "bookmark.fill" : "bookmark"),
-                attributes: alreadySaved ? .destructive : []
-            ) { [weak self] _ in
-                self?.toggleSavePlaylist()
-            }
-            moreChildren.insert(saveAction, at: 0)
-        }
         if self.canAddTracks {
             let addAction = UIAction(
                 title: self.isCyrillic ? "Добавить трек" : "Add Track",
@@ -1023,10 +1528,13 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         let secondary = isDark ? UIColor(white: 1.0, alpha: 0.62) : UIColor(white: 0.0, alpha: 0.54)
         let accent = self.accentColor
 
-        self.statusBar.statusBarStyle = isDark ? .White : .Black
-        self.displayNode.backgroundColor = bg
-        self.tableView.backgroundColor = bg
-        self.tableView.separatorColor = isDark ? UIColor(white: 1.0, alpha: 0.10) : UIColor(white: 0.0, alpha: 0.08)
+        self.dimView.backgroundColor = UIColor(white: 0.0, alpha: isDark ? 0.52 : 0.34)
+        if !self.isTransitioning {
+            self.sheetClipView.backgroundColor = bg
+        }
+        self.tableView.backgroundColor = .clear
+        self.tableView.separatorColor = isDark ? UIColor(white: 1.0, alpha: 0.09) : UIColor(white: 0.0, alpha: 0.07)
+        self.grabberView.backgroundColor = primary.withAlphaComponent(0.28)
 
         self.heroBottomFade.colors = [
             bg.withAlphaComponent(0.0).cgColor,
@@ -1035,7 +1543,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             bg.cgColor
         ]
 
-        // Accent rings around own avatar & dual chat avatars
         self.singleAvatarRing.layer.borderColor = accent.cgColor
         self.singleAvatarRing.backgroundColor = bg
         self.singleAvatarInnerGap.backgroundColor = bg
@@ -1056,10 +1563,9 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.updatePlayButtonAppearance(animated: false)
         self.updateDownloadAllIcon()
 
-        // Smooth progressive dark/adaptive Apple Music header blur
         self.topBlurEffectView.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
         self.topBlurTintLayer.colors = [
-            bg.withAlphaComponent(isDark ? 0.86 : 0.90).cgColor,
+            bg.withAlphaComponent(isDark ? 0.88 : 0.90).cgColor,
             bg.withAlphaComponent(isDark ? 0.58 : 0.65).cgColor,
             bg.withAlphaComponent(0.0).cgColor
         ]
@@ -1069,33 +1575,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.backButton.tintColor = topTint
         self.addButton.tintColor = topTint
         self.moreButton.tintColor = topTint
-
-        // In chat playlists & own playlist: ALWAYS use mod's Liquid Glass settings.
-        // In hero-photo playlists: native iOS 26 Liquid Glass by default unless followAppGlassInPlaylist is enabled.
-        let useModGlass = !self.usesHeroImageLayout || GGPlaylistSettings.followAppGlassInPlaylist.value
-        self.topGlassContainer.isHidden = !useModGlass
-        for nativeView in [self.backNativeGlass, self.moreNativeGlass] {
-            nativeView.isHidden = useModGlass
-            if !useModGlass {
-                if #available(iOS 26.0, *) {
-                    let g = UIGlassEffect(style: .regular)
-                    g.isInteractive = true
-                    nativeView.effect = g
-                } else {
-                    nativeView.effect = UIBlurEffect(style: (self.usesHeroImageLayout || isDark) ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
-                }
-            }
-        }
-        self.addNativeGlass.isHidden = useModGlass || !self.canAddTracks
-        if !useModGlass && self.canAddTracks {
-            if #available(iOS 26.0, *) {
-                let g = UIGlassEffect(style: .regular)
-                g.isInteractive = true
-                self.addNativeGlass.effect = g
-            } else {
-                self.addNativeGlass.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
-            }
-        }
 
         if self.showsSearchBar {
             self.searchIconView.tintColor = secondary
@@ -1109,6 +1588,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.sortButton.setTitleColor(primary, for: .normal)
         }
 
+        self.bottomPlayerCard.applyTheme(theme: theme, accentColor: accent)
         self.updateVisibleCellsPlaybackState(animated: false)
         self.updateVisibleCellsOfflineBadges()
         if let layout = self.lastLayout {
@@ -1124,24 +1604,41 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.updateLayout(layout)
     }
 
-    private func updateLayout(_ layout: ContainerViewLayout) {
-        let w = layout.size.width
-        let h = layout.size.height
-        let topSafe = max(layout.statusBarHeight ?? 0.0, layout.safeInsets.top)
+    private func updateTableInsets(for layout: ContainerViewLayout) {
         let bottomSafe = max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)
+        let playerAllowance: CGFloat = self.bottomPlayerCard.hasActiveTrack ? 174.0 : 24.0
+        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomSafe + playerAllowance, right: 0.0)
+        self.tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: 68.0, left: 0.0, bottom: bottomSafe + playerAllowance - 10.0, right: 0.0)
+    }
+
+    private func updateLayout(_ layout: ContainerViewLayout) {
+        let fullW = layout.size.width
+        let fullH = layout.size.height
+        self.dimView.frame = CGRect(x: 0.0, y: 0.0, width: fullW, height: fullH)
+
+        let target = self.resolvedTargetSheet()
+        if !self.isTransitioning && !self.isInteractiveDraggingDismiss {
+            self.sheetShadowHost.frame = target.rect
+            self.sheetClipView.frame = CGRect(origin: .zero, size: target.rect.size)
+            self.sheetClipView.layer.cornerRadius = target.radius
+            self.contentAnchorView.frame = CGRect(origin: .zero, size: target.rect.size)
+        }
+
+        let w = target.rect.width
+        let h = target.rect.height
         let isDark = self.presentationData.theme.overallDarkAppearance
+        let bottomSafe = max(12.0, min(28.0, max(layout.intrinsicInsets.bottom, layout.safeInsets.bottom)))
 
-        // Extra bottom inset so tracks scroll cleanly above the REAL GhostGram dock bar + mini-player
-        let extraBottom: CGFloat = 142.0
         self.tableView.frame = CGRect(x: 0.0, y: 0.0, width: w, height: h)
-        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomSafe + extraBottom, right: 0.0)
-        self.tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: topSafe + 60.0, left: 0.0, bottom: bottomSafe + extraBottom - 8.0, right: 0.0)
+        self.updateTableInsets(for: layout)
 
-        // Progressive Top Blur Header + Larger 44x44 Liquid Glass Buttons
-        let btnSide: CGFloat = 44.0
-        let btnY = topSafe + 6.0
+        self.grabberView.frame = CGRect(x: floor((w - 36.0) * 0.5), y: 8.0, width: 36.0, height: 4.0)
+
+        // Progressive Top Blur Header + 42x42 Liquid Glass Buttons (ALL follow mod Glass settings!)
+        let btnSide: CGFloat = 42.0
+        let btnY: CGFloat = 18.0
         let sidePad: CGFloat = 16.0
-        let blurH = btnY + btnSide + 30.0
+        let blurH = btnY + btnSide + 28.0
 
         self.topBlurHost.frame = CGRect(x: 0.0, y: 0.0, width: w, height: blurH)
         self.topBlurEffectView.frame = self.topBlurHost.bounds
@@ -1155,23 +1652,17 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         let backFrame = CGRect(x: sidePad, y: btnY, width: btnSide, height: btnSide)
         self.backGlassView.frame = backFrame
         self.backGlassView.update(size: backFrame.size, cornerRadius: btnSide * 0.5, isDark: glassIsDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
-        self.backNativeGlass.frame = backFrame
-        self.backNativeGlass.layer.cornerRadius = btnSide * 0.5
         self.backButton.frame = backFrame
 
         let moreFrame = CGRect(x: w - sidePad - btnSide, y: btnY, width: btnSide, height: btnSide)
         self.moreGlassView.frame = moreFrame
         self.moreGlassView.update(size: moreFrame.size, cornerRadius: btnSide * 0.5, isDark: glassIsDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
-        self.moreNativeGlass.frame = moreFrame
-        self.moreNativeGlass.layer.cornerRadius = btnSide * 0.5
         self.moreButton.frame = moreFrame
 
         if self.canAddTracks {
             let addFrame = CGRect(x: moreFrame.minX - 10.0 - btnSide, y: btnY, width: btnSide, height: btnSide)
             self.addGlassView.frame = addFrame
             self.addGlassView.update(size: addFrame.size, cornerRadius: btnSide * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
-            self.addNativeGlass.frame = addFrame
-            self.addNativeGlass.layer.cornerRadius = btnSide * 0.5
             self.addButton.frame = addFrame
         }
 
@@ -1182,23 +1673,23 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         // Header Layout
         let headerHeight: CGFloat
         if self.usesHeroImageLayout {
-            let heroH: CGFloat = 336.0
+            let heroH: CGFloat = 296.0
             self.heroFallbackGradient.frame = CGRect(x: 0.0, y: 0.0, width: w, height: heroH)
             self.heroImageView.frame = CGRect(x: 0.0, y: 0.0, width: w, height: heroH)
             self.heroBottomFade.frame = CGRect(x: 0.0, y: heroH * 0.34, width: w, height: heroH * 0.68)
 
-            let titleTop = heroH - 72.0
-            self.titleLabel.frame = CGRect(x: 20.0, y: titleTop, width: w - 40.0, height: 34.0)
+            let titleTop = heroH - 70.0
+            self.titleLabel.frame = CGRect(x: 20.0, y: titleTop, width: w - 40.0, height: 32.0)
             self.subtitleLabel.frame = CGRect(x: 20.0, y: self.titleLabel.frame.maxY + 3.0, width: w - 40.0, height: 20.0)
             self.metaLabel.frame = CGRect(x: 20.0, y: self.subtitleLabel.frame.maxY + 3.0, width: w - 40.0, height: 18.0)
 
-            let actionsY = self.metaLabel.frame.maxY + 18.0
+            let actionsY = self.metaLabel.frame.maxY + 16.0
             self.layoutActionButtons(width: w, y: actionsY, isDark: isDark)
-            headerHeight = actionsY + 50.0 + 18.0
+            headerHeight = actionsY + 50.0 + 16.0
         } else {
             let searchY = btnY + btnSide + 14.0
             let barH: CGFloat = 42.0
-            let sortW: CGFloat = 78.0
+            let sortW: CGFloat = 76.0
             let searchW = max(120.0, w - sidePad * 2.0 - sortW - 10.0)
             let searchFrame = CGRect(x: sidePad, y: searchY, width: searchW, height: barH)
             self.searchGlassContainer.frame = searchFrame
@@ -1217,10 +1708,9 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             self.sortGlassView.update(size: sortFrame.size, cornerRadius: barH * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
             self.sortButton.frame = sortFrame
 
-            let avatarTop = searchFrame.maxY + 20.0
+            let avatarTop = searchFrame.maxY + 18.0
             let avatarBottom: CGFloat
             if self.isPrivateUserChatPlaylist {
-                // Two avatars side-by-side, each framed in a crisp accent-colored ring
                 let ringSide: CGFloat = 76.0
                 let gapSide: CGFloat = 71.0
                 let imgSide: CGFloat = 65.0
@@ -1246,7 +1736,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
 
                 avatarBottom = self.dualAvatarHost.frame.maxY
             } else {
-                // Single avatar framed in a crisp accent-colored ring
                 let ringSide: CGFloat = 82.0
                 let gapSide: CGFloat = 77.0
                 let imgSide: CGFloat = 71.0
@@ -1260,24 +1749,27 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
                 avatarBottom = self.singleAvatarRing.frame.maxY
             }
 
-            self.titleLabel.frame = CGRect(x: 20.0, y: avatarBottom + 12.0, width: w - 40.0, height: 32.0)
+            self.titleLabel.frame = CGRect(x: 20.0, y: avatarBottom + 12.0, width: w - 40.0, height: 30.0)
             if let sub = self.subtitleLabel.text, !sub.isEmpty {
-                self.subtitleLabel.frame = CGRect(x: 20.0, y: self.titleLabel.frame.maxY + 2.0, width: w - 40.0, height: 20.0)
-                self.metaLabel.frame = CGRect(x: 20.0, y: self.subtitleLabel.frame.maxY + 3.0, width: w - 40.0, height: 18.0)
+                self.subtitleLabel.frame = CGRect(x: 20.0, y: self.titleLabel.frame.maxY + 2.0, width: w - 40.0, height: 19.0)
+                self.metaLabel.frame = CGRect(x: 20.0, y: self.subtitleLabel.frame.maxY + 3.0, width: w - 40.0, height: 17.0)
             } else {
                 self.subtitleLabel.frame = .zero
-                self.metaLabel.frame = CGRect(x: 20.0, y: self.titleLabel.frame.maxY + 3.0, width: w - 40.0, height: 18.0)
+                self.metaLabel.frame = CGRect(x: 20.0, y: self.titleLabel.frame.maxY + 3.0, width: w - 40.0, height: 17.0)
             }
 
-            let actionsY = self.metaLabel.frame.maxY + 18.0
+            let actionsY = self.metaLabel.frame.maxY + 16.0
             self.layoutActionButtons(width: w, y: actionsY, isDark: isDark)
-            headerHeight = actionsY + 50.0 + 18.0
+            headerHeight = actionsY + 50.0 + 16.0
         }
 
         if abs(self.headerHost.frame.height - headerHeight) > 0.5 || abs(self.headerHost.frame.width - w) > 0.5 {
             self.headerHost.frame = CGRect(x: 0.0, y: 0.0, width: w, height: headerHeight)
             self.tableView.tableHeaderView = self.headerHost
         }
+
+        // Bottom floating Liquid Glass mini-controls card (anchored inside rounded sheet!)
+        self.bottomPlayerCard.updateContainerBounds(sheetWidth: w, sheetHeight: h, bottomInset: bottomSafe)
     }
 
     private func layoutActionButtons(width w: CGFloat, y: CGFloat, isDark: Bool) {
@@ -1318,7 +1810,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         ).cgPath
     }
 
-    // MARK: - Actions & Tactile Animations
+    // MARK: - Actions
 
     private func addSpringTouch(to button: UIButton) {
         button.addTarget(self, action: #selector(self.springDown(_:)), for: [.touchDown, .touchDragEnter])
@@ -1326,7 +1818,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     @objc private func springDown(_ sender: UIButton) {
-        UIView.animate(withDuration: 0.11, delay: 0.0, options: [.allowUserInteraction], animations: {
+        UIView.animate(withDuration: 0.10, delay: 0.0, options: [.allowUserInteraction], animations: {
             sender.transform = CGAffineTransform(scaleX: 0.90, y: 0.90)
         })
     }
@@ -1351,52 +1843,12 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         })
     }
 
-    @objc private func handleEdgeBackPan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
-        guard self.embeddedDismissHandler != nil else {
-            return
-        }
-        let view = self.displayNode.view
-        let width = max(1.0, view.bounds.width)
-        let tx = max(0.0, recognizer.translation(in: view).x)
-        let vx = recognizer.velocity(in: view).x
-        let progress = max(0.0, min(1.0, tx / width))
-        switch recognizer.state {
-        case .changed:
-            let scale = 1.0 - 0.04 * progress
-            view.transform = CGAffineTransform(translationX: tx, y: 0.0).scaledBy(x: scale, y: scale)
-            view.alpha = max(0.35, 1.0 - progress * 0.65)
-        case .ended, .cancelled:
-            if tx > width * 0.26 || vx > 420.0 {
-                self.embeddedDismissHandler?(true)
-            } else {
-                let maxHz = view.window?.screen.maximumFramesPerSecond ?? UIScreen.main.maximumFramesPerSecond
-                let peak = Float(max(60, min(120, maxHz)))
-                let range = CAFrameRateRange(minimum: peak, maximum: peak, preferred: peak)
-                let spring = CASpringAnimation(keyPath: "transform")
-                spring.fromValue = NSValue(caTransform3D: view.layer.transform)
-                spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-                spring.mass = 1.0
-                spring.stiffness = 320.0
-                spring.damping = 28.0
-                spring.duration = spring.settlingDuration
-                spring.preferredFrameRateRange = range
-                view.layer.transform = CATransform3DIdentity
-                view.layer.add(spring, forKey: "ggEdgeBackReset")
-                view.alpha = 1.0
-            }
-        default:
-            break
-        }
+    @objc private func dimTapped() {
+        self.dismiss()
     }
 
     @objc private func backTapped() {
-        if let dismissEmbedded = self.embeddedDismissHandler {
-            dismissEmbedded(true)
-        } else if let nav = self.navigationController {
-            nav.popViewController(animated: true)
-        } else {
-            self.dismiss()
-        }
+        self.dismiss()
     }
 
     @objc private func searchChanged() {
@@ -1523,7 +1975,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     @objc private func addTrackTapped() {
-        guard let savedMusicContext = self.savedMusicContext, let nav = self.navigationController as? NavigationController ?? self.parentNav else {
+        guard let savedMusicContext = self.savedMusicContext, let nav = self.parentNav ?? (self.navigationController as? NavigationController) else {
             return
         }
         var dismissImpl: (() -> Void)?
@@ -1589,39 +2041,14 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
     }
 
-    private func toggleSavePlaylist() {
-        let kind = self.isChatPlaylist ? "chat" : "savedMusic"
-        let id = GGSavedPlaylistRecord.makeId(kind: kind, peerId: self.peerId.toInt64())
-        if GGSavedPlaylistsStore.shared.isSaved(id: id) {
-            GGSavedPlaylistsStore.shared.remove(id: id)
-            let msg = self.isCyrillic ? "Плейлист удален из сохраненных" : "Removed from Playlists"
-            self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: msg, timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in true }), in: .current)
-        } else {
-            let title = self.titleLabel.text ?? (self.isCyrillic ? "Плейлист" : "Playlist")
-            let sub = self.subtitleLabel.text ?? ""
-            let rec = GGSavedPlaylistRecord(
-                id: id,
-                kind: kind,
-                peerId: self.peerId.toInt64(),
-                title: title,
-                subtitle: sub,
-                trackCount: max(self.allEntries.count, Int(self.totalCount ?? 0))
-            )
-            GGSavedPlaylistsStore.shared.save(rec)
-            let msg = self.isCyrillic ? "Плейлист сохранен в раздел Плейлисты" : "Saved to Playlists"
-            self.present(UndoOverlayController(presentationData: self.presentationData, content: .succeed(text: msg, timeout: 2.2, customUndoText: nil), elevatedLayout: false, action: { _ in true }), in: .current)
-        }
-        self.rebuildMenus()
-    }
-
-    // MARK: - UIScrollViewDelegate (Stretchable Hero + Smooth Apple Music Progressive Blur)
+    // MARK: - UIScrollViewDelegate (Hero Stretch + Progressive Top Blur + 120 Hz Bottom Mini-Player Collapse)
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let offsetY = scrollView.contentOffset.y
 
         // 1. Stretchable full-bleed Hero Avatar on pull-down overscroll
         if self.usesHeroImageLayout {
-            let baseH: CGFloat = 336.0
+            let baseH: CGFloat = 296.0
             if offsetY < 0.0 {
                 let stretch = -offsetY
                 self.heroImageView.frame = CGRect(x: 0.0, y: offsetY, width: scrollView.bounds.width, height: baseH + stretch)
@@ -1632,21 +2059,34 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             }
         }
 
-        // 2. Smooth progressive feathered Apple Music blur & title glide reveal
-        let blurStart: CGFloat = self.usesHeroImageLayout ? 150.0 : 88.0
-        let blurSpan: CGFloat = 90.0
+        // 2. Smooth progressive feathered top blur & title glide reveal
+        let blurStart: CGFloat = self.usesHeroImageLayout ? 130.0 : 80.0
+        let blurSpan: CGFloat = 80.0
         let blurT = max(0.0, min(1.0, (offsetY - blurStart) / blurSpan))
         let smoothBlur = blurT * blurT * (3.0 - 2.0 * blurT)
         self.topBlurHost.alpha = smoothBlur
 
-        let titleStart: CGFloat = self.usesHeroImageLayout ? 236.0 : 148.0
-        let titleSpan: CGFloat = 46.0
+        let titleStart: CGFloat = self.usesHeroImageLayout ? 205.0 : 140.0
+        let titleSpan: CGFloat = 44.0
         let titleT = max(0.0, min(1.0, (offsetY - titleStart) / titleSpan))
         let smoothTitle = titleT * titleT * (3.0 - 2.0 * titleT)
         self.stickyTitleLabel.alpha = smoothTitle
         self.stickyTitleLabel.transform = CGAffineTransform(translationX: 0.0, y: (1.0 - smoothTitle) * 6.0)
 
-        // 3. Smooth on-demand pagination near bottom (prevents CPU spikes & cover flashing on huge playlists)
+        // 3. Fluid 120 Hz spring collapse/expand of bottom floating mini-controls card on scroll
+        let dy = offsetY - self.lastScrollOffsetY
+        self.lastScrollOffsetY = offsetY
+        if !self.isInteractiveDraggingDismiss && scrollView.isTracking {
+            if offsetY > 36.0 && dy > 4.5 {
+                self.bottomPlayerCard.setCollapsed(true, animated: true)
+            } else if offsetY <= 12.0 || dy < -9.0 {
+                self.bottomPlayerCard.setCollapsed(false, animated: true)
+            }
+        } else if offsetY <= 4.0 && !self.isInteractiveDraggingDismiss {
+            self.bottomPlayerCard.setCollapsed(false, animated: true)
+        }
+
+        // 4. Smooth on-demand pagination near bottom
         if scrollView.contentSize.height > 0.0 && offsetY + scrollView.bounds.height > scrollView.contentSize.height - 700.0 {
             if self.canLoadMoreSaved, let savedMusicContext = self.savedMusicContext {
                 self.canLoadMoreSaved = false
@@ -1686,7 +2126,6 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
         let entry = self.displayedEntries[indexPath.row]
         if self.isEntryActive(entry) {
             self.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .music)
@@ -1732,7 +2171,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
                 return
             }
             self.context.sharedContext.openSearch(filter: .music, query: meta.artist)
-            self.backTapped()
+            self.dismiss()
         }
 
         let isOwnSaved = self.savedMusicContext != nil && self.isOwnPlaylist
@@ -1759,11 +2198,749 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 }
 
-// MARK: - High-Performance Reused Apple Music Track Cell (Zero Cover Flash + Smooth GPU Equalizer)
+// MARK: - Floating Liquid Glass Bottom Mini-Controls Card (120 Hz Spring Morph: Expanded 152pt <-> Collapsed 52pt)
+
+private final class GGPlaylistBottomPlayerCard: UIView, UIGestureRecognizerDelegate {
+    private static let expandedHeight: CGFloat = 152.0
+    private static let collapsedHeight: CGFloat = 52.0
+
+    private let context: AccountContext
+    var onVisibilityChanged: ((Bool) -> Void)?
+    private(set) var hasActiveTrack: Bool = false
+
+    private let glassContainer = GlassBackgroundContainerView()
+    private let glassView = GlassBackgroundView()
+    private let contentClip = UIView()
+
+    // Always-visible compact track row (morphs seamlessly from top strip -> 52pt mini pill!)
+    private let artContainer = UIView()
+    private let artPlaceholder = UIImageView()
+    private let artNode = TransformImageNode()
+    private let titleLabel = UILabel()
+    private let artistLabel = UILabel()
+    private let collapseToggleButton = UIButton(type: .system)
+
+    // Collapsed-only inline buttons + bottom thin progress line
+    private let miniPlayButton = UIButton(type: .system)
+    private let miniNextButton = UIButton(type: .system)
+    private let miniProgressTrack = UIView()
+    private let miniProgressFill = UIView()
+
+    // Expanded-only controls (scrub bar + transport + hardware volume)
+    private let expandedControlsWrap = UIView()
+    private let scrubTrackBg = UIView()
+    private let scrubTrackFill = UIView()
+    private let scrubPanOverlay = UIView()
+    private let elapsedLabel = UILabel()
+    private let remainingLabel = UILabel()
+
+    private let prevButton = UIButton(type: .system)
+    private let playPauseButton = UIButton(type: .system)
+    private let nextButton = UIButton(type: .system)
+
+    private let volLowIcon = UIImageView()
+    private let volHighIcon = UIImageView()
+    private let volTrackBg = UIView()
+    private let volTrackFill = UIView()
+    private let volPanOverlay = UIView()
+    private let hiddenVolumeView = MPVolumeView(frame: CGRect(x: -2000.0, y: -2000.0, width: 120.0, height: 24.0))
+
+    // 120 FPS ProMotion closed-form spring state (0.0 = Expanded, 1.0 = Collapsed)
+    private var isCollapsedTarget: Bool = false
+    private var collapseProgress: CGFloat = 0.0
+    private var collapseSpring: GGSpring1D?
+    private var collapseLink: SharedDisplayLinkDriver.Link?
+
+    private var sheetWidth: CGFloat = 0.0
+    private var sheetHeight: CGFloat = 0.0
+    private var bottomInset: CGFloat = 12.0
+    private var isDarkTheme: Bool = true
+    private var cardSwipeGesture: UIPanGestureRecognizer?
+
+    private var mediaStateDisposable: Disposable?
+    private var pollTimer: DispatchSourceTimer?
+    private var volumeObservation: NSKeyValueObservation?
+
+    private var currentTrackKey: String?
+    private var currentDuration: Double = 0.0
+    private var currentTimestamp: Double = 0.0
+    private var currentBaseTime: Double = 0.0
+    private var isPlaying: Bool = false
+    private var isScrubbing: Bool = false
+    private var scrubFraction: CGFloat = 0.0
+    private var isDraggingVolume: Bool = false
+    private var volumeFraction: CGFloat = 0.5
+
+    init(context: AccountContext) {
+        self.context = context
+        super.init(frame: .zero)
+        self.isHidden = true
+        self.setupViews()
+        self.bindMediaAndVolume()
+    }
+
+    required init?(coder: NSCoder) {
+        preconditionFailure()
+    }
+
+    deinit {
+        self.collapseLink?.invalidate()
+        self.mediaStateDisposable?.dispose()
+        self.pollTimer?.cancel()
+        self.volumeObservation?.invalidate()
+    }
+
+    private func setupViews() {
+        self.backgroundColor = .clear
+        self.layer.shadowColor = UIColor.black.cgColor
+        self.layer.shadowOpacity = 0.28
+        self.layer.shadowRadius = 20.0
+        self.layer.shadowOffset = CGSize(width: 0.0, height: 8.0)
+
+        self.glassContainer.isUserInteractionEnabled = false
+        self.glassView.isUserInteractionEnabled = false
+        self.addSubview(self.glassContainer)
+        self.glassContainer.contentView.addSubview(self.glassView)
+
+        self.contentClip.clipsToBounds = true
+        self.contentClip.layer.cornerCurve = .continuous
+        self.addSubview(self.contentClip)
+
+        // Tap anywhere on the collapsed pill to spring it open!
+        let expandTap = UITapGestureRecognizer(target: self, action: #selector(self.cardTapped(_:)))
+        expandTap.cancelsTouchesInView = false
+        self.contentClip.addGestureRecognizer(expandTap)
+
+        // Vertical swipe directly on the card to smoothly collapse/expand it!
+        let cardSwipe = UIPanGestureRecognizer(target: self, action: #selector(self.handleCardSwipe(_:)))
+        cardSwipe.cancelsTouchesInView = false
+        cardSwipe.delegate = self
+        self.contentClip.addGestureRecognizer(cardSwipe)
+        self.cardSwipeGesture = cardSwipe
+
+        // Compact artwork + title + artist strip
+        self.artContainer.layer.cornerRadius = 8.0
+        self.artContainer.layer.cornerCurve = .continuous
+        self.artContainer.clipsToBounds = true
+        self.contentClip.addSubview(self.artContainer)
+
+        let noteCfg = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)
+        self.artPlaceholder.image = UIImage(systemName: "music.note", withConfiguration: noteCfg)
+        self.artPlaceholder.contentMode = .center
+        self.artContainer.addSubview(self.artPlaceholder)
+
+        self.artNode.clipsToBounds = true
+        self.artNode.cornerRadius = 8.0
+        self.artContainer.addSubview(self.artNode.view)
+
+        self.titleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+        self.titleLabel.lineBreakMode = .byTruncatingTail
+        self.contentClip.addSubview(self.titleLabel)
+
+        self.artistLabel.font = UIFont.systemFont(ofSize: 11.5, weight: .regular)
+        self.artistLabel.lineBreakMode = .byTruncatingTail
+        self.contentClip.addSubview(self.artistLabel)
+
+        let chevCfg = UIImage.SymbolConfiguration(pointSize: 12.5, weight: .bold)
+        self.collapseToggleButton.setImage(UIImage(systemName: "chevron.down", withConfiguration: chevCfg), for: .normal)
+        self.collapseToggleButton.addTarget(self, action: #selector(self.collapseButtonTapped), for: .touchUpInside)
+        self.contentClip.addSubview(self.collapseToggleButton)
+
+        // Collapsed-only inline controls
+        let miniCtrlCfg = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
+        self.miniPlayButton.setImage(UIImage(systemName: "play.fill", withConfiguration: miniCtrlCfg), for: .normal)
+        self.miniPlayButton.addTarget(self, action: #selector(self.playPauseTapped), for: .touchUpInside)
+        self.addSpringTouch(to: self.miniPlayButton)
+        self.miniPlayButton.alpha = 0.0
+        self.contentClip.addSubview(self.miniPlayButton)
+
+        self.miniNextButton.setImage(UIImage(systemName: "forward.fill", withConfiguration: miniCtrlCfg), for: .normal)
+        self.miniNextButton.addTarget(self, action: #selector(self.nextTapped), for: .touchUpInside)
+        self.addSpringTouch(to: self.miniNextButton)
+        self.miniNextButton.alpha = 0.0
+        self.contentClip.addSubview(self.miniNextButton)
+
+        self.miniProgressTrack.layer.cornerRadius = 1.0
+        self.miniProgressTrack.clipsToBounds = true
+        self.miniProgressTrack.alpha = 0.0
+        self.contentClip.addSubview(self.miniProgressTrack)
+        self.miniProgressTrack.addSubview(self.miniProgressFill)
+
+        // Expanded controls container (scrub + transport + volume)
+        self.expandedControlsWrap.backgroundColor = .clear
+        self.contentClip.addSubview(self.expandedControlsWrap)
+
+        self.scrubTrackBg.layer.cornerRadius = 2.5
+        self.scrubTrackBg.clipsToBounds = true
+        self.scrubTrackBg.isUserInteractionEnabled = false
+        self.expandedControlsWrap.addSubview(self.scrubTrackBg)
+
+        self.scrubTrackFill.layer.cornerRadius = 2.5
+        self.scrubTrackFill.isUserInteractionEnabled = false
+        self.scrubTrackBg.addSubview(self.scrubTrackFill)
+
+        self.scrubPanOverlay.backgroundColor = .clear
+        let scrubPan = UIPanGestureRecognizer(target: self, action: #selector(self.handleScrubPan(_:)))
+        self.scrubPanOverlay.addGestureRecognizer(scrubPan)
+        let scrubTap = UITapGestureRecognizer(target: self, action: #selector(self.handleScrubTap(_:)))
+        self.scrubPanOverlay.addGestureRecognizer(scrubTap)
+        self.expandedControlsWrap.addSubview(self.scrubPanOverlay)
+
+        self.elapsedLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        self.elapsedLabel.text = "0:00"
+        self.expandedControlsWrap.addSubview(self.elapsedLabel)
+
+        self.remainingLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        self.remainingLabel.textAlignment = .right
+        self.remainingLabel.text = "-0:00"
+        self.expandedControlsWrap.addSubview(self.remainingLabel)
+
+        let sideCfg = UIImage.SymbolConfiguration(pointSize: 19.0, weight: .bold)
+        let centerCfg = UIImage.SymbolConfiguration(pointSize: 25.0, weight: .bold)
+        self.prevButton.setImage(UIImage(systemName: "backward.fill", withConfiguration: sideCfg), for: .normal)
+        self.prevButton.addTarget(self, action: #selector(self.prevTapped), for: .touchUpInside)
+        self.addSpringTouch(to: self.prevButton)
+        self.expandedControlsWrap.addSubview(self.prevButton)
+
+        self.playPauseButton.setImage(UIImage(systemName: "play.fill", withConfiguration: centerCfg), for: .normal)
+        self.playPauseButton.addTarget(self, action: #selector(self.playPauseTapped), for: .touchUpInside)
+        self.addSpringTouch(to: self.playPauseButton)
+        self.expandedControlsWrap.addSubview(self.playPauseButton)
+
+        self.nextButton.setImage(UIImage(systemName: "forward.fill", withConfiguration: sideCfg), for: .normal)
+        self.nextButton.addTarget(self, action: #selector(self.nextTapped), for: .touchUpInside)
+        self.addSpringTouch(to: self.nextButton)
+        self.expandedControlsWrap.addSubview(self.nextButton)
+
+        let volCfg = UIImage.SymbolConfiguration(pointSize: 11.0, weight: .semibold)
+        self.volLowIcon.image = UIImage(systemName: "speaker.fill", withConfiguration: volCfg)
+        self.volLowIcon.contentMode = .center
+        self.expandedControlsWrap.addSubview(self.volLowIcon)
+
+        self.volHighIcon.image = UIImage(systemName: "speaker.wave.3.fill", withConfiguration: volCfg)
+        self.volHighIcon.contentMode = .center
+        self.expandedControlsWrap.addSubview(self.volHighIcon)
+
+        self.volTrackBg.layer.cornerRadius = 2.5
+        self.volTrackBg.clipsToBounds = true
+        self.volTrackBg.isUserInteractionEnabled = false
+        self.expandedControlsWrap.addSubview(self.volTrackBg)
+
+        self.volTrackFill.layer.cornerRadius = 2.5
+        self.volTrackFill.isUserInteractionEnabled = false
+        self.volTrackBg.addSubview(self.volTrackFill)
+
+        self.volPanOverlay.backgroundColor = .clear
+        let volPan = UIPanGestureRecognizer(target: self, action: #selector(self.handleVolumePan(_:)))
+        self.volPanOverlay.addGestureRecognizer(volPan)
+        let volTap = UITapGestureRecognizer(target: self, action: #selector(self.handleVolumeTap(_:)))
+        self.volPanOverlay.addGestureRecognizer(volTap)
+        self.expandedControlsWrap.addSubview(self.volPanOverlay)
+
+        self.hiddenVolumeView.alpha = 0.001
+        self.hiddenVolumeView.isUserInteractionEnabled = false
+        self.addSubview(self.hiddenVolumeView)
+    }
+
+    private func bindMediaAndVolume() {
+        self.volumeFraction = CGFloat(AVAudioSession.sharedInstance().outputVolume)
+        self.volumeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { [weak self] _, change in
+            guard let self, !self.isDraggingVolume, let newVal = change.newValue else {
+                return
+            }
+            DispatchQueue.main.async {
+                self.volumeFraction = max(0.0, min(1.0, CGFloat(newVal)))
+                self.updateVolumeFill(animated: true)
+            }
+        }
+
+        self.mediaStateDisposable = (self.context.sharedContext.mediaManager.globalMediaPlayerState
+        |> deliverOnMainQueue).start(next: { [weak self] value in
+            guard let self else {
+                return
+            }
+            guard let (_, stateOrLoading, type) = value, case .music = type, case let .state(state) = stateOrLoading else {
+                if self.hasActiveTrack {
+                    self.hasActiveTrack = false
+                    self.isHidden = true
+                    self.onVisibilityChanged?(false)
+                }
+                return
+            }
+            let wasHidden = !self.hasActiveTrack
+            self.hasActiveTrack = true
+            self.isHidden = false
+            if wasHidden {
+                self.onVisibilityChanged?(true)
+            }
+
+            let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
+            var title = strings.MediaPlayer_UnknownTrack
+            var artist = strings.MediaPlayer_UnknownArtist
+            var albumArt: SharedMediaPlaybackAlbumArt?
+            if let displayData = state.item.displayData, case let .music(t, p, art, _, _) = displayData {
+                if let t, !t.isEmpty { title = t }
+                if let p, !p.isEmpty { artist = p }
+                albumArt = art
+            }
+            self.titleLabel.text = title
+            self.artistLabel.text = artist
+
+            let key = "\(String(describing: state.item.id))|\(String(describing: albumArt?.fullSizeResource.file))"
+            if key != self.currentTrackKey {
+                self.currentTrackKey = key
+                self.artNode.setSignal(playerAlbumArt(
+                    engine: self.context.engine,
+                    fileReference: albumArt?.fullSizeResource.file,
+                    albumArt: albumArt,
+                    thumbnail: true,
+                    emptyColor: .clear,
+                    drawPlaceholderWhenEmpty: false
+                ))
+            }
+
+            self.currentDuration = max(0.0, state.status.duration)
+            self.currentTimestamp = max(0.0, state.status.timestamp)
+            self.currentBaseTime = CACurrentMediaTime()
+            switch state.status.status {
+            case .playing:
+                self.isPlaying = true
+            case let .buffering(_, whilePlaying, _, _):
+                self.isPlaying = whilePlaying
+            case .paused:
+                self.isPlaying = false
+            }
+
+            let centerCfg = UIImage.SymbolConfiguration(pointSize: 25.0, weight: .bold)
+            let miniCfg = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
+            let symbol = self.isPlaying ? "pause.fill" : "play.fill"
+            self.playPauseButton.setImage(UIImage(systemName: symbol, withConfiguration: centerCfg), for: .normal)
+            self.miniPlayButton.setImage(UIImage(systemName: symbol, withConfiguration: miniCfg), for: .normal)
+
+            if !self.isScrubbing {
+                self.refreshScrubUI()
+            }
+        })
+
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250), leeway: .milliseconds(60))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.isPlaying, !self.isScrubbing else {
+                return
+            }
+            self.refreshScrubUI()
+        }
+        timer.resume()
+        self.pollTimer = timer
+    }
+
+    func applyTheme(theme: PresentationTheme, accentColor: UIColor) {
+        let isDark = theme.overallDarkAppearance
+        self.isDarkTheme = isDark
+        let primary = isDark ? UIColor.white : UIColor(rgb: 0x111318)
+        let secondary = isDark ? UIColor(white: 1.0, alpha: 0.58) : UIColor(white: 0.0, alpha: 0.52)
+
+        self.artContainer.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.10) : UIColor(white: 0.0, alpha: 0.07)
+        self.artPlaceholder.tintColor = secondary
+        self.titleLabel.textColor = primary
+        self.artistLabel.textColor = secondary
+        self.collapseToggleButton.tintColor = secondary.withAlphaComponent(0.75)
+
+        self.miniPlayButton.tintColor = primary
+        self.miniNextButton.tintColor = primary
+        self.miniProgressTrack.backgroundColor = primary.withAlphaComponent(0.14)
+        self.miniProgressFill.backgroundColor = accentColor
+
+        self.scrubTrackBg.backgroundColor = primary.withAlphaComponent(0.20)
+        self.scrubTrackFill.backgroundColor = primary.withAlphaComponent(0.92)
+        self.elapsedLabel.textColor = secondary
+        self.remainingLabel.textColor = secondary
+
+        self.prevButton.tintColor = primary
+        self.playPauseButton.tintColor = primary
+        self.nextButton.tintColor = primary
+
+        self.volLowIcon.tintColor = secondary
+        self.volHighIcon.tintColor = secondary
+        self.volTrackBg.backgroundColor = primary.withAlphaComponent(0.20)
+        self.volTrackFill.backgroundColor = primary.withAlphaComponent(0.92)
+
+        self.applyCollapseProgress(self.collapseProgress)
+    }
+
+    func updateContainerBounds(sheetWidth: CGFloat, sheetHeight: CGFloat, bottomInset: CGFloat) {
+        self.sheetWidth = sheetWidth
+        self.sheetHeight = sheetHeight
+        self.bottomInset = bottomInset
+        self.applyCollapseProgress(self.collapseProgress)
+    }
+
+    /// 120 FPS ProMotion closed-form spring morph between Expanded (152pt) and Collapsed (52pt mini-player pill).
+    func setCollapsed(_ collapsed: Bool, animated: Bool) {
+        guard collapsed != self.isCollapsedTarget else {
+            return
+        }
+        self.isCollapsedTarget = collapsed
+        let goal: Double = collapsed ? 1.0 : 0.0
+
+        if !animated {
+            self.collapseLink?.invalidate()
+            self.collapseLink = nil
+            self.collapseSpring = nil
+            self.collapseProgress = CGFloat(goal)
+            self.applyCollapseProgress(self.collapseProgress)
+            return
+        }
+
+        let currentPos = self.collapseSpring?.position ?? Double(self.collapseProgress)
+        let currentVel = self.collapseSpring?.velocity ?? 0.0
+        self.collapseSpring = GGSpring1D(position: currentPos, velocity: currentVel, target: goal, response: 0.40, damping: 0.85)
+        self.collapseLink?.invalidate()
+        self.collapseLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] rawDt in
+            guard let self, var s = self.collapseSpring else {
+                return
+            }
+            s.step(dt: Double(rawDt))
+            self.collapseSpring = s
+            self.collapseProgress = CGFloat(s.position)
+            self.applyCollapseProgress(self.collapseProgress)
+            if s.isSettled {
+                self.collapseLink?.invalidate()
+                self.collapseLink = nil
+                self.collapseSpring = nil
+                self.collapseProgress = CGFloat(goal)
+                self.applyCollapseProgress(self.collapseProgress)
+            }
+        })
+    }
+
+    private func applyCollapseProgress(_ rawT: CGFloat) {
+        guard self.sheetWidth > 40.0, self.sheetHeight > 100.0 else {
+            return
+        }
+        let t = max(0.0, min(1.0, rawT))
+        let springT = max(-0.04, min(1.04, rawT))
+
+        let pad: CGFloat = 12.0 + 10.0 * t
+        let cardW = max(120.0, self.sheetWidth - pad * 2.0)
+        let cardH = max(44.0, Self.expandedHeight + (Self.collapsedHeight - Self.expandedHeight) * springT)
+        let radius = 24.0 + (26.0 - 24.0) * t
+        let bottomY = self.sheetHeight - self.bottomInset
+        let cardFrame = CGRect(x: floor((self.sheetWidth - cardW) * 0.5), y: bottomY - cardH, width: cardW, height: cardH)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        self.frame = cardFrame
+        let inner = CGRect(origin: .zero, size: cardFrame.size)
+        self.glassContainer.frame = inner
+        self.glassContainer.update(size: inner.size, isDark: self.isDarkTheme, transition: .immediate)
+        self.glassView.frame = inner
+        self.glassView.update(size: inner.size, cornerRadius: radius, isDark: self.isDarkTheme, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
+
+        self.contentClip.frame = inner
+        self.contentClip.layer.cornerRadius = radius
+
+        // Top compact track row (art + title + artist) stays seamlessly anchored at top of card
+        let artSide: CGFloat = 34.0
+        let artX: CGFloat = 11.0 - 1.0 * t
+        let artY: CGFloat = 9.0
+        self.artContainer.frame = CGRect(x: artX, y: artY, width: artSide, height: artSide)
+        self.artPlaceholder.frame = self.artContainer.bounds
+        if self.artNode.frame.size != self.artContainer.bounds.size {
+            self.artNode.frame = self.artContainer.bounds
+            let apply = self.artNode.asyncLayout()(TransformImageArguments(
+                corners: ImageCorners(radius: 8.0),
+                imageSize: self.artContainer.bounds.size,
+                boundingSize: self.artContainer.bounds.size,
+                intrinsicInsets: .zero
+            ))
+            apply()
+        }
+
+        let miniAlpha = GGSpring1D.smoothstep(0.45, 1.0, t)
+        let expandedAlpha = 1.0 - GGSpring1D.smoothstep(0.0, 0.44, t)
+
+        // Collapsed right-side mini play & next buttons
+        let miniBtnW: CGFloat = 34.0
+        let miniBtnH: CGFloat = 36.0
+        self.miniNextButton.frame = CGRect(x: cardW - 10.0 - miniBtnW, y: 8.0, width: miniBtnW, height: miniBtnH)
+        self.miniPlayButton.frame = CGRect(x: self.miniNextButton.frame.minX - 2.0 - miniBtnW, y: 8.0, width: miniBtnW, height: miniBtnH)
+        self.miniPlayButton.alpha = miniAlpha
+        self.miniNextButton.alpha = miniAlpha
+        self.miniPlayButton.isUserInteractionEnabled = t > 0.5
+        self.miniNextButton.isUserInteractionEnabled = t > 0.5
+
+        // Expanded right-side subtle collapse chevron
+        self.collapseToggleButton.frame = CGRect(x: cardW - 40.0, y: 10.0, width: 32.0, height: 32.0)
+        self.collapseToggleButton.alpha = expandedAlpha
+        self.collapseToggleButton.isUserInteractionEnabled = t < 0.5
+
+        // Track title & artist text smoothly accommodates mini buttons on right
+        let textX = self.artContainer.frame.maxX + 10.0
+        let rightLimit = (cardW - 42.0) + ((self.miniPlayButton.frame.minX - 4.0) - (cardW - 42.0)) * t
+        let textW = max(40.0, rightLimit - textX)
+        self.titleLabel.frame = CGRect(x: textX, y: 9.0, width: textW, height: 17.0)
+        self.artistLabel.frame = CGRect(x: textX, y: 26.0, width: textW, height: 15.0)
+
+        // Thin progress line at bottom of collapsed 52pt pill
+        self.miniProgressTrack.frame = CGRect(x: 20.0, y: cardH - 3.5, width: max(10.0, cardW - 40.0), height: 2.0)
+        self.miniProgressTrack.alpha = GGSpring1D.smoothstep(0.55, 1.0, t)
+        self.miniProgressFill.frame = CGRect(x: 0.0, y: 0.0, width: self.miniProgressTrack.bounds.width * self.scrubFraction, height: 2.0)
+
+        // Expanded controls (scrub + transport + volume) tuck smoothly downward & fade out
+        self.expandedControlsWrap.frame = CGRect(x: 0.0, y: 46.0 + 10.0 * t, width: cardW, height: Self.expandedHeight - 46.0)
+        self.expandedControlsWrap.alpha = expandedAlpha
+        self.expandedControlsWrap.isUserInteractionEnabled = t < 0.35
+
+        let cPad: CGFloat = 14.0
+        let trackW = max(40.0, cardW - cPad * 2.0)
+        let scrubH: CGFloat = self.isScrubbing ? 8.0 : 5.0
+        self.scrubTrackBg.frame = CGRect(x: cPad, y: 6.0 - (scrubH - 5.0) * 0.5, width: trackW, height: scrubH)
+        self.scrubTrackBg.layer.cornerRadius = scrubH * 0.5
+        self.scrubTrackFill.layer.cornerRadius = scrubH * 0.5
+        self.scrubPanOverlay.frame = CGRect(x: cPad - 8.0, y: -4.0, width: trackW + 16.0, height: 28.0)
+        self.updateScrubFill()
+
+        self.elapsedLabel.frame = CGRect(x: cPad, y: 15.0, width: 60.0, height: 14.0)
+        self.remainingLabel.frame = CGRect(x: cardW - cPad - 60.0, y: 15.0, width: 60.0, height: 14.0)
+
+        // Transport row
+        let tY: CGFloat = 31.0
+        let centerW: CGFloat = 48.0
+        let sideW: CGFloat = 44.0
+        let tH: CGFloat = 36.0
+        let gap: CGFloat = 30.0
+        let cx = cardW * 0.5
+        self.playPauseButton.frame = CGRect(x: cx - centerW * 0.5, y: tY, width: centerW, height: tH)
+        self.prevButton.frame = CGRect(x: self.playPauseButton.frame.minX - gap - sideW, y: tY, width: sideW, height: tH)
+        self.nextButton.frame = CGRect(x: self.playPauseButton.frame.maxX + gap, y: tY, width: sideW, height: tH)
+
+        // Volume row
+        let volY: CGFloat = 78.0
+        self.volLowIcon.frame = CGRect(x: cPad, y: volY - 9.0, width: 16.0, height: 22.0)
+        self.volHighIcon.frame = CGRect(x: cardW - cPad - 18.0, y: volY - 9.0, width: 18.0, height: 22.0)
+        let volX = self.volLowIcon.frame.maxX + 8.0
+        let volW = max(40.0, self.volHighIcon.frame.minX - 8.0 - volX)
+        let volH: CGFloat = self.isDraggingVolume ? 8.0 : 5.0
+        self.volTrackBg.frame = CGRect(x: volX, y: volY - (volH - 5.0) * 0.5, width: volW, height: volH)
+        self.volTrackBg.layer.cornerRadius = volH * 0.5
+        self.volTrackFill.layer.cornerRadius = volH * 0.5
+        self.volPanOverlay.frame = CGRect(x: volX - 8.0, y: volY - 14.0, width: volW + 16.0, height: 32.0)
+        self.updateVolumeFill(animated: false)
+
+        CATransaction.commit()
+    }
+
+    private func refreshScrubUI() {
+        let elapsed: Double
+        if self.isScrubbing {
+            elapsed = Double(self.scrubFraction) * self.currentDuration
+        } else if self.isPlaying {
+            elapsed = min(self.currentDuration, self.currentTimestamp + max(0.0, CACurrentMediaTime() - self.currentBaseTime))
+        } else {
+            elapsed = self.currentTimestamp
+        }
+        let frac: CGFloat = self.currentDuration > 0.0 ? max(0.0, min(1.0, CGFloat(elapsed / self.currentDuration))) : 0.0
+        self.scrubFraction = frac
+        self.elapsedLabel.text = Self.formatTime(elapsed)
+        self.remainingLabel.text = "-\(Self.formatTime(max(0.0, self.currentDuration - elapsed)))"
+        self.updateScrubFill()
+    }
+
+    private func updateScrubFill() {
+        let w = self.scrubTrackBg.bounds.width
+        let h = self.scrubTrackBg.bounds.height
+        self.scrubTrackFill.frame = CGRect(x: 0.0, y: 0.0, width: max(0.0, w * self.scrubFraction), height: h)
+        self.miniProgressFill.frame = CGRect(x: 0.0, y: 0.0, width: self.miniProgressTrack.bounds.width * self.scrubFraction, height: 2.0)
+    }
+
+    private func updateVolumeFill(animated: Bool) {
+        let w = self.volTrackBg.bounds.width
+        let h = self.volTrackBg.bounds.height
+        let target = CGRect(x: 0.0, y: 0.0, width: max(0.0, w * self.volumeFraction), height: h)
+        if animated {
+            UIView.animate(withDuration: 0.12) {
+                self.volTrackFill.frame = target
+            }
+        } else {
+            self.volTrackFill.frame = target
+        }
+    }
+
+    private func applySystemVolume(_ fraction: CGFloat) {
+        let clamped = Float(max(0.0, min(1.0, fraction)))
+        for subview in self.hiddenVolumeView.subviews {
+            if let slider = subview as? UISlider {
+                slider.value = clamped
+                slider.sendActions(for: .touchUpInside)
+                break
+            }
+        }
+    }
+
+    @objc private func cardTapped(_ recognizer: UITapGestureRecognizer) {
+        guard self.isCollapsedTarget else {
+            return
+        }
+        let loc = recognizer.location(in: self.contentClip)
+        if self.miniPlayButton.frame.contains(loc) || self.miniNextButton.frame.contains(loc) {
+            return
+        }
+        let feedback = UIImpactFeedbackGenerator(style: .light)
+        feedback.impactOccurred()
+        self.setCollapsed(false, animated: true)
+    }
+
+    @objc private func collapseButtonTapped() {
+        let feedback = UIImpactFeedbackGenerator(style: .light)
+        feedback.impactOccurred()
+        self.setCollapsed(true, animated: true)
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === self.cardSwipeGesture, let pan = gestureRecognizer as? UIPanGestureRecognizer {
+            let loc = pan.location(in: self.expandedControlsWrap)
+            if !self.isCollapsedTarget && (self.scrubPanOverlay.frame.contains(loc) || self.volPanOverlay.frame.contains(loc)) {
+                return false
+            }
+            let v = pan.velocity(in: self.contentClip)
+            return abs(v.y) > abs(v.x)
+        }
+        return true
+    }
+
+    @objc private func handleCardSwipe(_ recognizer: UIPanGestureRecognizer) {
+        guard recognizer.state == .ended else {
+            return
+        }
+        let loc = recognizer.location(in: self.expandedControlsWrap)
+        if !self.isCollapsedTarget && (self.scrubPanOverlay.frame.contains(loc) || self.volPanOverlay.frame.contains(loc)) {
+            return
+        }
+        let v = recognizer.velocity(in: self.contentClip)
+        let t = recognizer.translation(in: self.contentClip)
+        guard abs(v.y) > abs(v.x) else {
+            return
+        }
+        if !self.isCollapsedTarget && (t.y > 22.0 || v.y > 220.0) {
+            self.setCollapsed(true, animated: true)
+        } else if self.isCollapsedTarget && (t.y < -18.0 || v.y < -220.0) {
+            self.setCollapsed(false, animated: true)
+        }
+    }
+
+    @objc private func handleScrubTap(_ recognizer: UITapGestureRecognizer) {
+        let x = recognizer.location(in: self.scrubTrackBg).x
+        let frac = max(0.0, min(1.0, x / max(1.0, self.scrubTrackBg.bounds.width)))
+        self.scrubFraction = frac
+        self.refreshScrubUI()
+        if self.currentDuration > 0.0 {
+            self.context.sharedContext.mediaManager.playlistControl(.seek(Double(frac) * self.currentDuration), type: .music)
+        }
+    }
+
+    @objc private func handleScrubPan(_ recognizer: UIPanGestureRecognizer) {
+        let x = recognizer.location(in: self.scrubTrackBg).x
+        let frac = max(0.0, min(1.0, x / max(1.0, self.scrubTrackBg.bounds.width)))
+        switch recognizer.state {
+        case .began:
+            self.isScrubbing = true
+            self.scrubFraction = frac
+            self.applyCollapseProgress(self.collapseProgress)
+            self.refreshScrubUI()
+        case .changed:
+            self.scrubFraction = frac
+            self.refreshScrubUI()
+        case .ended, .cancelled:
+            self.isScrubbing = false
+            if self.currentDuration > 0.0 {
+                self.context.sharedContext.mediaManager.playlistControl(.seek(Double(frac) * self.currentDuration), type: .music)
+            }
+            self.applyCollapseProgress(self.collapseProgress)
+        default:
+            break
+        }
+    }
+
+    @objc private func handleVolumeTap(_ recognizer: UITapGestureRecognizer) {
+        let x = recognizer.location(in: self.volTrackBg).x
+        self.volumeFraction = max(0.0, min(1.0, x / max(1.0, self.volTrackBg.bounds.width)))
+        self.updateVolumeFill(animated: true)
+        self.applySystemVolume(self.volumeFraction)
+    }
+
+    @objc private func handleVolumePan(_ recognizer: UIPanGestureRecognizer) {
+        let x = recognizer.location(in: self.volTrackBg).x
+        let frac = max(0.0, min(1.0, x / max(1.0, self.volTrackBg.bounds.width)))
+        switch recognizer.state {
+        case .began:
+            self.isDraggingVolume = true
+            self.volumeFraction = frac
+            self.applyCollapseProgress(self.collapseProgress)
+            self.applySystemVolume(frac)
+        case .changed:
+            self.volumeFraction = frac
+            self.updateVolumeFill(animated: false)
+            self.applySystemVolume(frac)
+        case .ended, .cancelled:
+            self.isDraggingVolume = false
+            self.applySystemVolume(frac)
+            self.applyCollapseProgress(self.collapseProgress)
+        default:
+            break
+        }
+    }
+
+    @objc private func prevTapped() {
+        let feedback = UIImpactFeedbackGenerator(style: .light)
+        feedback.impactOccurred()
+        self.context.sharedContext.mediaManager.playlistControl(.previous, type: .music)
+    }
+
+    @objc private func playPauseTapped() {
+        let feedback = UIImpactFeedbackGenerator(style: .medium)
+        feedback.impactOccurred()
+        self.context.sharedContext.mediaManager.playlistControl(.playback(.togglePlayPause), type: .music)
+    }
+
+    @objc private func nextTapped() {
+        let feedback = UIImpactFeedbackGenerator(style: .light)
+        feedback.impactOccurred()
+        self.context.sharedContext.mediaManager.playlistControl(.next, type: .music)
+    }
+
+    private func addSpringTouch(to button: UIButton) {
+        button.addTarget(self, action: #selector(self.btnDown(_:)), for: [.touchDown, .touchDragEnter])
+        button.addTarget(self, action: #selector(self.btnUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+    }
+
+    @objc private func btnDown(_ sender: UIButton) {
+        UIView.animate(withDuration: 0.10, delay: 0.0, options: [.allowUserInteraction], animations: {
+            sender.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
+        })
+    }
+
+    @objc private func btnUp(_ sender: UIButton) {
+        UIView.animate(withDuration: 0.30, delay: 0.0, usingSpringWithDamping: 0.64, initialSpringVelocity: 0.6, options: [.allowUserInteraction], animations: {
+            sender.transform = .identity
+        })
+    }
+
+    private static func formatTime(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded(.down)))
+        let m = total / 60
+        let s = total % 60
+        return String(format: "%d:%02d", m, s)
+    }
+}
+
+// MARK: - High-Performance Reused Apple Music Track Cell (Subtle Press Highlight + Zero Cover Flash + GPU Equalizer)
 
 private final class GGAppleMusicTrackRowCell: UITableViewCell {
     static let reuseId = "GGAppleMusicTrackRowCell"
 
+    private let highlightOverlay = UIView()
     private let coverContainer = UIView()
     private let coverPlaceholder = UIImageView()
     private let coverNode = TransformImageNode()
@@ -1782,6 +2959,13 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         self.backgroundColor = .clear
         self.contentView.backgroundColor = .clear
+        self.selectionStyle = .none
+
+        self.highlightOverlay.layer.cornerRadius = 12.0
+        self.highlightOverlay.layer.cornerCurve = .continuous
+        self.highlightOverlay.alpha = 0.0
+        self.highlightOverlay.isUserInteractionEnabled = false
+        self.contentView.addSubview(self.highlightOverlay)
 
         self.coverContainer.layer.cornerRadius = 8.0
         self.coverContainer.layer.cornerCurve = .continuous
@@ -1837,6 +3021,25 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         super.prepareForReuse()
         self.stopEqualizerAnimations()
         self.playingOverlay.alpha = 0.0
+        self.highlightOverlay.alpha = 0.0
+        self.contentView.transform = .identity
+    }
+
+    /// Refined, subtle Apple Music tap highlight (never harsh or bright!).
+    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
+        super.setHighlighted(highlighted, animated: animated)
+        let targetAlpha: CGFloat = highlighted ? 1.0 : 0.0
+        let targetTransform: CGAffineTransform = highlighted ? CGAffineTransform(scaleX: 0.988, y: 0.988) : .identity
+        let duration: TimeInterval = highlighted ? 0.11 : 0.24
+        if animated {
+            UIView.animate(withDuration: duration, delay: 0.0, options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut], animations: {
+                self.highlightOverlay.alpha = targetAlpha
+                self.contentView.transform = targetTransform
+            })
+        } else {
+            self.highlightOverlay.alpha = targetAlpha
+            self.contentView.transform = targetTransform
+        }
     }
 
     func configure(
@@ -1854,11 +3057,7 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         let primary = isDark ? UIColor.white : UIColor(rgb: 0x111318)
         let secondary = isDark ? UIColor(white: 1.0, alpha: 0.58) : UIColor(white: 0.0, alpha: 0.52)
 
-        if self.selectedBackgroundView == nil {
-            let selectedBg = UIView()
-            self.selectedBackgroundView = selectedBg
-        }
-        self.selectedBackgroundView?.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.08) : UIColor(white: 0.0, alpha: 0.05)
+        self.highlightOverlay.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.045) : UIColor(white: 0.0, alpha: 0.035)
 
         self.coverContainer.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.09) : UIColor(white: 0.0, alpha: 0.06)
         self.coverContainer.layer.borderWidth = 0.5
@@ -1880,7 +3079,6 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
 
         self.updatePlaybackState(isActive: isActive, isPlaying: isPlaying, accentColor: accentColor, primaryColor: primary, animated: false)
 
-        // Only bind artwork signal when this cell switches to a DIFFERENT track (eliminates cover flashing!)
         if self.boundFileId != file.fileId.id {
             self.boundFileId = file.fileId.id
             let art = SharedMediaPlaybackAlbumArt(
@@ -1906,7 +3104,6 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         self.setNeedsLayout()
     }
 
-    /// Lightweight in-place update when playback changes — never touches coverNode!
     func updatePlaybackState(isActive: Bool, isPlaying: Bool, accentColor: UIColor, primaryColor: UIColor, animated: Bool) {
         self.titleLabel.textColor = isActive ? accentColor : primaryColor
 
@@ -1921,7 +3118,6 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
                 self.playingOverlay.alpha = 1.0
             }
         } else {
-            // Smoothly fade out the equalizer when paused or stopped
             if animated && self.playingOverlay.alpha > 0.01 {
                 UIView.animate(withDuration: 0.28, delay: 0.0, options: [.curveEaseOut, .beginFromCurrentState], animations: {
                     self.playingOverlay.alpha = 0.0
@@ -1942,7 +3138,6 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
             return
         }
         self.isAnimatingEq = true
-        // Organic staggered multi-peak audio rhythms running purely on CoreAnimation render server (~0% CPU)
         let patterns: [[CGFloat]] = [
             [0.24, 0.88, 0.42, 0.96, 0.30, 0.72, 0.24],
             [0.62, 0.26, 0.98, 0.48, 0.85, 0.32, 0.62],
@@ -1972,6 +3167,8 @@ private final class GGAppleMusicTrackRowCell: UITableViewCell {
         super.layoutSubviews()
         let w = self.contentView.bounds.width
         let h = self.contentView.bounds.height
+        self.highlightOverlay.frame = CGRect(x: 8.0, y: 2.0, width: max(0.0, w - 16.0), height: max(0.0, h - 4.0))
+
         let side: CGFloat = 48.0
         self.coverContainer.frame = CGRect(x: 16.0, y: floor((h - side) * 0.5), width: side, height: side)
         self.coverPlaceholder.frame = self.coverContainer.bounds

@@ -156,7 +156,6 @@ enum InterfaceSettings {
     /// The search button at the end of the bar (Telegram's own `TabBarComponent.Search`, which 13.1.1 no
     /// longer turns on): chats, contacts and Settings open their own search with it (OWN1108-B, item 6).
     static let tabBarSearch = GGSetting<Bool>("interface.tabBar.search", default: false)
-    static let replaceContactsWithPlaylists = GGSetting<Bool>("interface.tabBar.replaceContactsWithPlaylists", default: false)
 
     // MARK: Input panel (input_bar_editor, typing_animation, SG-F11, SG-G9)
 

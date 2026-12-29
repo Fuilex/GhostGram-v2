@@ -11,7 +11,6 @@ import GGCore
 public enum GGPlaylistSettings {
     public static let appleMusicPlaylist = GGSetting<Bool>("appearance.playlist.appleMusicRedesign", default: false)
     public static let accentColor = GGSetting<String>("appearance.playlist.accentColor", default: "theme")
-    public static let followAppGlassInPlaylist = GGSetting<Bool>("appearance.playlist.followAppGlass", default: false)
 
     private static let mirrorKey = "gg.playlist.appleMusicRedesign"
 
@@ -47,7 +46,6 @@ public enum GGPlaylistSettings {
     public static func declare() {
         let _ = GGPlaylistSettings.appleMusicPlaylist
         let _ = GGPlaylistSettings.accentColor
-        let _ = GGPlaylistSettings.followAppGlassInPlaylist
         GGPlaylistSettings.syncMirror()
     }
 }
@@ -350,139 +348,5 @@ public final class GGOfflineMusicStore {
         let m = s / 60
         let rem = s % 60
         return String(format: "%d:%02d", m, rem)
-    }
-}
-
-// MARK: - Saved Playlists Store (for Library / Playlists Tab + Pinning)
-
-public struct GGSavedPlaylistRecord: Codable, Equatable {
-    public let id: String
-    public let kind: String // "savedMusic" or "chat"
-    public let peerId: Int64
-    public var title: String
-    public var subtitle: String
-    public var trackCount: Int
-    public var isPinned: Bool
-    public let savedAt: Double
-
-    public init(id: String, kind: String, peerId: Int64, title: String, subtitle: String, trackCount: Int, isPinned: Bool = false, savedAt: Double = Date().timeIntervalSince1970) {
-        self.id = id
-        self.kind = kind
-        self.peerId = peerId
-        self.title = title
-        self.subtitle = subtitle
-        self.trackCount = trackCount
-        self.isPinned = isPinned
-        self.savedAt = savedAt
-    }
-
-    public static func makeId(kind: String, peerId: Int64) -> String {
-        return "\(kind):\(peerId)"
-    }
-}
-
-public final class GGSavedPlaylistsStore {
-    public static let shared = GGSavedPlaylistsStore()
-    public static let didChangeNotification = Notification.Name("GGSavedPlaylistsStoreDidChange")
-
-    private let lock = NSLock()
-    private var recordsById: [String: GGSavedPlaylistRecord] = [:]
-    private var loaded = false
-
-    private init() {
-        self.loadLocked()
-    }
-
-    private var fileURL: URL? {
-        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        let dir = caches.appendingPathComponent("gg_offline_music", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("saved_playlists.json")
-    }
-
-    private func loadLocked() {
-        guard !self.loaded else {
-            return
-        }
-        self.loaded = true
-        guard let url = self.fileURL, let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([GGSavedPlaylistRecord].self, from: data) else {
-            return
-        }
-        for rec in decoded {
-            self.recordsById[rec.id] = rec
-        }
-    }
-
-    private func saveToDisk(_ snapshot: [GGSavedPlaylistRecord]) {
-        guard let url = self.fileURL else {
-            return
-        }
-        DispatchQueue.global(qos: .utility).async {
-            if let data = try? JSONEncoder().encode(snapshot) {
-                try? data.write(to: url, options: .atomic)
-            }
-        }
-    }
-
-    private func notifyChange() {
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(name: GGSavedPlaylistsStore.didChangeNotification, object: nil)
-        }
-    }
-
-    public func all() -> [GGSavedPlaylistRecord] {
-        self.lock.lock()
-        let list = Array(self.recordsById.values).sorted { lhs, rhs in
-            if lhs.isPinned != rhs.isPinned {
-                return lhs.isPinned && !rhs.isPinned
-            }
-            return lhs.savedAt > rhs.savedAt
-        }
-        self.lock.unlock()
-        return list
-    }
-
-    public func isSaved(id: String) -> Bool {
-        self.lock.lock()
-        let exists = self.recordsById[id] != nil
-        self.lock.unlock()
-        return exists
-    }
-
-    public func save(_ record: GGSavedPlaylistRecord) {
-        self.lock.lock()
-        var updated = record
-        if let existing = self.recordsById[record.id] {
-            updated.isPinned = existing.isPinned
-        }
-        self.recordsById[updated.id] = updated
-        let snapshot = Array(self.recordsById.values)
-        self.lock.unlock()
-        self.saveToDisk(snapshot)
-        self.notifyChange()
-    }
-
-    public func remove(id: String) {
-        self.lock.lock()
-        self.recordsById.removeValue(forKey: id)
-        let snapshot = Array(self.recordsById.values)
-        self.lock.unlock()
-        self.saveToDisk(snapshot)
-        self.notifyChange()
-    }
-
-    public func togglePin(id: String) {
-        self.lock.lock()
-        if var rec = self.recordsById[id] {
-            rec.isPinned.toggle()
-            self.recordsById[id] = rec
-        }
-        let snapshot = Array(self.recordsById.values)
-        self.lock.unlock()
-        self.saveToDisk(snapshot)
-        self.notifyChange()
     }
 }
