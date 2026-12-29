@@ -1306,18 +1306,31 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             return
         }
         let view = self.displayNode.view
+        let width = max(1.0, view.bounds.width)
         let tx = max(0.0, recognizer.translation(in: view).x)
         let vx = recognizer.velocity(in: view).x
+        let progress = max(0.0, min(1.0, tx / width))
         switch recognizer.state {
+        case .began:
+            view.layer.cornerCurve = .continuous
+            view.layer.masksToBounds = true
         case .changed:
-            view.transform = CGAffineTransform(translationX: tx, y: 0.0)
+            let scale = 1.0 - 0.05 * progress
+            view.transform = CGAffineTransform(translationX: tx, y: 0.0).scaledBy(x: scale, y: scale)
+            view.layer.cornerRadius = 38.0 * min(1.0, progress * 2.5)
+            view.alpha = max(0.35, 1.0 - progress * 0.65)
         case .ended, .cancelled:
-            if tx > view.bounds.width * 0.28 || vx > 420.0 {
+            if tx > width * 0.26 || vx > 420.0 {
                 self.embeddedDismissHandler?(true)
             } else {
-                UIView.animate(withDuration: 0.30, delay: 0.0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+                let springTiming = UISpringTimingParameters(dampingRatio: 0.84, initialVelocity: CGVector(dx: 0.0, dy: 0.0))
+                let anim = UIViewPropertyAnimator(duration: 0.36, timingParameters: springTiming)
+                anim.addAnimations {
                     view.transform = .identity
-                })
+                    view.layer.cornerRadius = 0.0
+                    view.alpha = 1.0
+                }
+                anim.startAnimation()
             }
         default:
             break

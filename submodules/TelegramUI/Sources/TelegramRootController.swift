@@ -1157,6 +1157,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
 
     func presentAppleMusicPlaylist(_ controller: GGAppleMusicPlaylistController) {
         if let existing = self.activeAppleMusicPlaylist {
+            existing.view.layer.removeAllAnimations()
             existing.view.removeFromSuperview()
             self.activeAppleMusicPlaylist = nil
         }
@@ -1170,6 +1171,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let hostView: UIView = tabBarController.view
         let bounds = hostView.bounds
         controller.view.frame = bounds
+        controller.view.layer.cornerCurve = .continuous
+        controller.view.layer.masksToBounds = true
         hostView.addSubview(controller.view)
         self.activeAppleMusicPlaylist = controller
         if let layout = self.lastRootContainerLayout {
@@ -1177,13 +1180,27 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.keepRealDockAbovePlaylist()
 
-        // Smooth Apple Music spring rise + subtle scale + fade (never clashes over the dock player!)
+        let feedback = UIImpactFeedbackGenerator(style: .light)
+        feedback.impactOccurred()
+
+        // Fluid Apple Music spatial spring: rises smoothly from dock with continuous corner flattening
         controller.view.alpha = 0.0
-        controller.view.transform = CGAffineTransform(translationX: 0.0, y: 28.0).scaledBy(x: 0.97, y: 0.97)
-        UIView.animate(withDuration: 0.36, delay: 0.0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+        controller.view.layer.cornerRadius = 38.0
+        controller.view.transform = CGAffineTransform(translationX: 0.0, y: 56.0).scaledBy(x: 0.935, y: 0.935)
+
+        let alphaAnim = UIViewPropertyAnimator(duration: 0.16, curve: .easeOut) {
             controller.view.alpha = 1.0
+        }
+        alphaAnim.startAnimation()
+
+        let springTiming = UISpringTimingParameters(dampingRatio: 0.82, initialVelocity: CGVector(dx: 0.0, dy: 0.8))
+        let springAnim = UIViewPropertyAnimator(duration: 0.48, timingParameters: springTiming)
+        springAnim.addAnimations {
             controller.view.transform = .identity
-        })
+            controller.view.layer.cornerRadius = 0.0
+        }
+        springAnim.isUserInteractionEnabled = true
+        springAnim.startAnimation()
     }
 
     func dismissAppleMusicPlaylist(animated: Bool) {
@@ -1192,12 +1209,22 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.activeAppleMusicPlaylist = nil
         if animated {
-            UIView.animate(withDuration: 0.24, delay: 0.0, options: [.curveEaseIn, .allowUserInteraction], animations: {
+            playlist.view.layer.cornerCurve = .continuous
+            playlist.view.layer.masksToBounds = true
+            let springTiming = UISpringTimingParameters(dampingRatio: 0.88, initialVelocity: CGVector(dx: 0.0, dy: 0.4))
+            let springAnim = UIViewPropertyAnimator(duration: 0.34, timingParameters: springTiming)
+            springAnim.addAnimations {
+                playlist.view.transform = CGAffineTransform(translationX: 0.0, y: 44.0).scaledBy(x: 0.935, y: 0.935)
+                playlist.view.layer.cornerRadius = 38.0
+            }
+            let fadeAnim = UIViewPropertyAnimator(duration: 0.22, curve: .easeIn) {
                 playlist.view.alpha = 0.0
-                playlist.view.transform = CGAffineTransform(translationX: 0.0, y: 22.0).scaledBy(x: 0.97, y: 0.97)
-            }, completion: { _ in
+            }
+            springAnim.addCompletion { _ in
                 playlist.view.removeFromSuperview()
-            })
+            }
+            springAnim.startAnimation()
+            fadeAnim.startAnimation()
         } else {
             playlist.view.removeFromSuperview()
         }
