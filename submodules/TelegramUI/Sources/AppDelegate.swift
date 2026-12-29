@@ -299,6 +299,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
     }
     private let firebaseRequestVerificationSecretStream = Promise<[String: String]>([:])
+    private let pushRegistrationFailed = ValuePromise<Bool>(false, ignoreRepeated: true)
     
     private var urlSessions: [URLSession] = []
     private func urlSession(identifier: String) -> URLSession {
@@ -342,7 +343,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private let voipDeviceToken = Promise<Data?>(nil)
     private let regularDeviceToken = Promise<Data?>(nil)
     
-    private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
+    private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient?>] = [:]
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
@@ -628,28 +629,28 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
                 return data
             },
-            externalRequestVerificationStream: self.firebaseRequestVerificationSecretStream.get(),
+            // Once iOS has rejected registration, finish the current lookup after checking
+            // already delivered secrets. A later successful registration enables new lookups.
+            externalRequestVerificationStream: combineLatest(self.firebaseRequestVerificationSecretStream.get(), self.pushRegistrationFailed.get())
+            |> take(until: { _, failed in SignalTakeAction(passthrough: true, complete: failed) })
+            |> map { secrets, _ in secrets },
             externalRecaptchaRequestVerification: { method, siteKey in
                 return Signal<String?, NoError> { subscriber in
-                    // Recaptcha.fetchClient's completion is @Sendable, so it does not inherit this
-                    // closure's inferred main-actor isolation: from inside it neither the Promise (a
-                    // lock-based pre-concurrency class, so not Sendable) nor self's mutable state may
-                    // be touched. Both spellings are diagnosed, and Xcode 26's compiler raises them to
-                    // errors under -warnings-as-errors (Xcode 27's leaves them as warnings). The
-                    // promise is in fact only ever set on the main queue, which Queue.mainQueue()
-                    // guarantees and the compiler cannot see - hence the explicit opt-out.
-                    nonisolated(unsafe) let recaptchaClient: Promise<RecaptchaClient>
+                    // Share an in-flight fetch. Promise predates Sendable, so the SDK's @Sendable
+                    // callback must return to the main queue before touching it or the cache.
+                    nonisolated(unsafe) let recaptchaClient: Promise<RecaptchaClient?>
                     if let current = self.recaptchaClientsBySiteKey[siteKey] {
                         recaptchaClient = current
                     } else {
-                        recaptchaClient = Promise<RecaptchaClient>()
+                        recaptchaClient = Promise<RecaptchaClient?>()
                         self.recaptchaClientsBySiteKey[siteKey] = recaptchaClient
                         
                         Recaptcha.fetchClient(withSiteKey: siteKey) { client, error in
-                            Queue.mainQueue().async {
-                                guard let client else {
+                            DispatchQueue.main.async {
+                                if client == nil {
+                                    // Resolve current waiters and allow the next attempt to fetch again.
+                                    self.recaptchaClientsBySiteKey.removeValue(forKey: siteKey)
                                     Logger.shared.log("App \(self.episodeId)", "RecaptchaClient creation error: \(String(describing: error)).")
-                                    return
                                 }
                                 recaptchaClient.set(.single(client))
                             }
@@ -659,20 +660,18 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     return (recaptchaClient.get()
                     |> take(1)
                     |> mapToSignal { recaptchaClient -> Signal<String?, NoError> in
+                        guard let recaptchaClient else {
+                            return .single(nil)
+                        }
                         return Signal { subscriber in
-                            var recaptchaAction: RecaptchaAction?
+                            let recaptchaAction: RecaptchaAction
                             switch method {
+                            case "login":
+                                recaptchaAction = .login
                             case "signup":
-                                recaptchaAction = RecaptchaAction.signup
+                                recaptchaAction = .signup
                             default:
-                                break
-                            }
-                            
-                            guard let recaptchaAction else {
-                                subscriber.putNext(nil)
-                                subscriber.putCompletion()
-                                
-                                return EmptyDisposable
+                                recaptchaAction = .custom(method)
                             }
                             recaptchaClient.execute(withAction: recaptchaAction) { token, error in
                                 if let token {
@@ -2301,9 +2300,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didRegisterForRemoteNotificationsWithDeviceToken (deviceToken: \(hexString(deviceToken)))")
         self.notificationTokenPromise.set(.single(deviceToken))
+        self.pushRegistrationFailed.set(false)
     }
     
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        self.pushRegistrationFailed.set(!application.isRegisteredForRemoteNotifications)
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didFailToRegisterForRemoteNotificationsWithError (error: \(error))")
     }
     
