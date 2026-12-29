@@ -14,9 +14,10 @@ import GlassBackgroundComponent
 import GGCore
 import GGAppearance
 
-/// "Playlists" library tab that replaces Contacts in the Dock Bar when enabled in Панели.
-/// Shows your own Saved Music playlist + all playlists saved via `... -> Save Playlist`,
-/// with Pin/Unpin, Search, Filter pills (All / Pinned / Downloaded), and List/Grid view.
+/// Apple iOS 26 Liquid Glass "Playlists" library tab that replaces Contacts in the Dock Bar.
+/// Follows Telegram's app language (`presentationData.strings.baseLanguageCode`), uses pure OLED black,
+/// Liquid Glass chrome (circular search button, filter pills, sort capsule, and featured card),
+/// and Qiwi Spotify's `square.stack.fill` tab icon.
 final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
     private enum FilterMode: Int {
         case all = 0
@@ -59,25 +60,40 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
     private var isSearchExpanded: Bool = false
     private var lastLayout: ContainerViewLayout?
 
-    // Views
+    // Progressive top blur on scroll
+    private let topBlurHost = UIView()
+    private let topBlurEffectView = UIVisualEffectView(effect: nil)
+    private let topBlurTintLayer = CAGradientLayer()
+    private let topBlurMaskLayer = CAGradientLayer()
+    private let compactNavTitle = UILabel()
+
+    // Main list & Liquid Glass header
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let headerHost = UIView()
     private let titleLabel = UILabel()
     private let searchBtnGlassContainer = GlassBackgroundContainerView()
     private let searchBtnGlassView = GlassBackgroundView()
     private let searchToggleButton = UIButton(type: .system)
+
     private let searchContainer = UIView()
     private let searchGlassContainer = GlassBackgroundContainerView()
     private let searchGlassView = GlassBackgroundView()
+    private let searchIconView = UIImageView()
     private let searchField = UITextField()
+
     private let filtersGlassContainer = GlassBackgroundContainerView(spacing: 8.0)
     private let filterGlassViews: [GlassBackgroundView] = [GlassBackgroundView(), GlassBackgroundView(), GlassBackgroundView()]
     private let filterButtons: [UIButton] = [UIButton(type: .system), UIButton(type: .system), UIButton(type: .system)]
+
+    private let sortGlassContainer = GlassBackgroundContainerView()
+    private let sortGlassView = GlassBackgroundView()
     private let sortButton = UIButton(type: .system)
     private let emptyLabel = UILabel()
 
+    /// Follows Telegram's active app language, not GhostGram mod language.
     private var isCyrillic: Bool {
-        return GGStrings.Appearance.Profile.musicDisplay.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        let code = self.presentationData.strings.baseLanguageCode.lowercased()
+        return code.hasPrefix("ru") || code.hasPrefix("uk") || code.hasPrefix("be") || code.hasPrefix("kk")
     }
 
     private var accentColor: UIColor {
@@ -91,8 +107,7 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         super.init(navigationBarPresentationData: nil)
         self.displayNavigationBar = false
 
-        let tabTitle = self.isCyrillic ? "Плейлисты" : "Playlists"
-        self.tabBarItem.title = tabTitle
+        self.tabBarItem.title = self.isCyrillic ? "Плейлисты" : "Playlists"
         self.tabBarItem.image = Self.makeLibraryTabIcon(filled: false)
         self.tabBarItem.selectedImage = Self.makeLibraryTabIcon(filled: true)
         self.ready.set(.single(true))
@@ -133,14 +148,13 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         self.tableView.dataSource = self
         self.tableView.delegate = self
         self.tableView.register(GGPlaylistLibraryCell.self, forCellReuseIdentifier: GGPlaylistLibraryCell.reuseId)
-        self.tableView.rowHeight = 76.0
+        self.tableView.rowHeight = 84.0
         self.tableView.separatorStyle = .none
         self.tableView.contentInsetAdjustmentBehavior = .never
         self.tableView.keyboardDismissMode = .onDrag
         root.addSubview(self.tableView)
 
-        self.titleLabel.text = self.isCyrillic ? "Плейлисты" : "Playlists"
-        self.titleLabel.font = UIFont.systemFont(ofSize: 30.0, weight: .bold)
+        self.titleLabel.font = UIFont.systemFont(ofSize: 32.0, weight: .bold)
         self.headerHost.addSubview(self.titleLabel)
 
         // Circular Liquid Glass search button
@@ -151,56 +165,107 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         let searchCfg = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .semibold)
         self.searchToggleButton.setImage(UIImage(systemName: "magnifyingglass", withConfiguration: searchCfg), for: .normal)
         self.searchToggleButton.addTarget(self, action: #selector(self.toggleSearchTapped), for: .touchUpInside)
+        self.addSpringTouch(to: self.searchToggleButton)
         self.headerHost.addSubview(self.searchToggleButton)
 
+        // Expandable Liquid Glass search bar
         self.searchContainer.isHidden = true
         self.searchContainer.clipsToBounds = true
         self.headerHost.addSubview(self.searchContainer)
         self.searchGlassContainer.isUserInteractionEnabled = false
         self.searchContainer.addSubview(self.searchGlassContainer)
         self.searchGlassContainer.contentView.addSubview(self.searchGlassView)
+
+        let smallSearchCfg = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)
+        self.searchIconView.image = UIImage(systemName: "magnifyingglass", withConfiguration: smallSearchCfg)
+        self.searchIconView.contentMode = .center
+        self.searchContainer.addSubview(self.searchIconView)
+
         self.searchField.font = UIFont.systemFont(ofSize: 15.0, weight: .regular)
         self.searchField.returnKeyType = .search
         self.searchField.delegate = self
         self.searchField.addTarget(self, action: #selector(self.searchChanged), for: .editingChanged)
         self.searchContainer.addSubview(self.searchField)
 
+        // Liquid Glass filter capsules
         self.filtersGlassContainer.isUserInteractionEnabled = false
         self.headerHost.addSubview(self.filtersGlassContainer)
         for gv in self.filterGlassViews {
             self.filtersGlassContainer.contentView.addSubview(gv)
         }
 
-        let filterTitles = self.isCyrillic ? ["Все", "Закрепленные", "Скачанные"] : ["All", "Pinned", "Downloaded"]
         for (idx, btn) in self.filterButtons.enumerated() {
             btn.tag = idx
-            btn.setTitle(filterTitles[idx], for: .normal)
             btn.titleLabel?.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
-            btn.layer.cornerRadius = 16.0
+            btn.layer.cornerRadius = 17.0
             btn.layer.cornerCurve = .continuous
             btn.addTarget(self, action: #selector(self.filterTapped(_:)), for: .touchUpInside)
+            self.addSpringTouch(to: btn)
             self.headerHost.addSubview(btn)
         }
 
-        let sortCfg = UIImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold)
+        // Liquid Glass sort capsule
+        self.sortGlassContainer.isUserInteractionEnabled = false
+        self.headerHost.addSubview(self.sortGlassContainer)
+        self.sortGlassContainer.contentView.addSubview(self.sortGlassView)
+
+        let sortCfg = UIImage.SymbolConfiguration(pointSize: 12.0, weight: .semibold)
         self.sortButton.setImage(UIImage(systemName: "arrow.up.arrow.down", withConfiguration: sortCfg), for: .normal)
-        self.sortButton.titleLabel?.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+        self.sortButton.titleLabel?.font = UIFont.systemFont(ofSize: 13.0, weight: .semibold)
         self.sortButton.showsMenuAsPrimaryAction = true
         self.headerHost.addSubview(self.sortButton)
+
+        // Progressive feathered Apple Music top blur on scroll
+        self.topBlurHost.alpha = 0.0
+        self.topBlurHost.isUserInteractionEnabled = false
+        root.addSubview(self.topBlurHost)
+        self.topBlurEffectView.isUserInteractionEnabled = false
+        self.topBlurHost.addSubview(self.topBlurEffectView)
+        self.topBlurTintLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        self.topBlurTintLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        self.topBlurHost.layer.addSublayer(self.topBlurTintLayer)
+        self.topBlurMaskLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        self.topBlurMaskLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        self.topBlurMaskLayer.colors = [
+            UIColor.black.cgColor,
+            UIColor.black.cgColor,
+            UIColor.black.withAlphaComponent(0.70).cgColor,
+            UIColor.black.withAlphaComponent(0.0).cgColor
+        ]
+        self.topBlurMaskLayer.locations = [0.0, 0.52, 0.78, 1.0]
+        self.topBlurHost.layer.mask = self.topBlurMaskLayer
+
+        self.compactNavTitle.font = UIFont.systemFont(ofSize: 17.5, weight: .semibold)
+        self.compactNavTitle.textAlignment = .center
+        self.compactNavTitle.alpha = 0.0
+        root.addSubview(self.compactNavTitle)
 
         self.emptyLabel.font = UIFont.systemFont(ofSize: 14.5, weight: .regular)
         self.emptyLabel.textAlignment = .center
         self.emptyLabel.numberOfLines = 0
-        self.emptyLabel.text = self.isCyrillic
-            ? "Откройте любой плейлист и нажмите ... чтобы сохранить его сюда"
-            : "Open any playlist and tap ... to save it here"
         self.emptyLabel.isHidden = true
         root.addSubview(self.emptyLabel)
 
+        self.applyLocalizedStrings()
         self.bindSignals()
         self.applyTheme()
         self.rebuildItems()
         self.displayNodeDidLoad()
+    }
+
+    private func applyLocalizedStrings() {
+        let title = self.isCyrillic ? "Плейлисты" : "Playlists"
+        self.tabBarItem.title = title
+        self.titleLabel.text = title
+        self.compactNavTitle.text = title
+
+        let filterTitles = self.isCyrillic ? ["Все", "Закрепленные", "Скачанные"] : ["All", "Pinned", "Downloaded"]
+        for (idx, btn) in self.filterButtons.enumerated() {
+            btn.setTitle(filterTitles[idx], for: .normal)
+        }
+        self.emptyLabel.text = self.isCyrillic
+            ? "Откройте любой плейлист и нажмите ... чтобы сохранить его сюда"
+            : "Open any playlist and tap ... to save it here"
     }
 
     private func bindSignals() {
@@ -209,7 +274,12 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
             guard let self else {
                 return
             }
+            let langChanged = data.strings.baseLanguageCode != self.presentationData.strings.baseLanguageCode
             self.presentationData = data
+            if langChanged {
+                self.applyLocalizedStrings()
+                self.rebuildItems()
+            }
             self.applyTheme()
         })
 
@@ -253,7 +323,7 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         let offlineCount = GGOfflineMusicStore.shared.count()
         var list: [LibraryItem] = []
 
-        // 1. Always include user's own Saved Music playlist pinned at the top
+        // 1. User's own Saved Music playlist featured & pinned at top
         let ownTitle = self.isCyrillic ? "Мой плейлист" : "Liked Songs"
         let ownSub = self.ownSavedCount > 0
             ? (self.isCyrillic ? "Плейлист, \(self.ownSavedCount) треков" : "Playlist, \(self.ownSavedCount) songs")
@@ -269,7 +339,7 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
             canRemove: false
         ))
 
-        // 2. User-saved playlists (pinned first, then newest)
+        // 2. Saved playlists (pinned first, then newest)
         let saved = GGSavedPlaylistsStore.shared.all()
         for rec in saved {
             let pid = EnginePeer.Id(rec.peerId)
@@ -299,7 +369,6 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
             }
         }
 
-        // Apply filter
         switch self.filterMode {
         case .all:
             break
@@ -309,13 +378,11 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
             list = list.filter { $0.isDownloaded }
         }
 
-        // Apply search
         let q = self.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !q.isEmpty {
             list = list.filter { $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) }
         }
 
-        // Apply sort (keeping pinned items above unpinned)
         if self.sortOrder == .alphabetical {
             list.sort { lhs, rhs in
                 if lhs.isPinned != rhs.isPinned {
@@ -329,6 +396,9 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         self.emptyLabel.isHidden = !list.isEmpty
         self.rebuildSortMenu()
         self.tableView.reloadData()
+        if let layout = self.lastLayout {
+            self.updateLayout(layout)
+        }
     }
 
     private func rebuildSortMenu() {
@@ -359,7 +429,7 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         }
         let theme = self.presentationData.theme
         let isDark = theme.overallDarkAppearance
-        let bg = isDark ? UIColor.black : UIColor(rgb: 0xF7F7FA)
+        let bg = isDark ? UIColor.black : UIColor(rgb: 0xF5F5F8)
         let primary = isDark ? UIColor.white : UIColor(rgb: 0x111318)
         let secondary = isDark ? UIColor(white: 1.0, alpha: 0.60) : UIColor(white: 0.0, alpha: 0.54)
         let accent = self.accentColor
@@ -367,7 +437,9 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         self.displayNode.backgroundColor = bg
         self.tableView.backgroundColor = bg
         self.titleLabel.textColor = primary
+        self.compactNavTitle.textColor = primary
         self.searchToggleButton.tintColor = primary
+        self.searchIconView.tintColor = secondary
         self.searchField.textColor = primary
         self.searchField.attributedPlaceholder = NSAttributedString(
             string: self.isCyrillic ? "Поиск плейлистов" : "Search playlists",
@@ -376,6 +448,13 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         self.sortButton.tintColor = primary
         self.sortButton.setTitleColor(primary, for: .normal)
         self.emptyLabel.textColor = secondary
+
+        self.topBlurEffectView.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+        self.topBlurTintLayer.colors = [
+            bg.withAlphaComponent(isDark ? 0.88 : 0.92).cgColor,
+            bg.withAlphaComponent(isDark ? 0.60 : 0.65).cgColor,
+            bg.withAlphaComponent(0.0).cgColor
+        ]
 
         for (idx, btn) in self.filterButtons.enumerated() {
             let selected = idx == self.filterMode.rawValue
@@ -409,8 +488,15 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         let isDark = self.presentationData.theme.overallDarkAppearance
 
         self.tableView.frame = CGRect(x: 0.0, y: 0.0, width: w, height: h)
-        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomSafe + 142.0, right: 0.0)
-        self.tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: topSafe, left: 0.0, bottom: bottomSafe + 132.0, right: 0.0)
+        self.tableView.contentInset = UIEdgeInsets(top: 0.0, left: 0.0, bottom: bottomSafe + 144.0, right: 0.0)
+        self.tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: topSafe + 48.0, left: 0.0, bottom: bottomSafe + 134.0, right: 0.0)
+
+        let blurH = topSafe + 64.0
+        self.topBlurHost.frame = CGRect(x: 0.0, y: 0.0, width: w, height: blurH)
+        self.topBlurEffectView.frame = self.topBlurHost.bounds
+        self.topBlurTintLayer.frame = self.topBlurHost.bounds
+        self.topBlurMaskLayer.frame = self.topBlurHost.bounds
+        self.compactNavTitle.frame = CGRect(x: 64.0, y: topSafe + 8.0, width: max(60.0, w - 128.0), height: 34.0)
 
         let pad: CGFloat = 16.0
         var y = topSafe + 12.0
@@ -427,26 +513,27 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
 
         if self.isSearchExpanded {
             self.searchContainer.isHidden = false
-            let sFrame = CGRect(x: pad, y: y, width: w - pad * 2.0, height: 40.0)
+            let sFrame = CGRect(x: pad, y: y, width: w - pad * 2.0, height: 42.0)
             self.searchContainer.frame = sFrame
             self.searchGlassContainer.frame = CGRect(origin: .zero, size: sFrame.size)
             self.searchGlassContainer.update(size: sFrame.size, isDark: isDark, transition: .immediate)
             self.searchGlassView.frame = CGRect(origin: .zero, size: sFrame.size)
-            self.searchGlassView.update(size: sFrame.size, cornerRadius: 20.0, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
-            self.searchField.frame = CGRect(x: 14.0, y: 0.0, width: sFrame.width - 28.0, height: sFrame.height)
+            self.searchGlassView.update(size: sFrame.size, cornerRadius: 21.0, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
+            self.searchIconView.frame = CGRect(x: 12.0, y: 0.0, width: 22.0, height: sFrame.height)
+            self.searchField.frame = CGRect(x: 38.0, y: 0.0, width: sFrame.width - 52.0, height: sFrame.height)
             y = sFrame.maxY + 12.0
         } else {
             self.searchContainer.isHidden = true
         }
 
-        // Liquid Glass filter pills row
-        let pillH: CGFloat = 32.0
+        // Liquid Glass filter capsules
+        let pillH: CGFloat = 34.0
         self.filtersGlassContainer.frame = CGRect(x: 0.0, y: y - 4.0, width: w, height: pillH + 8.0)
         self.filtersGlassContainer.update(size: self.filtersGlassContainer.bounds.size, isDark: isDark, transition: .immediate)
         var fx = pad
         for (idx, btn) in self.filterButtons.enumerated() {
-            let fit = btn.sizeThatFits(CGSize(width: 160.0, height: pillH))
-            let bw = ceil(fit.width) + 24.0
+            let fit = btn.sizeThatFits(CGSize(width: 170.0, height: pillH))
+            let bw = ceil(fit.width) + 26.0
             let f = CGRect(x: fx, y: y, width: bw, height: pillH)
             btn.frame = f
             let gv = self.filterGlassViews[idx]
@@ -456,10 +543,17 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         }
         y += pillH + 14.0
 
-        // Sort row
-        self.sortButton.frame = CGRect(x: pad, y: y, width: 160.0, height: 26.0)
-        self.sortButton.contentHorizontalAlignment = .leading
-        y += 26.0 + 8.0
+        // Liquid Glass sort capsule
+        let sortH: CGFloat = 30.0
+        let sortFit = self.sortButton.sizeThatFits(CGSize(width: 180.0, height: sortH))
+        let sortW = max(106.0, ceil(sortFit.width) + 28.0)
+        let sortFrame = CGRect(x: pad, y: y, width: sortW, height: sortH)
+        self.sortGlassContainer.frame = sortFrame
+        self.sortGlassContainer.update(size: sortFrame.size, isDark: isDark, transition: .immediate)
+        self.sortGlassView.frame = CGRect(origin: .zero, size: sortFrame.size)
+        self.sortGlassView.update(size: sortFrame.size, cornerRadius: sortH * 0.5, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: .immediate)
+        self.sortButton.frame = sortFrame
+        y += sortH + 12.0
 
         if abs(self.headerHost.frame.height - y) > 0.5 || abs(self.headerHost.frame.width - w) > 0.5 {
             self.headerHost.frame = CGRect(x: 0.0, y: 0.0, width: w, height: y)
@@ -469,7 +563,35 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
         self.emptyLabel.frame = CGRect(x: 32.0, y: y + 48.0, width: max(100.0, w - 64.0), height: 60.0)
     }
 
+    // MARK: - Scroll (Progressive Top Blur)
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let offsetY = scrollView.contentOffset.y
+        let t = max(0.0, min(1.0, (offsetY - 12.0) / 36.0))
+        let smooth = t * t * (3.0 - 2.0 * t)
+        self.topBlurHost.alpha = smooth
+        self.compactNavTitle.alpha = smooth
+        self.compactNavTitle.transform = CGAffineTransform(translationX: 0.0, y: (1.0 - smooth) * 6.0)
+    }
+
     // MARK: - Actions
+
+    private func addSpringTouch(to button: UIButton) {
+        button.addTarget(self, action: #selector(self.btnDown(_:)), for: [.touchDown, .touchDragEnter])
+        button.addTarget(self, action: #selector(self.btnUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+    }
+
+    @objc private func btnDown(_ sender: UIButton) {
+        UIView.animate(withDuration: 0.10, delay: 0.0, options: [.allowUserInteraction], animations: {
+            sender.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+        })
+    }
+
+    @objc private func btnUp(_ sender: UIButton) {
+        UIView.animate(withDuration: 0.30, delay: 0.0, usingSpringWithDamping: 0.66, initialSpringVelocity: 0.5, options: [.allowUserInteraction], animations: {
+            sender.transform = .identity
+        })
+    }
 
     @objc private func toggleSearchTapped() {
         self.isSearchExpanded.toggle()
@@ -480,9 +602,9 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
             self.rebuildItems()
         }
         if let layout = self.lastLayout {
-            UIView.animate(withDuration: 0.25) {
+            UIView.animate(withDuration: 0.28, delay: 0.0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
                 self.updateLayout(layout)
-            }
+            })
         }
         if self.isSearchExpanded {
             self.searchField.becomeFirstResponder()
@@ -599,8 +721,14 @@ final class GGPlaylistsLibraryController: ViewController, UITableViewDataSource,
     }
 }
 
+// MARK: - Apple Liquid Glass Playlist Card Cell
+
 private final class GGPlaylistLibraryCell: UITableViewCell {
     static let reuseId = "GGPlaylistLibraryCell"
+
+    private let cardHost = UIView()
+    private let cardGlassContainer = GlassBackgroundContainerView()
+    private let cardGlassView = GlassBackgroundView()
 
     private let coverContainer = UIView()
     private let heartGradient = CAGradientLayer()
@@ -611,25 +739,34 @@ private final class GGPlaylistLibraryCell: UITableViewCell {
     private let pinIcon = UIImageView()
     private let dlIcon = UIImageView()
     private let subtitleLabel = UILabel()
+    private let chevronIcon = UIImageView()
     private let moreButton = UIButton(type: .system)
+
+    private var isDarkTheme: Bool = true
+    private var lastCardSize: CGSize = .zero
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         self.backgroundColor = .clear
         self.contentView.backgroundColor = .clear
+        self.selectionStyle = .none
 
-        self.coverContainer.layer.cornerRadius = 10.0
+        self.cardHost.layer.cornerRadius = 18.0
+        self.cardHost.layer.cornerCurve = .continuous
+        self.cardHost.clipsToBounds = true
+        self.contentView.addSubview(self.cardHost)
+
+        self.cardGlassContainer.isUserInteractionEnabled = false
+        self.cardHost.addSubview(self.cardGlassContainer)
+        self.cardGlassContainer.contentView.addSubview(self.cardGlassView)
+
+        self.coverContainer.layer.cornerRadius = 12.0
         self.coverContainer.layer.cornerCurve = .continuous
         self.coverContainer.clipsToBounds = true
-        self.contentView.addSubview(self.coverContainer)
+        self.cardHost.addSubview(self.coverContainer)
 
         self.heartGradient.startPoint = CGPoint(x: 0.0, y: 0.0)
         self.heartGradient.endPoint = CGPoint(x: 1.0, y: 1.0)
-        self.heartGradient.colors = [
-            UIColor(rgb: 0x5B4BF5).cgColor,
-            UIColor(rgb: 0x9C7CF8).cgColor,
-            UIColor(rgb: 0xC6D8FA).cgColor
-        ]
         self.coverContainer.layer.addSublayer(self.heartGradient)
 
         let heartCfg = UIImage.SymbolConfiguration(pointSize: 22.0, weight: .bold)
@@ -642,29 +779,49 @@ private final class GGPlaylistLibraryCell: UITableViewCell {
 
         self.titleLabel.font = UIFont.systemFont(ofSize: 16.5, weight: .semibold)
         self.titleLabel.lineBreakMode = .byTruncatingTail
-        self.contentView.addSubview(self.titleLabel)
+        self.cardHost.addSubview(self.titleLabel)
 
         let badgeCfg = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
         self.pinIcon.image = UIImage(systemName: "pin.fill", withConfiguration: badgeCfg)
         self.pinIcon.contentMode = .scaleAspectFit
-        self.contentView.addSubview(self.pinIcon)
+        self.cardHost.addSubview(self.pinIcon)
 
         self.dlIcon.image = UIImage(systemName: "arrow.down.circle.fill", withConfiguration: badgeCfg)
         self.dlIcon.contentMode = .scaleAspectFit
-        self.contentView.addSubview(self.dlIcon)
+        self.cardHost.addSubview(self.dlIcon)
 
         self.subtitleLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .regular)
         self.subtitleLabel.lineBreakMode = .byTruncatingTail
-        self.contentView.addSubview(self.subtitleLabel)
+        self.cardHost.addSubview(self.subtitleLabel)
+
+        let chevCfg = UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold)
+        self.chevronIcon.image = UIImage(systemName: "chevron.right", withConfiguration: chevCfg)
+        self.chevronIcon.contentMode = .center
+        self.cardHost.addSubview(self.chevronIcon)
 
         let moreCfg = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
         self.moreButton.setImage(UIImage(systemName: "ellipsis", withConfiguration: moreCfg), for: .normal)
         self.moreButton.showsMenuAsPrimaryAction = true
-        self.contentView.addSubview(self.moreButton)
+        self.cardHost.addSubview(self.moreButton)
     }
 
     required init?(coder: NSCoder) {
         preconditionFailure()
+    }
+
+    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
+        super.setHighlighted(highlighted, animated: animated)
+        let target: CGAffineTransform = highlighted ? CGAffineTransform(scaleX: 0.975, y: 0.975) : .identity
+        let alpha: CGFloat = highlighted ? 0.86 : 1.0
+        if animated {
+            UIView.animate(withDuration: 0.16, delay: 0.0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+                self.cardHost.transform = target
+                self.cardHost.alpha = alpha
+            })
+        } else {
+            self.cardHost.transform = target
+            self.cardHost.alpha = alpha
+        }
     }
 
     func configure(
@@ -680,21 +837,25 @@ private final class GGPlaylistLibraryCell: UITableViewCell {
         menu: UIMenu?
     ) {
         let isDark = theme.overallDarkAppearance
+        self.isDarkTheme = isDark
         let primary = isDark ? UIColor.white : UIColor(rgb: 0x111318)
         let secondary = isDark ? UIColor(white: 1.0, alpha: 0.60) : UIColor(white: 0.0, alpha: 0.54)
 
-        if self.selectedBackgroundView == nil {
-            self.selectedBackgroundView = UIView()
-        }
-        self.selectedBackgroundView?.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.07) : UIColor(white: 0.0, alpha: 0.05)
+        self.cardHost.layer.borderWidth = 0.5
+        self.cardHost.layer.borderColor = (isDark ? UIColor(white: 1.0, alpha: 0.10) : UIColor(white: 0.0, alpha: 0.06)).cgColor
 
+        self.heartGradient.colors = [
+            accentColor.cgColor,
+            accentColor.withAlphaComponent(0.68).cgColor
+        ]
         self.heartGradient.isHidden = !isOwnPlaylist
         self.heartIcon.isHidden = !isOwnPlaylist
+        self.heartIcon.tintColor = (GGPlaylistSettings.accentColor.value == "mono" && isDark) ? UIColor.black : .white
         self.avatarNode.view.isHidden = isOwnPlaylist
         if !isOwnPlaylist, let peer {
-            self.avatarNode.setPeer(context: context, theme: theme, peer: peer, displayDimensions: CGSize(width: 58.0, height: 58.0))
+            self.avatarNode.setPeer(context: context, theme: theme, peer: peer, displayDimensions: CGSize(width: 54.0, height: 54.0))
         }
-        self.coverContainer.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.10) : UIColor(white: 0.0, alpha: 0.07)
+        self.coverContainer.backgroundColor = isDark ? UIColor(white: 1.0, alpha: 0.08) : UIColor(white: 0.0, alpha: 0.06)
 
         self.titleLabel.text = title
         self.titleLabel.textColor = primary
@@ -706,9 +867,13 @@ private final class GGPlaylistLibraryCell: UITableViewCell {
         self.dlIcon.isHidden = !isDownloaded
         self.dlIcon.tintColor = accentColor
 
+        self.chevronIcon.tintColor = secondary.withAlphaComponent(0.65)
+        self.chevronIcon.isHidden = (menu != nil)
+
         self.moreButton.tintColor = secondary
         self.moreButton.isHidden = (menu == nil)
         self.moreButton.menu = menu
+        self.lastCardSize = .zero
         self.setNeedsLayout()
     }
 
@@ -716,17 +881,38 @@ private final class GGPlaylistLibraryCell: UITableViewCell {
         super.layoutSubviews()
         let w = self.contentView.bounds.width
         let h = self.contentView.bounds.height
-        let side: CGFloat = 58.0
-        self.coverContainer.frame = CGRect(x: 16.0, y: floor((h - side) * 0.5), width: side, height: side)
+        let cardFrame = CGRect(x: 16.0, y: 4.0, width: max(80.0, w - 32.0), height: max(40.0, h - 8.0))
+
+        let savedTransform = self.cardHost.transform
+        self.cardHost.transform = .identity
+        self.cardHost.frame = cardFrame
+        self.cardHost.transform = savedTransform
+
+        if self.lastCardSize != cardFrame.size {
+            self.lastCardSize = cardFrame.size
+            let inner = CGRect(origin: .zero, size: cardFrame.size)
+            self.cardGlassContainer.frame = inner
+            self.cardGlassContainer.update(size: inner.size, isDark: self.isDarkTheme, transition: .immediate)
+            self.cardGlassView.frame = inner
+            self.cardGlassView.update(size: inner.size, cornerRadius: 18.0, isDark: self.isDarkTheme, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
+        }
+
+        let ch = cardFrame.height
+        let cw = cardFrame.width
+        let side: CGFloat = 54.0
+        self.coverContainer.frame = CGRect(x: 11.0, y: floor((ch - side) * 0.5), width: side, height: side)
         self.heartGradient.frame = self.coverContainer.bounds
         self.heartIcon.frame = self.coverContainer.bounds
         self.avatarNode.frame = self.coverContainer.bounds
         self.avatarNode.updateSize(size: self.coverContainer.bounds.size)
 
-        self.moreButton.frame = CGRect(x: w - 44.0, y: 0.0, width: 38.0, height: h)
-        let tx = self.coverContainer.frame.maxX + 14.0
-        let maxW = max(60.0, (self.moreButton.isHidden ? (w - 16.0) : self.moreButton.frame.minX) - tx - 4.0)
-        self.titleLabel.frame = CGRect(x: tx, y: 16.0, width: maxW, height: 22.0)
+        self.moreButton.frame = CGRect(x: cw - 42.0, y: 0.0, width: 38.0, height: ch)
+        self.chevronIcon.frame = CGRect(x: cw - 34.0, y: 0.0, width: 24.0, height: ch)
+
+        let tx = self.coverContainer.frame.maxX + 13.0
+        let rightBound = self.moreButton.isHidden ? self.chevronIcon.frame.minX : self.moreButton.frame.minX
+        let maxW = max(60.0, rightBound - tx - 4.0)
+        self.titleLabel.frame = CGRect(x: tx, y: floor(ch * 0.5) - 21.0, width: maxW, height: 21.0)
 
         var sx = tx
         let sy = self.titleLabel.frame.maxY + 4.0

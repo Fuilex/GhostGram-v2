@@ -212,7 +212,8 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     }
 
     private var isCyrillic: Bool {
-        return GGStrings.Appearance.Profile.musicDisplay.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        let code = self.presentationData.strings.baseLanguageCode.lowercased()
+        return code.hasPrefix("ru") || code.hasPrefix("uk") || code.hasPrefix("be") || code.hasPrefix("kk")
     }
 
     init(
@@ -505,8 +506,15 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             guard let self else {
                 return
             }
+            let langChanged = data.strings.baseLanguageCode != self.presentationData.strings.baseLanguageCode
             self.presentationData = data
             self.applyTheme()
+            if langChanged {
+                self.updatePeerHeader()
+                self.updateHeaderMetaCount()
+                self.rebuildMenus()
+                self.updatePlayButtonAppearance(animated: false)
+            }
         })
 
         self.accentColorDisposable = (GGPlaylistSettings.accentColor.signal
