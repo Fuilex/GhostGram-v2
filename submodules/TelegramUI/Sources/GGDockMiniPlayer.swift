@@ -745,14 +745,36 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.layoutPill()
     }
 
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        self.reattachScrollPanIfNeeded()
+    }
+
+    func reattachScrollPanIfNeeded() {
+        guard self.wasVisible, let target = self.superview else {
+            return
+        }
+        if self.scrollPan.view !== target {
+            self.scrollPan.view?.removeGestureRecognizer(self.scrollPan)
+            target.addGestureRecognizer(self.scrollPan)
+        }
+    }
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         return gestureRecognizer === self.scrollPan
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         if gestureRecognizer === self.scrollPan {
-            guard let view = touch.view, let page = self.bar?.currentController?.view else { return false }
-            return view.isDescendant(of: page) && !UIAccessibility.isVoiceOverRunning
+            guard let view = touch.view, !UIAccessibility.isVoiceOverRunning else { return false }
+            if let playlistView = self.rootController?.activeAppleMusicPlaylist?.view, view.isDescendant(of: playlistView) {
+                return true
+            }
+            if let pushedPlaylistView = self.rootController?.floatingDockPlaylistView, view.isDescendant(of: pushedPlaylistView) {
+                return true
+            }
+            guard let page = self.bar?.currentController?.view else { return false }
+            return view.isDescendant(of: page)
         }
         var node = touch.view
         while let view = node, view !== self.pillHost {
@@ -792,6 +814,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
 
     @objc private func activeTabTapped() {
         self.expandTabs()
+        self.rootController?.dismissActiveOrPushedPlaylistToRoot()
         if let bar = self.bar, bar.controllers.indices.contains(self.compactLeftIndex), bar.selectedIndex != self.compactLeftIndex {
             bar.selectedIndex = self.compactLeftIndex
         }
@@ -801,6 +824,7 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         guard let bar = self.bar else { return }
         let index = self.settingsIndex(in: bar)
         self.expandTabs()
+        self.rootController?.dismissActiveOrPushedPlaylistToRoot()
         if bar.controllers.indices.contains(index) { bar.selectedIndex = index }
     }
 
@@ -1065,14 +1089,13 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                     existing.dismissAnimated()
                     return
                 }
-                if let hostView = self.window {
-                    let sourceRect = self.pillHost.convert(self.pillHost.bounds, to: hostView)
-                    let popover = GGMiniPlayerQuickControlsPopover(context: controllerContext, sourceRect: sourceRect) { [weak self] in
-                        self?.quickControlsPopover = nil
-                    }
-                    self.quickControlsPopover = popover
-                    popover.present(in: hostView)
+                let hostView: UIView = self.context.sharedContext.mainWindow?.hostView.containerView ?? nav.view
+                let sourceRect = self.pillHost.convert(self.pillHost.bounds, to: hostView)
+                let popover = GGMiniPlayerQuickControlsPopover(context: controllerContext, sourceRect: sourceRect) { [weak self] in
+                    self?.quickControlsPopover = nil
                 }
+                self.quickControlsPopover = popover
+                popover.present(in: hostView)
                 return
             }
             switch playlistLocation {

@@ -82,6 +82,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     private var ggDockMiniPlayer: GGDockMiniPlayerOverlay?
     var activeAppleMusicPlaylist: GGAppleMusicPlaylistController?
     private weak var floatingDockPlaylist: GGAppleMusicPlaylistController?
+    var floatingDockPlaylistView: UIView? { self.floatingDockPlaylist?.view }
     private var lastRootContainerLayout: ContainerViewLayout?
     private var playlistsLibraryController: GGPlaylistsLibraryController?
     private var replaceContactsObserver: NSObjectProtocol?
@@ -89,6 +90,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     private var lastShowNewsTab: Bool = false
     private weak var dockTapRecognizerView: UIView?
     private var dockTapRecognizer: UITapGestureRecognizer?
+    private let dockTapDelegate = GGDockSimultaneousTapDelegate()
     
     public var contactsController: ContactsController?
     private weak var pushedContactsController: ContactsController?
@@ -1076,6 +1078,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         return nil
     }
 
+    private func peakMotionRange() -> CAFrameRateRange {
+        let maxHz = self.view.window?.screen.maximumFramesPerSecond ?? UIScreen.main.maximumFramesPerSecond
+        let peak = Float(max(60, min(120, maxHz)))
+        return CAFrameRateRange(minimum: peak, maximum: peak, preferred: peak)
+    }
+
     private func installDockTapWatcher(on dockView: UIView) {
         if self.dockTapRecognizerView === dockView, self.dockTapRecognizer != nil {
             return
@@ -1083,19 +1091,49 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if let old = self.dockTapRecognizer, let oldView = self.dockTapRecognizerView {
             oldView.removeGestureRecognizer(old)
         }
-        let tap = UITapGestureRecognizer(target: self, action: #selector(self.handleRealDockTapped))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(self.handleRealDockTapped(_:)))
         tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = self.dockTapDelegate
         dockView.addGestureRecognizer(tap)
         self.dockTapRecognizer = tap
         self.dockTapRecognizerView = dockView
     }
 
-    @objc private func handleRealDockTapped() {
+    func dismissActiveOrPushedPlaylistToRoot() {
         if self.activeAppleMusicPlaylist != nil {
             self.dismissAppleMusicPlaylist(animated: true)
         }
         if let pushed = self.floatingDockPlaylist {
             self.detachFloatingDockForPushedPlaylist(pushed)
+            if self.viewControllers.count > 1 {
+                self.popToRoot(animated: true)
+            }
+        }
+    }
+
+    @objc private func handleRealDockTapped(_ recognizer: UITapGestureRecognizer) {
+        let tappedTabIndex: Int?
+        if let dockView = recognizer.view, let tabBar = self.rootTabController, !tabBar.controllers.isEmpty, dockView.bounds.width > 1.0 {
+            let locX = max(0.0, min(dockView.bounds.width - 1.0, recognizer.location(in: dockView).x))
+            let idx = Int(locX / (dockView.bounds.width / CGFloat(tabBar.controllers.count)))
+            tappedTabIndex = max(0, min(tabBar.controllers.count - 1, idx))
+        } else {
+            tappedTabIndex = nil
+        }
+
+        if self.activeAppleMusicPlaylist != nil {
+            self.dismissAppleMusicPlaylist(animated: true)
+            if let idx = tappedTabIndex, let tabBar = self.rootTabController, tabBar.selectedIndex != idx {
+                tabBar.selectedIndex = idx
+            }
+        }
+        if let pushed = self.floatingDockPlaylist {
+            self.detachFloatingDockForPushedPlaylist(pushed)
+            if let idx = tappedTabIndex, let tabBar = self.rootTabController {
+                tabBar.selectedIndex = idx
+            }
             if self.viewControllers.count > 1 {
                 self.popToRoot(animated: true)
             }
@@ -1112,6 +1150,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         if let overlay = self.ggDockMiniPlayer {
             tabBarController.view.bringSubviewToFront(overlay)
+            overlay.reattachScrollPanIfNeeded()
         }
     }
 
@@ -1119,20 +1158,51 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         guard let tabBarController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
+        let wasAlreadyFloating = (self.floatingDockPlaylist != nil)
         self.floatingDockPlaylist = playlist
         let hostView: UIView = self.view
+        let range = self.peakMotionRange()
+
+        var animatedViews: [UIView] = []
         if let dockView = self.findRealDockBarView(in: tabBarController.view) ?? self.findRealDockBarView(in: hostView) {
             if dockView.superview !== hostView {
                 hostView.addSubview(dockView)
             }
             hostView.bringSubviewToFront(dockView)
             self.installDockTapWatcher(on: dockView)
+            animatedViews.append(dockView)
         }
         if let overlay = self.ggDockMiniPlayer {
             if overlay.superview !== hostView {
                 hostView.addSubview(overlay)
             }
             hostView.bringSubviewToFront(overlay)
+            overlay.reattachScrollPanIfNeeded()
+            animatedViews.append(overlay)
+        }
+
+        // Smooth 120 FPS spring rise when opening a playlist from inside a Chat or Profile
+        if !wasAlreadyFloating {
+            for v in animatedViews {
+                let spring = CASpringAnimation(keyPath: "transform")
+                spring.fromValue = NSValue(caTransform3D: CATransform3DMakeTranslation(0.0, 44.0, 0.0))
+                spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+                spring.mass = 1.0
+                spring.stiffness = 300.0
+                spring.damping = 28.0
+                spring.duration = spring.settlingDuration
+                spring.preferredFrameRateRange = range
+                v.layer.transform = CATransform3DIdentity
+                v.layer.add(spring, forKey: "ggFloatDockIn")
+
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0.0
+                fade.toValue = v.layer.opacity
+                fade.duration = 0.20
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                fade.preferredFrameRateRange = range
+                v.layer.add(fade, forKey: "ggFloatDockFade")
+            }
         }
     }
 
@@ -1146,12 +1216,17 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         let tabView: UIView = tabBarController.view
         if let dockView = self.findRealDockBarView(in: self.view) {
+            dockView.layer.removeAnimation(forKey: "ggFloatDockIn")
+            dockView.layer.removeAnimation(forKey: "ggFloatDockFade")
             tabView.addSubview(dockView)
             tabView.bringSubviewToFront(dockView)
         }
         if let overlay = self.ggDockMiniPlayer {
+            overlay.layer.removeAnimation(forKey: "ggFloatDockIn")
+            overlay.layer.removeAnimation(forKey: "ggFloatDockFade")
             tabView.addSubview(overlay)
             tabView.bringSubviewToFront(overlay)
+            overlay.reattachScrollPanIfNeeded()
         }
     }
 
@@ -1171,8 +1246,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let hostView: UIView = tabBarController.view
         let bounds = hostView.bounds
         controller.view.frame = bounds
-        controller.view.layer.cornerCurve = .continuous
-        controller.view.layer.masksToBounds = true
         hostView.addSubview(controller.view)
         self.activeAppleMusicPlaylist = controller
         if let layout = self.lastRootContainerLayout {
@@ -1183,24 +1256,30 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let feedback = UIImpactFeedbackGenerator(style: .light)
         feedback.impactOccurred()
 
-        // Fluid Apple Music spatial spring: rises smoothly from dock with continuous corner flattening
-        controller.view.alpha = 0.0
-        controller.view.layer.cornerRadius = 38.0
-        controller.view.transform = CGAffineTransform(translationX: 0.0, y: 56.0).scaledBy(x: 0.935, y: 0.935)
+        // Pure GPU-composited 120 FPS ProMotion spring (no offscreen cornerRadius/masksToBounds blur jank!)
+        let range = self.peakMotionRange()
+        let startT = CATransform3DScale(CATransform3DMakeTranslation(0.0, 44.0, 0.0), 0.955, 0.955, 1.0)
 
-        let alphaAnim = UIViewPropertyAnimator(duration: 0.16, curve: .easeOut) {
-            controller.view.alpha = 1.0
-        }
-        alphaAnim.startAnimation()
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: startT)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.mass = 1.0
+        spring.stiffness = 300.0
+        spring.damping = 28.0
+        spring.initialVelocity = 2.5
+        spring.duration = spring.settlingDuration
+        spring.preferredFrameRateRange = range
+        controller.view.layer.transform = CATransform3DIdentity
+        controller.view.layer.add(spring, forKey: "ggPlaylistOpen")
 
-        let springTiming = UISpringTimingParameters(dampingRatio: 0.82, initialVelocity: CGVector(dx: 0.0, dy: 0.8))
-        let springAnim = UIViewPropertyAnimator(duration: 0.48, timingParameters: springTiming)
-        springAnim.addAnimations {
-            controller.view.transform = .identity
-            controller.view.layer.cornerRadius = 0.0
-        }
-        springAnim.isUserInteractionEnabled = true
-        springAnim.startAnimation()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.0
+        fade.toValue = 1.0
+        fade.duration = 0.16
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fade.preferredFrameRateRange = range
+        controller.view.layer.opacity = 1.0
+        controller.view.layer.add(fade, forKey: "ggPlaylistFadeIn")
     }
 
     func dismissAppleMusicPlaylist(animated: Bool) {
@@ -1209,25 +1288,42 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.activeAppleMusicPlaylist = nil
         if animated {
-            playlist.view.layer.cornerCurve = .continuous
-            playlist.view.layer.masksToBounds = true
-            let springTiming = UISpringTimingParameters(dampingRatio: 0.88, initialVelocity: CGVector(dx: 0.0, dy: 0.4))
-            let springAnim = UIViewPropertyAnimator(duration: 0.34, timingParameters: springTiming)
-            springAnim.addAnimations {
-                playlist.view.transform = CGAffineTransform(translationX: 0.0, y: 44.0).scaledBy(x: 0.935, y: 0.935)
-                playlist.view.layer.cornerRadius = 38.0
-            }
-            let fadeAnim = UIViewPropertyAnimator(duration: 0.22, curve: .easeIn) {
-                playlist.view.alpha = 0.0
-            }
-            springAnim.addCompletion { _ in
+            let range = self.peakMotionRange()
+            let endT = CATransform3DScale(CATransform3DMakeTranslation(0.0, 38.0, 0.0), 0.955, 0.955, 1.0)
+
+            CATransaction.begin()
+            CATransaction.setCompletionBlock {
                 playlist.view.removeFromSuperview()
             }
-            springAnim.startAnimation()
-            fadeAnim.startAnimation()
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.fromValue = NSValue(caTransform3D: playlist.view.layer.presentation()?.transform ?? playlist.view.layer.transform)
+            spring.toValue = NSValue(caTransform3D: endT)
+            spring.mass = 1.0
+            spring.stiffness = 380.0
+            spring.damping = 34.0
+            spring.duration = 0.24
+            spring.preferredFrameRateRange = range
+            playlist.view.layer.transform = endT
+            playlist.view.layer.add(spring, forKey: "ggPlaylistClose")
+
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = playlist.view.layer.presentation()?.opacity ?? 1.0
+            fade.toValue = 0.0
+            fade.duration = 0.18
+            fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            fade.preferredFrameRateRange = range
+            playlist.view.layer.opacity = 0.0
+            playlist.view.layer.add(fade, forKey: "ggPlaylistFadeOut")
+            CATransaction.commit()
         } else {
             playlist.view.removeFromSuperview()
         }
+    }
+}
+
+private final class GGDockSimultaneousTapDelegate: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
     }
 }
 

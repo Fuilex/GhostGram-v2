@@ -8,12 +8,14 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import UniversalMediaPlayer
+import ComponentFlow
+import GlassBackgroundComponent
 import GGCore
 import GGAppearance
 
 /// Compact Apple Music quick-controls popover rising directly from the dock mini-player
 /// when tapped inside a playlist: scrub bar + elapsed/remaining time, prev/play-pause/next,
-/// and interactive hardware volume slider.
+/// and interactive hardware volume slider. Uses GhostGram's GlassBackgroundView and 120 FPS ProMotion springs.
 final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegate {
     private let context: AccountContext
     private var presentationData: PresentationData
@@ -22,7 +24,8 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
 
     private let dimView = UIView()
     private let cardHost = UIView()
-    private let glassEffectView = UIVisualEffectView(effect: nil)
+    private let glassContainer = GlassBackgroundContainerView()
+    private let glassView = GlassBackgroundView()
     private let grabberView = UIView()
 
     // Track scrub slider
@@ -48,6 +51,7 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
     private var mediaStateDisposable: Disposable?
     private var pollTimer: DispatchSourceTimer?
     private var volumeObservation: NSKeyValueObservation?
+    private var cardPanGesture: UIPanGestureRecognizer?
 
     private var currentDuration: Double = 0.0
     private var currentTimestamp: Double = 0.0
@@ -67,6 +71,7 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         self.sourceRect = sourceRect
         self.onDismiss = onDismiss
         super.init(frame: .zero)
+        self.isUserInteractionEnabled = true
         self.setupViews()
         self.bindMediaAndVolume()
     }
@@ -86,50 +91,51 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         let primary = isDark ? UIColor.white : UIColor(rgb: 0x111318)
         let secondary = isDark ? UIColor(white: 1.0, alpha: 0.58) : UIColor(white: 0.0, alpha: 0.52)
 
-        self.dimView.backgroundColor = UIColor(white: 0.0, alpha: isDark ? 0.34 : 0.18)
+        self.dimView.backgroundColor = UIColor(white: 0.0, alpha: isDark ? 0.36 : 0.18)
         self.dimView.alpha = 0.0
+        self.dimView.isUserInteractionEnabled = true
         let tapOut = UITapGestureRecognizer(target: self, action: #selector(self.dismissAnimated))
         self.dimView.addGestureRecognizer(tapOut)
         self.addSubview(self.dimView)
 
         self.cardHost.backgroundColor = .clear
+        self.cardHost.isUserInteractionEnabled = true
         self.cardHost.layer.shadowColor = UIColor.black.cgColor
         self.cardHost.layer.shadowOpacity = isDark ? 0.36 : 0.16
         self.cardHost.layer.shadowRadius = 24.0
         self.cardHost.layer.shadowOffset = CGSize(width: 0.0, height: 10.0)
         self.addSubview(self.cardHost)
 
-        if #available(iOS 26.0, *) {
-            let glass = UIGlassEffect(style: .regular)
-            glass.isInteractive = false
-            self.glassEffectView.effect = glass
-        } else {
-            self.glassEffectView.effect = UIBlurEffect(style: isDark ? .systemChromeMaterialDark : .systemChromeMaterialLight)
-        }
-        self.glassEffectView.layer.cornerRadius = 28.0
-        self.glassEffectView.layer.cornerCurve = .continuous
-        self.glassEffectView.clipsToBounds = true
-        self.cardHost.addSubview(self.glassEffectView)
+        // GhostGram Liquid Glass surface (follows user's Liquid Glass mod settings!)
+        self.glassContainer.isUserInteractionEnabled = false
+        self.glassView.isUserInteractionEnabled = false
+        self.cardHost.addSubview(self.glassContainer)
+        self.glassContainer.contentView.addSubview(self.glassView)
 
         let swipeDown = UIPanGestureRecognizer(target: self, action: #selector(self.handleCardPan(_:)))
         swipeDown.delegate = self
         self.cardHost.addGestureRecognizer(swipeDown)
+        self.cardPanGesture = swipeDown
 
         self.grabberView.backgroundColor = primary.withAlphaComponent(0.28)
         self.grabberView.layer.cornerRadius = 2.0
+        self.grabberView.isUserInteractionEnabled = false
         self.cardHost.addSubview(self.grabberView)
 
         // Scrub bar
         self.scrubTrackBg.backgroundColor = primary.withAlphaComponent(0.20)
         self.scrubTrackBg.layer.cornerRadius = 3.5
         self.scrubTrackBg.clipsToBounds = true
+        self.scrubTrackBg.isUserInteractionEnabled = false
         self.cardHost.addSubview(self.scrubTrackBg)
 
         self.scrubTrackFill.backgroundColor = primary.withAlphaComponent(0.92)
         self.scrubTrackFill.layer.cornerRadius = 3.5
+        self.scrubTrackFill.isUserInteractionEnabled = false
         self.scrubTrackBg.addSubview(self.scrubTrackFill)
 
         self.scrubPanOverlay.backgroundColor = .clear
+        self.scrubPanOverlay.isUserInteractionEnabled = true
         let scrubPan = UIPanGestureRecognizer(target: self, action: #selector(self.handleScrubPan(_:)))
         self.scrubPanOverlay.addGestureRecognizer(scrubPan)
         let scrubTap = UITapGestureRecognizer(target: self, action: #selector(self.handleScrubTap(_:)))
@@ -184,13 +190,16 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         self.volTrackBg.backgroundColor = primary.withAlphaComponent(0.20)
         self.volTrackBg.layer.cornerRadius = 3.5
         self.volTrackBg.clipsToBounds = true
+        self.volTrackBg.isUserInteractionEnabled = false
         self.cardHost.addSubview(self.volTrackBg)
 
         self.volTrackFill.backgroundColor = primary.withAlphaComponent(0.92)
         self.volTrackFill.layer.cornerRadius = 3.5
+        self.volTrackFill.isUserInteractionEnabled = false
         self.volTrackBg.addSubview(self.volTrackFill)
 
         self.volPanOverlay.backgroundColor = .clear
+        self.volPanOverlay.isUserInteractionEnabled = true
         let volPan = UIPanGestureRecognizer(target: self, action: #selector(self.handleVolumePan(_:)))
         self.volPanOverlay.addGestureRecognizer(volPan)
         let volTap = UITapGestureRecognizer(target: self, action: #selector(self.handleVolumeTap(_:)))
@@ -198,6 +207,7 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         self.cardHost.addSubview(self.volPanOverlay)
 
         self.hiddenVolumeView.alpha = 0.001
+        self.hiddenVolumeView.isUserInteractionEnabled = false
         self.addSubview(self.hiddenVolumeView)
     }
 
@@ -297,10 +307,17 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         }
     }
 
+    private func peakFrameRateRange() -> CAFrameRateRange {
+        let maxHz = self.window?.screen.maximumFramesPerSecond ?? UIScreen.main.maximumFramesPerSecond
+        let peak = Float(max(60, min(120, maxHz)))
+        return CAFrameRateRange(minimum: peak, maximum: peak, preferred: peak)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         self.dimView.frame = self.bounds
 
+        let isDark = self.presentationData.theme.overallDarkAppearance
         let sidePad: CGFloat = 16.0
         let cardW = min(380.0, self.bounds.width - sidePad * 2.0)
         let cardH: CGFloat = 188.0
@@ -313,7 +330,12 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         self.cardHost.frame = self.cardFrame
         self.cardHost.transform = savedTransform
 
-        self.glassEffectView.frame = CGRect(origin: .zero, size: self.cardFrame.size)
+        let inner = CGRect(origin: .zero, size: self.cardFrame.size)
+        self.glassContainer.frame = inner
+        self.glassContainer.update(size: inner.size, isDark: isDark, transition: .immediate)
+        self.glassView.frame = inner
+        self.glassView.update(size: inner.size, cornerRadius: 28.0, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: false, transition: .immediate)
+
         self.grabberView.frame = CGRect(x: floor((cardW - 36.0) * 0.5), y: 9.0, width: 36.0, height: 4.0)
 
         let pad: CGFloat = 22.0
@@ -355,23 +377,48 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
 
     func present(in hostView: UIView) {
         self.frame = hostView.bounds
+        self.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         hostView.addSubview(self)
+        hostView.bringSubviewToFront(self)
         self.layoutIfNeeded()
 
         let feedback = UIImpactFeedbackGenerator(style: .light)
         feedback.impactOccurred()
 
-        // Spring UP directly from the mini-player pill at the bottom
+        // 120 FPS ProMotion CASpringAnimation rising directly from the mini-player pill
         let dy = max(24.0, (self.sourceRect.midY > 0.0 ? self.sourceRect.midY - self.cardFrame.midY : 44.0))
-        self.cardHost.alpha = 0.0
-        self.cardHost.transform = CGAffineTransform(translationX: 0.0, y: dy * 0.55).scaledBy(x: 0.86, y: 0.72)
+        let startT = CATransform3DScale(CATransform3DMakeTranslation(0.0, dy * 0.52, 0.0), 0.88, 0.78, 1.0)
+        let range = self.peakFrameRateRange()
 
-        let animator = UIViewPropertyAnimator(duration: 0.40, dampingRatio: 0.80) {
-            self.dimView.alpha = 1.0
-            self.cardHost.alpha = 1.0
-            self.cardHost.transform = .identity
-        }
-        animator.startAnimation()
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: startT)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.mass = 1.0
+        spring.stiffness = 340.0
+        spring.damping = 28.0
+        spring.initialVelocity = 3.0
+        spring.duration = spring.settlingDuration
+        spring.preferredFrameRateRange = range
+        self.cardHost.layer.transform = CATransform3DIdentity
+        self.cardHost.layer.add(spring, forKey: "ggPopoverIn")
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.0
+        fade.toValue = 1.0
+        fade.duration = 0.16
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fade.preferredFrameRateRange = range
+        self.cardHost.layer.opacity = 1.0
+        self.cardHost.layer.add(fade, forKey: "ggPopoverFadeIn")
+
+        let dimFade = CABasicAnimation(keyPath: "opacity")
+        dimFade.fromValue = 0.0
+        dimFade.toValue = 1.0
+        dimFade.duration = 0.22
+        dimFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        dimFade.preferredFrameRateRange = range
+        self.dimView.layer.opacity = 1.0
+        self.dimView.layer.add(dimFade, forKey: "ggDimIn")
     }
 
     @objc func dismissAnimated() {
@@ -379,23 +426,61 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
             return
         }
         self.isDismissing = true
+        self.isUserInteractionEnabled = false
+
         let dy = max(24.0, (self.sourceRect.midY > 0.0 ? self.sourceRect.midY - self.cardFrame.midY : 44.0))
-        let animator = UIViewPropertyAnimator(duration: 0.24, curve: .easeIn) {
-            self.dimView.alpha = 0.0
-            self.cardHost.alpha = 0.0
-            self.cardHost.transform = CGAffineTransform(translationX: 0.0, y: dy * 0.45).scaledBy(x: 0.88, y: 0.76)
-        }
-        animator.addCompletion { _ in
+        let endT = CATransform3DScale(CATransform3DMakeTranslation(0.0, dy * 0.44, 0.0), 0.90, 0.80, 1.0)
+        let range = self.peakFrameRateRange()
+
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self else {
+                return
+            }
             self.removeFromSuperview()
             self.onDismiss()
         }
-        animator.startAnimation()
+
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: self.cardHost.layer.presentation()?.transform ?? self.cardHost.layer.transform)
+        spring.toValue = NSValue(caTransform3D: endT)
+        spring.mass = 1.0
+        spring.stiffness = 420.0
+        spring.damping = 34.0
+        spring.duration = 0.22
+        spring.preferredFrameRateRange = range
+        self.cardHost.layer.transform = endT
+        self.cardHost.layer.add(spring, forKey: "ggPopoverOut")
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = self.cardHost.layer.presentation()?.opacity ?? 1.0
+        fade.toValue = 0.0
+        fade.duration = 0.18
+        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        fade.preferredFrameRateRange = range
+        self.cardHost.layer.opacity = 0.0
+        self.cardHost.layer.add(fade, forKey: "ggPopoverFadeOut")
+
+        let dimFade = CABasicAnimation(keyPath: "opacity")
+        dimFade.fromValue = self.dimView.layer.presentation()?.opacity ?? 1.0
+        dimFade.toValue = 0.0
+        dimFade.duration = 0.18
+        dimFade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        dimFade.preferredFrameRateRange = range
+        self.dimView.layer.opacity = 0.0
+        self.dimView.layer.add(dimFade, forKey: "ggDimOut")
+
+        CATransaction.commit()
     }
 
     // MARK: - Gestures & Actions
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.view === self.cardHost {
+        if gestureRecognizer === self.cardPanGesture, let pan = gestureRecognizer as? UIPanGestureRecognizer {
+            let loc = pan.location(in: self.cardHost)
+            if self.scrubPanOverlay.frame.contains(loc) || self.volPanOverlay.frame.contains(loc) {
+                return false
+            }
             let v = pan.velocity(in: self.cardHost)
             return v.y > abs(v.x)
         }
@@ -410,10 +495,10 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
             self.cardHost.transform = CGAffineTransform(translationX: 0.0, y: ty)
             self.dimView.alpha = max(0.0, 1.0 - ty / 160.0)
         case .ended, .cancelled:
-            if ty > 48.0 || vy > 320.0 {
+            if ty > 44.0 || vy > 300.0 {
                 self.dismissAnimated()
             } else {
-                UIView.animate(withDuration: 0.32, delay: 0.0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+                UIView.animate(withDuration: 0.30, delay: 0.0, usingSpringWithDamping: 0.84, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
                     self.cardHost.transform = .identity
                     self.dimView.alpha = 1.0
                 })
@@ -440,7 +525,7 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         case .began:
             self.isScrubbing = true
             self.scrubFraction = frac
-            UIView.animate(withDuration: 0.16) {
+            UIView.animate(withDuration: 0.14) {
                 self.setNeedsLayout()
                 self.layoutIfNeeded()
             }
@@ -453,7 +538,7 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
             if self.currentDuration > 0.0 {
                 self.context.sharedContext.mediaManager.playlistControl(.seek(Double(frac) * self.currentDuration), type: .music)
             }
-            UIView.animate(withDuration: 0.18) {
+            UIView.animate(withDuration: 0.16) {
                 self.setNeedsLayout()
                 self.layoutIfNeeded()
             }
@@ -476,7 +561,7 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         case .began:
             self.isDraggingVolume = true
             self.volumeFraction = frac
-            UIView.animate(withDuration: 0.16) {
+            UIView.animate(withDuration: 0.14) {
                 self.setNeedsLayout()
                 self.layoutIfNeeded()
             }
@@ -488,7 +573,7 @@ final class GGMiniPlayerQuickControlsPopover: UIView, UIGestureRecognizerDelegat
         case .ended, .cancelled:
             self.isDraggingVolume = false
             self.applySystemVolume(frac)
-            UIView.animate(withDuration: 0.18) {
+            UIView.animate(withDuration: 0.16) {
                 self.setNeedsLayout()
                 self.layoutIfNeeded()
             }

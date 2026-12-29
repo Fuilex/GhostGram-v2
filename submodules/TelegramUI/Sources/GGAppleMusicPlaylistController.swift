@@ -115,12 +115,16 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
     private let heroFallbackGradient = CAGradientLayer()
     private let heroBottomFade = CAGradientLayer()
 
-    // Avatars (single own avatar OR paired dual avatars for 1-on-1 chat playlist)
+    // Avatars (own avatar with accent ring OR paired dual avatars in accent rings for 1-on-1 chat)
+    private let singleAvatarRing = UIView()
+    private let singleAvatarInnerGap = UIView()
     private let singleAvatarNode = AvatarNode(font: avatarPlaceholderFont(size: 26.0))
     private let dualAvatarHost = UIView()
-    private let dualLeftAvatarWrap = UIView()
+    private let dualLeftAvatarRing = UIView()
+    private let dualLeftAvatarGap = UIView()
     private let dualLeftAvatarNode = AvatarNode(font: avatarPlaceholderFont(size: 22.0))
-    private let dualRightAvatarWrap = UIView()
+    private let dualRightAvatarRing = UIView()
+    private let dualRightAvatarGap = UIView()
     private let dualRightAvatarNode = AvatarNode(font: avatarPlaceholderFont(size: 22.0))
 
     // Liquid Glass Search + Sort bar (shown in own playlist & chat playlists)
@@ -358,19 +362,26 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             if self.isPrivateUserChatPlaylist {
                 self.headerHost.addSubview(self.dualAvatarHost)
 
-                self.dualLeftAvatarWrap.layer.cornerRadius = 35.0
-                self.dualLeftAvatarWrap.layer.borderWidth = 2.5
-                self.dualLeftAvatarWrap.clipsToBounds = true
-                self.dualAvatarHost.addSubview(self.dualLeftAvatarWrap)
-                self.dualLeftAvatarWrap.addSubview(self.dualLeftAvatarNode.view)
+                self.dualLeftAvatarRing.layer.borderWidth = 2.5
+                self.dualLeftAvatarRing.clipsToBounds = true
+                self.dualAvatarHost.addSubview(self.dualLeftAvatarRing)
+                self.dualLeftAvatarGap.clipsToBounds = true
+                self.dualLeftAvatarRing.addSubview(self.dualLeftAvatarGap)
+                self.dualLeftAvatarGap.addSubview(self.dualLeftAvatarNode.view)
 
-                self.dualRightAvatarWrap.layer.cornerRadius = 35.0
-                self.dualRightAvatarWrap.layer.borderWidth = 2.5
-                self.dualRightAvatarWrap.clipsToBounds = true
-                self.dualAvatarHost.addSubview(self.dualRightAvatarWrap)
-                self.dualRightAvatarWrap.addSubview(self.dualRightAvatarNode.view)
+                self.dualRightAvatarRing.layer.borderWidth = 2.5
+                self.dualRightAvatarRing.clipsToBounds = true
+                self.dualAvatarHost.addSubview(self.dualRightAvatarRing)
+                self.dualRightAvatarGap.clipsToBounds = true
+                self.dualRightAvatarRing.addSubview(self.dualRightAvatarGap)
+                self.dualRightAvatarGap.addSubview(self.dualRightAvatarNode.view)
             } else {
-                self.headerHost.addSubview(self.singleAvatarNode.view)
+                self.singleAvatarRing.layer.borderWidth = 2.5
+                self.singleAvatarRing.clipsToBounds = true
+                self.headerHost.addSubview(self.singleAvatarRing)
+                self.singleAvatarInnerGap.clipsToBounds = true
+                self.singleAvatarRing.addSubview(self.singleAvatarInnerGap)
+                self.singleAvatarInnerGap.addSubview(self.singleAvatarNode.view)
             }
         }
 
@@ -999,7 +1010,7 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         }
         let theme = self.presentationData.theme
         let isDark = theme.overallDarkAppearance
-        let bg = isDark ? UIColor(rgb: 0x0B0B0E) : UIColor(rgb: 0xF7F7FA)
+        let bg = isDark ? UIColor.black : UIColor(rgb: 0xF7F7FA)
         let primary = isDark ? UIColor.white : UIColor(rgb: 0x111318)
         let secondary = isDark ? UIColor(white: 1.0, alpha: 0.62) : UIColor(white: 0.0, alpha: 0.54)
         let accent = self.accentColor
@@ -1016,8 +1027,18 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             bg.cgColor
         ]
 
-        self.dualLeftAvatarWrap.layer.borderColor = bg.cgColor
-        self.dualRightAvatarWrap.layer.borderColor = bg.cgColor
+        // Accent rings around own avatar & dual chat avatars
+        self.singleAvatarRing.layer.borderColor = accent.cgColor
+        self.singleAvatarRing.backgroundColor = bg
+        self.singleAvatarInnerGap.backgroundColor = bg
+
+        self.dualLeftAvatarRing.layer.borderColor = accent.cgColor
+        self.dualLeftAvatarRing.backgroundColor = bg
+        self.dualLeftAvatarGap.backgroundColor = bg
+
+        self.dualRightAvatarRing.layer.borderColor = accent.cgColor
+        self.dualRightAvatarRing.backgroundColor = bg
+        self.dualRightAvatarGap.backgroundColor = bg
 
         self.titleLabel.textColor = primary
         self.subtitleLabel.textColor = secondary
@@ -1041,8 +1062,9 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         self.addButton.tintColor = topTint
         self.moreButton.tintColor = topTint
 
-        // Standard native iOS 26 Liquid Glass by default (immune to mod glass overrides)
-        let useModGlass = GGPlaylistSettings.followAppGlassInPlaylist.value
+        // In chat playlists & own playlist: ALWAYS use mod's Liquid Glass settings.
+        // In hero-photo playlists: native iOS 26 Liquid Glass by default unless followAppGlassInPlaylist is enabled.
+        let useModGlass = !self.usesHeroImageLayout || GGPlaylistSettings.followAppGlassInPlaylist.value
         self.topGlassContainer.isHidden = !useModGlass
         for nativeView in [self.backNativeGlass, self.moreNativeGlass] {
             nativeView.isHidden = useModGlass
@@ -1190,24 +1212,44 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
             let avatarTop = searchFrame.maxY + 20.0
             let avatarBottom: CGFloat
             if self.isPrivateUserChatPlaylist {
-                // Two avatars side-by-side with crisp overlap
-                let wrapSide: CGFloat = 70.0
-                let overlap: CGFloat = 14.0
-                let pairW = wrapSide * 2.0 - overlap
-                self.dualAvatarHost.frame = CGRect(x: floor((w - pairW) * 0.5), y: avatarTop, width: pairW, height: wrapSide)
-                self.dualLeftAvatarWrap.frame = CGRect(x: 0.0, y: 0.0, width: wrapSide, height: wrapSide)
-                self.dualRightAvatarWrap.frame = CGRect(x: wrapSide - overlap, y: 0.0, width: wrapSide, height: wrapSide)
-                let innerRect = CGRect(x: 2.0, y: 2.0, width: wrapSide - 4.0, height: wrapSide - 4.0)
-                self.dualLeftAvatarNode.frame = innerRect
-                self.dualLeftAvatarNode.updateSize(size: innerRect.size)
-                self.dualRightAvatarNode.frame = innerRect
-                self.dualRightAvatarNode.updateSize(size: innerRect.size)
+                // Two avatars side-by-side, each framed in a crisp accent-colored ring
+                let ringSide: CGFloat = 76.0
+                let gapSide: CGFloat = 71.0
+                let imgSide: CGFloat = 65.0
+                let spacing: CGFloat = -10.0
+                let pairW = ringSide * 2.0 + spacing
+                self.dualAvatarHost.frame = CGRect(x: floor((w - pairW) * 0.5), y: avatarTop, width: pairW, height: ringSide)
+
+                self.dualLeftAvatarRing.frame = CGRect(x: 0.0, y: 0.0, width: ringSide, height: ringSide)
+                self.dualLeftAvatarRing.layer.cornerRadius = ringSide * 0.5
+                self.dualLeftAvatarGap.frame = CGRect(x: (ringSide - gapSide) * 0.5, y: (ringSide - gapSide) * 0.5, width: gapSide, height: gapSide)
+                self.dualLeftAvatarGap.layer.cornerRadius = gapSide * 0.5
+                let leftImgRect = CGRect(x: (gapSide - imgSide) * 0.5, y: (gapSide - imgSide) * 0.5, width: imgSide, height: imgSide)
+                self.dualLeftAvatarNode.frame = leftImgRect
+                self.dualLeftAvatarNode.updateSize(size: leftImgRect.size)
+
+                self.dualRightAvatarRing.frame = CGRect(x: ringSide + spacing, y: 0.0, width: ringSide, height: ringSide)
+                self.dualRightAvatarRing.layer.cornerRadius = ringSide * 0.5
+                self.dualRightAvatarGap.frame = CGRect(x: (ringSide - gapSide) * 0.5, y: (ringSide - gapSide) * 0.5, width: gapSide, height: gapSide)
+                self.dualRightAvatarGap.layer.cornerRadius = gapSide * 0.5
+                let rightImgRect = CGRect(x: (gapSide - imgSide) * 0.5, y: (gapSide - imgSide) * 0.5, width: imgSide, height: imgSide)
+                self.dualRightAvatarNode.frame = rightImgRect
+                self.dualRightAvatarNode.updateSize(size: rightImgRect.size)
+
                 avatarBottom = self.dualAvatarHost.frame.maxY
             } else {
-                let avatarSide: CGFloat = 72.0
-                self.singleAvatarNode.frame = CGRect(x: floor((w - avatarSide) * 0.5), y: avatarTop, width: avatarSide, height: avatarSide)
-                self.singleAvatarNode.updateSize(size: CGSize(width: avatarSide, height: avatarSide))
-                avatarBottom = self.singleAvatarNode.frame.maxY
+                // Single avatar framed in a crisp accent-colored ring
+                let ringSide: CGFloat = 82.0
+                let gapSide: CGFloat = 77.0
+                let imgSide: CGFloat = 71.0
+                self.singleAvatarRing.frame = CGRect(x: floor((w - ringSide) * 0.5), y: avatarTop, width: ringSide, height: ringSide)
+                self.singleAvatarRing.layer.cornerRadius = ringSide * 0.5
+                self.singleAvatarInnerGap.frame = CGRect(x: (ringSide - gapSide) * 0.5, y: (ringSide - gapSide) * 0.5, width: gapSide, height: gapSide)
+                self.singleAvatarInnerGap.layer.cornerRadius = gapSide * 0.5
+                let imgRect = CGRect(x: (gapSide - imgSide) * 0.5, y: (gapSide - imgSide) * 0.5, width: imgSide, height: imgSide)
+                self.singleAvatarNode.frame = imgRect
+                self.singleAvatarNode.updateSize(size: imgRect.size)
+                avatarBottom = self.singleAvatarRing.frame.maxY
             }
 
             self.titleLabel.frame = CGRect(x: 20.0, y: avatarBottom + 12.0, width: w - 40.0, height: 32.0)
@@ -1311,26 +1353,28 @@ final class GGAppleMusicPlaylistController: ViewController, OverlayAudioPlayerCo
         let vx = recognizer.velocity(in: view).x
         let progress = max(0.0, min(1.0, tx / width))
         switch recognizer.state {
-        case .began:
-            view.layer.cornerCurve = .continuous
-            view.layer.masksToBounds = true
         case .changed:
-            let scale = 1.0 - 0.05 * progress
+            let scale = 1.0 - 0.04 * progress
             view.transform = CGAffineTransform(translationX: tx, y: 0.0).scaledBy(x: scale, y: scale)
-            view.layer.cornerRadius = 38.0 * min(1.0, progress * 2.5)
             view.alpha = max(0.35, 1.0 - progress * 0.65)
         case .ended, .cancelled:
             if tx > width * 0.26 || vx > 420.0 {
                 self.embeddedDismissHandler?(true)
             } else {
-                let springTiming = UISpringTimingParameters(dampingRatio: 0.84, initialVelocity: CGVector(dx: 0.0, dy: 0.0))
-                let anim = UIViewPropertyAnimator(duration: 0.36, timingParameters: springTiming)
-                anim.addAnimations {
-                    view.transform = .identity
-                    view.layer.cornerRadius = 0.0
-                    view.alpha = 1.0
-                }
-                anim.startAnimation()
+                let maxHz = view.window?.screen.maximumFramesPerSecond ?? UIScreen.main.maximumFramesPerSecond
+                let peak = Float(max(60, min(120, maxHz)))
+                let range = CAFrameRateRange(minimum: peak, maximum: peak, preferred: peak)
+                let spring = CASpringAnimation(keyPath: "transform")
+                spring.fromValue = NSValue(caTransform3D: view.layer.transform)
+                spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+                spring.mass = 1.0
+                spring.stiffness = 320.0
+                spring.damping = 28.0
+                spring.duration = spring.settlingDuration
+                spring.preferredFrameRateRange = range
+                view.layer.transform = CATransform3DIdentity
+                view.layer.add(spring, forKey: "ggEdgeBackReset")
+                view.alpha = 1.0
             }
         default:
             break
