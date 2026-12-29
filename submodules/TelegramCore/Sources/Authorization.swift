@@ -38,42 +38,20 @@ func switchToAuthorizedAccount(transaction: AccountManagerModifier<TelegramAccou
     transaction.removeAuth()
 }
 
-private struct Regex {
-    let pattern: String
-    let options: NSRegularExpression.Options!
-
-    private var matcher: NSRegularExpression {
-        return try! NSRegularExpression(pattern: self.pattern, options: self.options)
+private func loginMigrationDatacenter(_ description: String) -> Int32? {
+    for prefix in ["PHONE_MIGRATE_", "USER_MIGRATE_", "NETWORK_MIGRATE_"] where description.hasPrefix(prefix) {
+        if let id = Int32(description.dropFirst(prefix.count)), id > 0 {
+            return id
+        }
     }
-
-    init(_ pattern: String) {
-        self.pattern = pattern
-        self.options = []
-    }
-
-    func match(_ string: String, options: NSRegularExpression.MatchingOptions = []) -> Bool {
-        return self.matcher.numberOfMatches(in: string, options: options, range: NSMakeRange(0, string.utf16.count)) != 0
-    }
+    return nil
 }
 
-private protocol RegularExpressionMatchable {
-    func match(_ regex: Regex) -> Bool
-}
-
-private struct MatchString: RegularExpressionMatchable {
-    private let string: String
-
-    init(_ string: String) {
-        self.string = string
-    }
-
-    func match(_ regex: Regex) -> Bool {
-        return regex.match(self.string)
-    }
-}
-
-private func ~=<T: RegularExpressionMatchable>(pattern: Regex, matchable: T) -> Bool {
-    return matchable.match(pattern)
+private func loginRequestTimeout<T>(_ stage: String, datacenterId: Int32) -> (Signal<T, AuthorizationCodeRequestError>) -> Signal<T, AuthorizationCodeRequestError> {
+    return timeout(20.0, queue: .concurrentDefaultQueue(), alternate: deferred {
+        Logger.shared.log("Authorization", "\(stage) timed out on dc\(datacenterId)")
+        return .fail(.timeout)
+    })
 }
 
 public enum SendAuthorizationCodeResult {
@@ -192,75 +170,65 @@ public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccount
             case sentCode(Api.auth.SentCode)
         }
         
-        let codeAndAccount = account.network.request(sendCode, automaticFloodWait: false)
-        |> map { result -> (SendCodeResult, UnauthorizedAccount) in
-            return (.sentCode(result), account)
-        }
-        |> `catch` { error -> Signal<(SendCodeResult, UnauthorizedAccount), MTRpcError> in
-            switch MatchString(error.errorDescription ?? "") {
-                case Regex("(PHONE_|USER_|NETWORK_)MIGRATE_(\\d+)"):
-                    let range = error.errorDescription.range(of: "MIGRATE_")!
-                    let updatedMasterDatacenterId = Int32(error.errorDescription[range.upperBound ..< error.errorDescription.endIndex])!
-                    let updatedAccount = account.changedMasterDatacenterId(accountManager: accountManager, masterDatacenterId: updatedMasterDatacenterId)
-                    return updatedAccount
-                    |> mapToSignalPromotingError { updatedAccount -> Signal<(SendCodeResult, UnauthorizedAccount), MTRpcError> in
-                        return updatedAccount.network.request(sendCode, automaticFloodWait: false)
-                        |> map { sentCode in
-                            return (.sentCode(sentCode), updatedAccount)
+        // A migration or a password challenge is an answer. Start a fresh deadline for
+        // the next RPC, otherwise verification on the first DC can consume its entire budget.
+        func requestCode(_ account: UnauthorizedAccount, allowMigration: Bool) -> Signal<(SendCodeResult, UnauthorizedAccount), AuthorizationCodeRequestError> {
+            let request = account.network.request(sendCode, automaticFloodWait: false)
+            return dematerialize(signal: request)
+            |> take(1)
+            |> castError(AuthorizationCodeRequestError.self)
+            |> loginRequestTimeout("auth.sendCode", datacenterId: account.masterDatacenterId)
+            |> mapToSignal { event -> Signal<(SendCodeResult, UnauthorizedAccount), AuthorizationCodeRequestError> in
+                switch event {
+                case let .Next(code):
+                    return .single((.sentCode(code), account))
+                case .Completion:
+                    return .fail(.generic(info: nil))
+                case let .Error(error):
+                    let description = error.errorDescription ?? ""
+                    if allowMigration, let id = loginMigrationDatacenter(description) {
+                        return account.changedMasterDatacenterId(accountManager: accountManager, masterDatacenterId: id)
+                        |> castError(AuthorizationCodeRequestError.self)
+                        |> loginRequestTimeout("datacenter migration", datacenterId: id)
+                        |> mapToSignal { updatedAccount in
+                            return requestCode(updatedAccount, allowMigration: false)
                         }
-                        |> `catch` { error -> Signal<(SendCodeResult, UnauthorizedAccount), MTRpcError> in
-                            if error.errorDescription == "SESSION_PASSWORD_NEEDED" {
-                                return updatedAccount.network.request(Api.functions.account.getPassword(), automaticFloodWait: false)
-                                |> mapToSignal { result -> Signal<(SendCodeResult, UnauthorizedAccount), MTRpcError> in
-                                    switch result {
-                                    case let .password(passwordData):
-                                        let hint = passwordData.hint
-                                        return .single((.password(hint: hint), updatedAccount))
-                                    }
-                                }
-                            } else {
-                                return .fail(error)
+                    }
+                    if description.hasPrefix("FLOOD_WAIT") {
+                        return .fail(.limitExceeded)
+                    }
+                    switch description {
+                    case "PHONE_NUMBER_INVALID":
+                        return .fail(.invalidPhoneNumber)
+                    case "PHONE_NUMBER_FLOOD":
+                        return .fail(.phoneLimitExceeded)
+                    case "PHONE_NUMBER_BANNED":
+                        return .fail(.phoneBanned)
+                    case "UPDATE_APP_TO_LOGIN":
+                        return .fail(.appOutdated)
+                    case "SESSION_PASSWORD_NEEDED":
+                        return account.network.request(Api.functions.account.getPassword(), automaticFloodWait: false)
+                        |> mapError { error -> AuthorizationCodeRequestError in
+                            if error.errorDescription.hasPrefix("FLOOD_WAIT") {
+                                return .limitExceeded
+                            }
+                            return .generic(info: (Int(error.errorCode), error.errorDescription))
+                        }
+                        |> loginRequestTimeout("account.getPassword", datacenterId: account.masterDatacenterId)
+                        |> map { result -> (SendCodeResult, UnauthorizedAccount) in
+                            switch result {
+                            case let .password(passwordData):
+                                return (.password(hint: passwordData.hint), account)
                             }
                         }
-                    }
-                case _:
-                    return .fail(error)
-            }
-        }
-        |> `catch` { error -> Signal<(SendCodeResult, UnauthorizedAccount), AuthorizationCodeRequestError> in
-            if error.errorDescription.hasPrefix("FLOOD_WAIT") {
-                return .fail(.limitExceeded)
-            } else if error.errorDescription == "PHONE_NUMBER_INVALID" {
-                return .fail(.invalidPhoneNumber)
-            } else if error.errorDescription == "PHONE_NUMBER_FLOOD" {
-                return .fail(.phoneLimitExceeded)
-            } else if error.errorDescription == "PHONE_NUMBER_BANNED" {
-                return .fail(.phoneBanned)
-            } else if error.errorDescription == "UPDATE_APP_TO_LOGIN" {
-                return .fail(.appOutdated)
-            } else if error.errorDescription == "SESSION_PASSWORD_NEEDED" {
-                return account.network.request(Api.functions.account.getPassword(), automaticFloodWait: false)
-                |> mapError { error -> AuthorizationCodeRequestError in
-                    if error.errorDescription.hasPrefix("FLOOD_WAIT") {
-                        return .limitExceeded
-                    } else {
-                        return .generic(info: (Int(error.errorCode), error.errorDescription))
+                    default:
+                        return .fail(.generic(info: (Int(error.errorCode), description)))
                     }
                 }
-                |> mapToSignal { result -> Signal<(SendCodeResult, UnauthorizedAccount), AuthorizationCodeRequestError> in
-                    switch result {
-                    case let .password(passwordData):
-                        let hint = passwordData.hint
-                        return .single((.password(hint: hint), account))
-                    }
-                }
-            } else {
-                return .fail(.generic(info: (Int(error.errorCode), error.errorDescription)))
             }
         }
-        |> timeout(20.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.timeout))
-        
-        return codeAndAccount
+
+        return requestCode(account, allowMigration: true)
         |> mapToSignal { result, account -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> in
             return account.postbox.transaction { transaction -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> in
                 switch result {
@@ -360,8 +328,8 @@ public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccount
                             }
                         }
                         transaction.setState(UnauthorizedAccountState(isTestingEnvironment: account.testingEnvironment, masterDatacenterId: account.masterDatacenterId, contents: .confirmationCodeEntry(number: phoneNumber, type: parsedType, hash: phoneCodeHash, timeout: codeTimeout, nextType: parsedNextType, syncContacts: syncContacts, previousCodeEntry: previousCodeEntry, usePrevious: false)))
-                    case .sentCodePaymentRequired:
-                        return .never()
+                    case let .sentCodePaymentRequired(payment):
+                        transaction.setState(UnauthorizedAccountState(isTestingEnvironment: account.testingEnvironment, masterDatacenterId: account.masterDatacenterId, contents: .payment(number: phoneNumber, codeHash: payment.phoneCodeHash, storeProduct: payment.storeProduct, premiumDays: payment.premiumDays, supportEmailAddress: payment.supportEmailAddress, supportEmailSubject: payment.supportEmailSubject, syncContacts: syncContacts)))
                     case let .sentCodeSuccess(sentCodeSuccessData):
                         let authorization = sentCodeSuccessData.authorization
                         switch authorization {
@@ -388,7 +356,8 @@ public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccount
                             }
                             |> castError(AuthorizationCodeRequestError.self)
                         case .authorizationSignUpRequired:
-                            return .never()
+                            // No confirmation code is available to start signup from this response.
+                            return .fail(.generic(info: nil))
                         }
                     }
                     return .single(.sentCode(account))

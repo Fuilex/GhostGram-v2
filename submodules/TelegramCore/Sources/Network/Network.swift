@@ -695,13 +695,8 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                 let externalRequestVerificationStream = arguments.externalRequestVerificationStream
                 context.setExternalRequestVerification({ nonce in
                     return MTSignal(generator: { subscriber in
-                        let disposable = (externalRequestVerificationStream
-                        |> map { dict -> String? in
-                            return dict[nonce]
-                        }
-                        |> filter { $0 != nil }
-                        |> take(1)
-                        |> timeout(15.0, queue: .mainQueue(), alternate: .single("APNS_PUSH_TIMEOUT"))).start(next: { secret in
+                        let secrets = externalRequestVerificationStream |> map { $0[nonce] }
+                        let disposable = requestVerificationResult(secrets, fallback: "APNS_PUSH_TIMEOUT").start(next: { secret in
                             subscriber?.putNext(secret)
                             subscriber?.putCompletion()
                         })
@@ -714,10 +709,8 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                 let externalRecaptchaRequestVerification = arguments.externalRecaptchaRequestVerification
                 context.setExternalRecaptchaRequestVerification({ method, siteKey in
                     return MTSignal(generator: { subscriber in
-                        let disposable = (externalRecaptchaRequestVerification(method, siteKey)
-                        |> filter { $0 != nil }
-                        |> take(1)
-                        |> timeout(15.0, queue: .mainQueue(), alternate: .single("RECAPTCHA_TIMEOUT"))).start(next: { token in
+                        let tokens = externalRecaptchaRequestVerification(method, siteKey)
+                        let disposable = requestVerificationResult(tokens, fallback: "RECAPTCHA_TIMEOUT").start(next: { token in
                             subscriber?.putNext(token)
                             subscriber?.putCompletion()
                         })
