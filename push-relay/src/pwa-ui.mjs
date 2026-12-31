@@ -1,21 +1,25 @@
-// Self-contained GhostGram Push PWA (Apple Liquid Glass + OLED Black UI, manifest, Service Worker,
-// and deep-link launcher) served directly from push-relay with zero external dependencies.
+// Self-contained GhostGram Push PWA (Apple Liquid Glass + OLED Black UI, multi-icon picker with
+// live iOS notification preview, manifest, Service Worker, and deep-link launcher).
+import { DEFAULT_ICON_ID, PWA_ICON_LIST, resolveIconId } from './pwa-icon.mjs';
 
-export function renderManifest() {
+export function renderManifest(rawIconId) {
+  const iconId = resolveIconId(rawIconId);
+  const iconUrl = `/icon/${iconId}.png`;
   return JSON.stringify(
     {
       name: 'GhostGram',
       short_name: 'GhostGram',
       description: 'GhostGram v2 Push Notifications',
-      start_url: '/',
+      start_url: `/?icon=${iconId}`,
       scope: '/',
       display: 'standalone',
       orientation: 'portrait',
       background_color: '#000000',
       theme_color: '#000000',
       icons: [
-        { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-        { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: iconUrl, sizes: '180x180', type: 'image/png', purpose: 'any' },
+        { src: iconUrl, sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'any' },
       ],
     },
     null,
@@ -39,7 +43,7 @@ self.addEventListener('push', (event) => {
     body: 'Новое сообщение',
     deepLink: 'tg://',
     muted: false,
-    tag: 'ghostgram-msg',
+    icon: '/icon/${DEFAULT_ICON_ID}.png',
   };
 
   if (event.data) {
@@ -57,10 +61,11 @@ self.addEventListener('push', (event) => {
   }
 
   const title = payload.subtitle ? payload.title + ' (' + payload.subtitle + ')' : (payload.title || 'GhostGram');
+  const iconPath = payload.icon || '/icon/${DEFAULT_ICON_ID}.png';
   const options = {
     body: payload.body || 'Новое сообщение',
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    icon: iconPath,
+    badge: iconPath,
     silent: Boolean(payload.muted),
     data: {
       deepLink: payload.deepLink || 'tg://',
@@ -122,8 +127,9 @@ export function sanitizeTelegramDeepLink(raw) {
   return 'tg://';
 }
 
-export function renderOpenRedirectHtml(rawDeepLink) {
+export function renderOpenRedirectHtml(rawDeepLink, rawIconId) {
   const deepLink = sanitizeTelegramDeepLink(rawDeepLink);
+  const iconId = resolveIconId(rawIconId);
   const safeHref = escapeHtml(deepLink);
   const safeJson = JSON.stringify(deepLink);
   return `<!doctype html>
@@ -169,7 +175,7 @@ export function renderOpenRedirectHtml(rawDeepLink) {
 </head>
 <body>
   <div class="card">
-    <img class="icon" src="/icon-180.png" alt="GhostGram">
+    <img class="icon" src="/icon/${iconId}.png" alt="GhostGram">
     <h1>GhostGram</h1>
     <p id="sub">Открываем чат в GhostGram...</p>
     <a class="btn" id="openBtn" href="${safeHref}">Открыть GhostGram</a>
@@ -190,7 +196,9 @@ export function renderOpenRedirectHtml(rawDeepLink) {
 </html>`;
 }
 
-export function renderPwaHtml() {
+export function renderPwaHtml(rawIconId) {
+  const initialIcon = resolveIconId(rawIconId);
+  const iconsJson = JSON.stringify(PWA_ICON_LIST);
   return `<!doctype html>
 <html lang="ru">
 <head>
@@ -200,9 +208,9 @@ export function renderPwaHtml() {
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="GhostGram">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="icon" type="image/png" href="/icon-192.png">
+  <link id="manifestLink" rel="manifest" href="/manifest.webmanifest?icon=${initialIcon}">
+  <link id="appleIconLink" rel="apple-touch-icon" href="/icon/${initialIcon}.png">
+  <link id="favIconLink" rel="icon" type="image/png" href="/icon/${initialIcon}.png">
   <title>GhostGram Push</title>
   <style>
     :root {
@@ -221,7 +229,7 @@ export function renderPwaHtml() {
       margin: 0; padding: 0;
       min-height: 100dvh;
       background:
-        radial-gradient(60% 35% at 50% 0%, rgba(255,255,255,0.08), transparent 70%),
+        radial-gradient(65% 32% at 50% 0%, rgba(255,255,255,0.09), transparent 72%),
         var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
@@ -234,7 +242,7 @@ export function renderPwaHtml() {
     }
     .hero {
       text-align: center;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .app-icon {
       width: 76px; height: 76px;
@@ -242,6 +250,7 @@ export function renderPwaHtml() {
       border: 1px solid rgba(255,255,255,0.18);
       box-shadow: 0 14px 40px rgba(0,0,0,0.65);
       margin-bottom: 14px;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .title {
       font-size: 26px; font-weight: 700; letter-spacing: -0.4px;
@@ -281,6 +290,80 @@ export function renderPwaHtml() {
       font-size: 14px; color: var(--muted); margin: 0 0 12px; line-height: 1.45;
     }
     .card p:last-child { margin-bottom: 0; }
+
+    /* Live iOS notification banner preview */
+    .ios-banner {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 14px;
+      border-radius: 20px;
+      background: rgba(44, 44, 46, 0.78);
+      border: 1px solid rgba(255,255,255,0.16);
+      box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+      margin-bottom: 14px;
+    }
+    .ios-banner img {
+      width: 40px; height: 40px; border-radius: 10px;
+      flex: 0 0 40px;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .ios-banner-body { flex: 1; min-width: 0; }
+    .ios-banner-top {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+      margin-bottom: 2px;
+    }
+    .ios-banner-name { font-size: 14px; font-weight: 600; color: #fff; }
+    .ios-banner-time { font-size: 12px; color: rgba(255,255,255,0.52); }
+    .ios-banner-msg {
+      font-size: 13.5px; color: rgba(255,255,255,0.88);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Icon picker grid */
+    .icon-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .icon-tile {
+      display: flex; flex-direction: column; align-items: center; gap: 5px;
+      background: none; border: 0; padding: 0; cursor: pointer; color: var(--muted);
+    }
+    .icon-thumb-wrap {
+      position: relative;
+      width: 56px; height: 56px;
+      border-radius: 15px;
+      padding: 2px;
+      border: 2px solid transparent;
+      transition: transform 0.16s ease, border-color 0.18s ease;
+    }
+    .icon-tile:active .icon-thumb-wrap { transform: scale(0.92); }
+    .icon-tile.active .icon-thumb-wrap {
+      border-color: #ffffff;
+      box-shadow: 0 0 0 3px rgba(255,255,255,0.14);
+    }
+    .icon-thumb-wrap img {
+      width: 100%; height: 100%; border-radius: 12px; display: block;
+    }
+    .icon-check {
+      position: absolute; right: -4px; bottom: -4px;
+      width: 18px; height: 18px; border-radius: 50%;
+      background: #ffffff; color: #000000;
+      font-size: 11px; font-weight: 800;
+      display: none; align-items: center; justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    }
+    .icon-tile.active .icon-check { display: flex; }
+    .icon-label {
+      font-size: 10.5px; font-weight: 500;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 64px;
+    }
+    .icon-tile.active .icon-label { color: #ffffff; }
+    .hint {
+      font-size: 12px; color: rgba(255,255,255,0.48); line-height: 1.4;
+      margin: 4px 0 0;
+    }
+
     .steps {
       list-style: none; padding: 0; margin: 0;
       display: flex; flex-direction: column; gap: 10px;
@@ -353,7 +436,7 @@ export function renderPwaHtml() {
 <body>
   <div class="wrap">
     <div class="hero">
-      <img class="app-icon" src="/icon-180.png" alt="GhostGram">
+      <img class="app-icon" id="heroIcon" src="/icon/${initialIcon}.png" alt="GhostGram">
       <h1 class="title">GhostGram Push</h1>
       <p class="subtitle" id="heroSub">Мгновенные Web Push уведомления для GhostGram v2 с 0% расхода батареи</p>
       <div class="pill">
@@ -362,19 +445,35 @@ export function renderPwaHtml() {
       </div>
     </div>
 
+    <div class="card">
+      <h2 id="iconTitle">Иконка уведомления</h2>
+      <div class="ios-banner">
+        <img id="previewIcon" src="/icon/${initialIcon}.png" alt="Icon">
+        <div class="ios-banner-body">
+          <div class="ios-banner-top">
+            <span class="ios-banner-name">Fuilex</span>
+            <span class="ios-banner-time" id="previewTime">сейчас</span>
+          </div>
+          <div class="ios-banner-msg" id="previewMsg">Привет! Уведомления GhostGram Push готовы</div>
+        </div>
+      </div>
+      <div class="icon-grid" id="iconGrid"></div>
+      <p class="hint" id="iconHint">На iOS иконка пуша берется с иконки на экране «Домой». Выбери нужную иконку до нажатия «На экран Домой».</p>
+    </div>
+
     <div class="card hidden" id="installCard">
       <h2 id="installTitle">Добавь на экран «Домой»</h2>
       <p id="installDesc">iOS разрешает Web Push только для приложений, добавленных на главный экран через Safari.</p>
       <ol class="steps">
-        <li><span class="num">1</span><span id="step1">Нажми кнопку <b>Поделиться</b> внизу экрана Safari</span></li>
-        <li><span class="num">2</span><span id="step2">Выбери <b>На экран «Домой»</b> и нажми <b>Добавить</b></span></li>
+        <li><span class="num">1</span><span id="step1">Выбери выше нужную иконку GhostGram</span></li>
+        <li><span class="num">2</span><span id="step2">Нажми <b>Поделиться</b> внизу Safari -> <b>На экран «Домой»</b></span></li>
         <li><span class="num">3</span><span id="step3">Открой иконку <b>GhostGram</b> с рабочего стола и включи уведомления</span></li>
       </ol>
     </div>
 
     <div class="card" id="actionCard">
       <h2 id="actionTitle">Подключение уведомлений</h2>
-      <p id="actionDesc">Один раз разреши уведомления, чтобы получить личный ключ для GhostGram v2.</p>
+      <p id="actionDesc">Один раз разреши уведомления, чтобы получить личный URL для GhostGram v2.</p>
       <button class="btn btn-primary" id="enableBtn">Включить уведомления</button>
       <div class="btn-row hidden" id="connectedBtns">
         <button class="btn btn-primary" id="copyUrlBtn">Скопировать URL</button>
@@ -390,7 +489,7 @@ export function renderPwaHtml() {
       <div class="code-box" id="pwaUrlBox"></div>
       <ol class="steps" style="margin-top: 12px;">
         <li><span class="num">1</span><span id="gStep1">Открой в GhostGram: <b>Настройки -> Ghostgram -> Еще -> Уведомления (Sideload)</b></span></li>
-        <li><span class="num">2</span><span id="gStep2">Включи <b>Web Push релей</b>, вставь <b>URL релея</b> выше</span></li>
+        <li><span class="num">2</span><span id="gStep2">Включи <b>Web Push релей</b> и вставь <b>URL релея</b> выше</span></li>
         <li><span class="num">3</span><span id="gStep3">Выбери <b>GhostGram PWA</b> (или <b>Webhook</b> на билде 21) и вставь <b>URL цели</b></span></li>
         <li><span class="num">4</span><span id="gStep4">Нажми <b>Синхронизировать и зарегистрировать</b></span></li>
       </ol>
@@ -402,6 +501,9 @@ export function renderPwaHtml() {
 
   <script>
     (function () {
+      const ICONS = ${iconsJson};
+      let selectedIcon = ${JSON.stringify(initialIcon)};
+
       const isRu = /^(ru|uk|be)/i.test(navigator.language || 'ru');
       const T = isRu ? {
         heroSub: 'Мгновенные Web Push уведомления для GhostGram v2 с 0% расхода батареи',
@@ -412,6 +514,7 @@ export function renderPwaHtml() {
         enable: 'Включить уведомления',
         enabling: 'Подключение...',
         copied: 'Скопировано в буфер обмена',
+        iconSaved: 'Иконка выбрана',
         testSent: 'Тестовый пуш отправлен',
         testFail: 'Не удалось отправить тест',
         subFail: 'Ошибка подписки: ',
@@ -425,6 +528,7 @@ export function renderPwaHtml() {
         enable: 'Enable Notifications',
         enabling: 'Connecting...',
         copied: 'Copied to clipboard',
+        iconSaved: 'Icon selected',
         testSent: 'Test notification sent',
         testFail: 'Failed to send test push',
         subFail: 'Subscription error: ',
@@ -433,10 +537,14 @@ export function renderPwaHtml() {
 
       if (!isRu) {
         document.getElementById('heroSub').textContent = T.heroSub;
+        document.getElementById('iconTitle').textContent = 'Notification Icon';
+        document.getElementById('previewTime').textContent = 'now';
+        document.getElementById('previewMsg').textContent = 'Hey! GhostGram Push notifications are ready';
+        document.getElementById('iconHint').textContent = 'On iOS the push icon comes from the Home Screen icon. Pick your icon before tapping Add to Home Screen.';
         document.getElementById('installTitle').textContent = 'Add to Home Screen';
         document.getElementById('installDesc').textContent = 'iOS only enables Web Push for web apps installed on your Home Screen via Safari.';
-        document.getElementById('step1').innerHTML = 'Tap the <b>Share</b> button at the bottom of Safari';
-        document.getElementById('step2').innerHTML = 'Choose <b>Add to Home Screen</b> and tap <b>Add</b>';
+        document.getElementById('step1').innerHTML = 'Pick your preferred GhostGram icon above';
+        document.getElementById('step2').innerHTML = 'Tap <b>Share</b> in Safari -> <b>Add to Home Screen</b>';
         document.getElementById('step3').innerHTML = 'Open the <b>GhostGram</b> icon from your Home Screen and enable notifications';
         document.getElementById('actionTitle').textContent = 'Notification Setup';
         document.getElementById('actionDesc').textContent = 'Allow notifications once to generate your personal push URL for GhostGram v2.';
@@ -453,6 +561,9 @@ export function renderPwaHtml() {
         document.getElementById('rebindBtn').textContent = 'Re-subscribe device';
       }
 
+      const heroIcon = document.getElementById('heroIcon');
+      const previewIcon = document.getElementById('previewIcon');
+      const iconGrid = document.getElementById('iconGrid');
       const statusDot = document.getElementById('statusDot');
       const statusText = document.getElementById('statusText');
       const installCard = document.getElementById('installCard');
@@ -468,12 +579,60 @@ export function renderPwaHtml() {
         toastEl.textContent = msg;
         toastEl.classList.add('show');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
       }
 
       function setStatus(state, text) {
         statusDot.className = 'dot' + (state === 'on' ? ' on' : state === 'err' ? ' err' : '');
         statusText.textContent = text;
+      }
+
+      function applyIcon(iconId, announce) {
+        selectedIcon = iconId;
+        localStorage.setItem('gg_pwa_icon', iconId);
+        const src = '/icon/' + iconId + '.png';
+        heroIcon.src = src;
+        previewIcon.src = src;
+        document.getElementById('appleIconLink').setAttribute('href', src);
+        document.getElementById('favIconLink').setAttribute('href', src);
+        document.getElementById('manifestLink').setAttribute('href', '/manifest.webmanifest?icon=' + encodeURIComponent(iconId));
+        try {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.set('icon', iconId);
+          window.history.replaceState({}, '', nextUrl.toString());
+        } catch {}
+
+        for (const el of iconGrid.querySelectorAll('.icon-tile')) {
+          el.classList.toggle('active', el.dataset.icon === iconId);
+        }
+
+        const pwaKey = localStorage.getItem('gg_pwa_key');
+        if (pwaKey) {
+          fetch('/pwa/icon', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pwaKey, iconId }),
+          }).catch(() => {});
+        }
+        if (announce) showToast(T.iconSaved);
+      }
+
+      function buildIconGrid() {
+        iconGrid.innerHTML = '';
+        for (const item of ICONS) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'icon-tile' + (item.id === selectedIcon ? ' active' : '');
+          btn.dataset.icon = item.id;
+          btn.innerHTML =
+            '<div class="icon-thumb-wrap">' +
+              '<img src="/icon/' + item.id + '.png" alt="' + item.label + '">' +
+              '<span class="icon-check">&#10003;</span>' +
+            '</div>' +
+            '<span class="icon-label">' + item.label + '</span>';
+          btn.addEventListener('click', () => applyIcon(item.id, true));
+          iconGrid.appendChild(btn);
+        }
       }
 
       function urlBase64ToUint8Array(base64String) {
@@ -544,6 +703,7 @@ export function renderPwaHtml() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               pwaKey: existingKey,
+              iconId: selectedIcon,
               subscription: sub.toJSON(),
             }),
           });
@@ -593,8 +753,15 @@ export function renderPwaHtml() {
         }
       });
 
-      // Initial state check
       (async function init() {
+        const urlIcon = new URLSearchParams(window.location.search).get('icon');
+        const savedIcon = localStorage.getItem('gg_pwa_icon');
+        if (!urlIcon && savedIcon && ICONS.some(i => i.id === savedIcon)) {
+          selectedIcon = savedIcon;
+        }
+        buildIconGrid();
+        applyIcon(selectedIcon, false);
+
         if (isIOS && !isStandalone) {
           installCard.classList.remove('hidden');
           setStatus('off', T.statusNeedInstall);
@@ -614,7 +781,6 @@ export function renderPwaHtml() {
         const savedUrl = localStorage.getItem('gg_pwa_url');
         if (Notification.permission === 'granted' && savedKey && savedUrl) {
           renderConnected(savedKey, savedUrl);
-          // Silently ensure SW is registered and up to date
           navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
         } else {
           setStatus('off', T.statusOff);

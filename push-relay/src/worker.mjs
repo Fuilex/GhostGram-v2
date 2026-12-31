@@ -8,7 +8,7 @@ import {
   renderServiceWorker,
   renderOpenRedirectHtml,
 } from './pwa-ui.mjs';
-import { ICON_180_B64, ICON_192_B64, ICON_512_B64, decodeBase64Bytes } from './pwa-icon.mjs';
+import { DEFAULT_ICON_ID, getIconBytes, resolveIconId } from './pwa-icon.mjs';
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -17,8 +17,8 @@ function jsonResponse(data, status = 200) {
   });
 }
 
-function pngResponse(b64) {
-  return new Response(decodeBase64Bytes(b64), {
+function pngResponse(iconId) {
+  return new Response(getIconBytes(iconId), {
     status: 200,
     headers: {
       'Content-Type': 'image/png',
@@ -64,7 +64,8 @@ export async function handleRelayRequest(
   }
 
   if (request.method === 'GET' && path === '/') {
-    return new Response(renderPwaHtml(), {
+    const iconId = resolveIconId(url.searchParams.get('icon'));
+    return new Response(renderPwaHtml(iconId), {
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -74,7 +75,8 @@ export async function handleRelayRequest(
   }
 
   if (request.method === 'GET' && path === '/manifest.webmanifest') {
-    return new Response(renderManifest(), {
+    const iconId = resolveIconId(url.searchParams.get('icon'));
+    return new Response(renderManifest(iconId), {
       status: 200,
       headers: {
         'Content-Type': 'application/manifest+json; charset=utf-8',
@@ -94,19 +96,19 @@ export async function handleRelayRequest(
     });
   }
 
-  if (request.method === 'GET' && (path === '/apple-touch-icon.png' || path === '/icon-180.png')) {
-    return pngResponse(ICON_180_B64);
+  if (request.method === 'GET' && path.startsWith('/icon/') && path.endsWith('.png')) {
+    const iconId = path.slice('/icon/'.length, -'.png'.length);
+    return pngResponse(iconId);
   }
-  if (request.method === 'GET' && path === '/icon-192.png') {
-    return pngResponse(ICON_192_B64);
-  }
-  if (request.method === 'GET' && path === '/icon-512.png') {
-    return pngResponse(ICON_512_B64);
+  if (request.method === 'GET' && (path === '/apple-touch-icon.png' || path === '/icon-180.png' || path === '/icon-192.png' || path === '/icon-512.png')) {
+    const iconId = resolveIconId(url.searchParams.get('icon') || DEFAULT_ICON_ID);
+    return pngResponse(iconId);
   }
 
   if (request.method === 'GET' && path === '/open') {
     const target = url.searchParams.get('to') || 'tg://';
-    return new Response(renderOpenRedirectHtml(target), {
+    const iconId = resolveIconId(url.searchParams.get('icon'));
+    return new Response(renderOpenRedirectHtml(target, iconId), {
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -134,11 +136,13 @@ export async function handleRelayRequest(
     }
     const requestedKey = String(body.pwaKey || '').trim();
     const pwaKey = /^[a-zA-Z0-9_-]{8,128}$/.test(requestedKey) ? requestedKey : generatePwaKey();
+    const iconId = resolveIconId(body.iconId);
 
     await store.put(
       `pwa:${pwaKey}`,
       JSON.stringify({
         pwaKey,
+        iconId,
         subscription: {
           endpoint: String(sub.endpoint),
           keys: {
@@ -151,7 +155,29 @@ export async function handleRelayRequest(
     );
 
     const pwaUrl = `${url.origin}/pwa/send/${pwaKey}`;
-    return jsonResponse({ ok: true, pwaKey, pwaUrl });
+    return jsonResponse({ ok: true, pwaKey, pwaUrl, iconId });
+  }
+
+  if (request.method === 'POST' && path === '/pwa/icon') {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ ok: false, error: 'Invalid JSON' }, 400);
+    }
+    const pwaKey = String(body?.pwaKey || '').trim();
+    if (!/^[a-zA-Z0-9_-]{8,128}$/.test(pwaKey)) {
+      return jsonResponse({ ok: false, error: 'Invalid pwaKey' }, 400);
+    }
+    const raw = await store.get(`pwa:${pwaKey}`);
+    if (!raw) {
+      return jsonResponse({ ok: false, error: 'Subscription not found' }, 404);
+    }
+    const record = JSON.parse(raw);
+    record.iconId = resolveIconId(body.iconId);
+    record.updatedAt = Date.now();
+    await store.put(`pwa:${pwaKey}`, JSON.stringify(record));
+    return jsonResponse({ ok: true, iconId: record.iconId });
   }
 
   if (request.method === 'POST' && path === '/pwa/test') {

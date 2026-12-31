@@ -1,5 +1,6 @@
 // Delivers parsed notifications to GhostGram Push PWA (Web Push + VAPID), Bark, ntfy, or a custom webhook.
 import { getOrCreateVapidKeys, sendWebPushToSubscription } from './vapid.mjs';
+import { resolveIconId } from './pwa-icon.mjs';
 
 export function extractPwaKey(targetEndpoint) {
   const trimmed = String(targetEndpoint || '').trim().replace(/\/+$/, '');
@@ -61,6 +62,7 @@ export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEn
     throw err;
   }
   const record = JSON.parse(raw);
+  const iconId = resolveIconId(record.iconId);
   const vapidKeys = await getOrCreateVapidKeys(store, vapidEnv);
   await sendWebPushToSubscription(
     record.subscription,
@@ -70,6 +72,7 @@ export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEn
       body: notification.body || 'Новое сообщение',
       deepLink: notification.deepLink || 'tg://',
       muted: Boolean(notification.muted),
+      icon: `/icon/${iconId}.png`,
     },
     vapidKeys,
     fetchImpl,
