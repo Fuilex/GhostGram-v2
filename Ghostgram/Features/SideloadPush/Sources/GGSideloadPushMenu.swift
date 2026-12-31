@@ -220,7 +220,10 @@ enum GGSideloadPushMenu {
                     limit: 128
                 )
             }),
-            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value },
+            isVisible: { _ in
+                GGSideloadPushSettings.webPushEnabled.value
+                    && GGSideloadPushSettings.deliveryTarget.value != GGSideloadDeliveryTarget.pwa.rawValue
+            },
             label: { _ in
                 GGSideloadPushSettings.relaySecret.value.isEmpty ? GGStrings.SideloadPush.Menu.notSet : "••••••"
             }
@@ -288,7 +291,10 @@ enum GGSideloadPushMenu {
                     limit: 256
                 )
             }),
-            isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value },
+            isVisible: { _ in
+                GGSideloadPushSettings.webPushEnabled.value
+                    && GGSideloadPushSettings.deliveryTarget.value != GGSideloadDeliveryTarget.pwa.rawValue
+            },
             label: { _ in
                 GGSideloadPushSettings.targetToken.value.isEmpty ? GGStrings.SideloadPush.Menu.notSet : "••••••"
             }

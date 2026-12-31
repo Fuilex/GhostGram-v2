@@ -409,7 +409,20 @@ test('Security: blocks SSRF, channel hijack, PWA takeover, and seals privateKey 
   );
   assert.equal(hijackRes.status, 403);
 
-  // 5. Encrypted-at-rest channel still decrypts incoming Telegram Web Push end-to-end
+  // 5. PWA preferences (/pwa/prefs) control sound and groupByChat cleanly
+  const prefsRes = await handleRelayRequest(
+    new Request('https://push.ghostgram.test/pwa/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pwaKey, manageToken, sound: false, groupByChat: true }),
+    }),
+    { store, kvEncKey }
+  );
+  assert.equal(prefsRes.status, 200);
+  const prefsData = await prefsRes.json();
+  assert.deepEqual(prefsData.prefs, { sound: false, groupByChat: true });
+
+  // 6. Encrypted-at-rest channel still decrypts incoming Telegram Web Push end-to-end with prefs applied
   const tgPayload = JSON.stringify({
     data: { title: 'EncryptedTest', description: 'Secret OK', custom: { from_id: '555' } },
   });
@@ -435,4 +448,7 @@ test('Security: blocks SSRF, channel hijack, PWA takeover, and seals privateKey 
   const decryptedAtSafari = JSON.parse(await decryptWebPushRequest(sent[0].body, sent[0].headers, safariSub));
   assert.equal(decryptedAtSafari.title, 'EncryptedTest');
   assert.equal(decryptedAtSafari.body, 'Secret OK');
+  assert.equal(decryptedAtSafari.muted, true);
+  assert.equal(decryptedAtSafari.groupByChat, true);
+  assert.equal(decryptedAtSafari.chatKey, 'user:555');
 });

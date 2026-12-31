@@ -67,6 +67,10 @@ export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEn
   const record = JSON.parse(raw);
   assertAllowedWebPushEndpoint(record.subscription?.endpoint);
   const iconId = resolveIconId(record.iconId);
+  const prefs = record.prefs || {};
+  const soundEnabled = prefs.sound !== false;
+  const groupByChat = Boolean(prefs.groupByChat);
+  const isSilent = Boolean(notification.muted) || !soundEnabled;
   await sendWebPushToSubscription(
     record.subscription,
     {
@@ -74,14 +78,16 @@ export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEn
       subtitle: clampText(notification.subtitle || '', 120),
       body: clampText(notification.body || 'Новое сообщение', 500),
       deepLink: notification.deepLink || 'ghostgramv2://',
-      muted: Boolean(notification.muted),
+      chatKey: notification.chatKey || '',
+      groupByChat,
+      muted: isSilent,
       icon: `/icon/${iconId}.png`,
     },
     vapidKeys,
     fetchImpl,
     {
       subject: vapidSubject,
-      muted: Boolean(notification.muted),
+      muted: isSilent,
     }
   );
   return { ok: true, provider: 'pwa' };

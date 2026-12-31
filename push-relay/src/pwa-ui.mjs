@@ -1,5 +1,6 @@
 // Self-contained GhostGram Push PWA (Apple Liquid Glass + OLED Black UI, multi-icon picker with
-// live iOS notification preview, manifest, Service Worker, and deep-link launcher).
+// live iOS notification preview, 1-tap GhostGram pairing, per-chat grouping & sound toggles,
+// manifest, Service Worker, and instant deep-link launcher).
 import { DEFAULT_ICON_ID, PWA_ICON_LIST, resolveIconId } from './pwa-icon.mjs';
 
 export function renderManifest(rawIconId) {
@@ -40,6 +41,8 @@ self.addEventListener('push', (event) => {
     title: 'GhostGram',
     body: 'Новое сообщение',
     deepLink: 'ghostgramv2://',
+    chatKey: '',
+    groupByChat: false,
     muted: false,
     icon: '/icon/${DEFAULT_ICON_ID}.png',
   };
@@ -67,8 +70,13 @@ self.addEventListener('push', (event) => {
     silent: Boolean(payload.muted),
     data: {
       deepLink: payload.deepLink || 'ghostgramv2://',
+      chatKey: payload.chatKey || '',
     },
   };
+  if (payload.groupByChat && payload.chatKey) {
+    options.tag = 'gg-' + payload.chatKey;
+    options.renotify = !payload.muted;
+  }
 
   event.waitUntil(
     self.registration.showNotification(title, options).then(() => {
@@ -81,7 +89,9 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const deepLink = (event.notification.data && event.notification.data.deepLink) || 'ghostgramv2://';
+  const data = event.notification.data || {};
+  const deepLink = data.deepLink || 'ghostgramv2://';
+  const chatKey = data.chatKey || '';
   const openUrl = '/open?to=' + encodeURIComponent(deepLink);
 
   event.waitUntil(
@@ -93,8 +103,10 @@ self.addEventListener('notificationclick', (event) => {
       try {
         const list = await self.registration.getNotifications();
         for (const n of list) {
-          const nLink = n.data && n.data.deepLink;
-          if (!deepLink || deepLink === 'ghostgramv2://' || nLink === deepLink) {
+          const nd = n.data || {};
+          const sameChat = chatKey && nd.chatKey === chatKey;
+          const sameLink = deepLink && deepLink !== 'ghostgramv2://' && nd.deepLink === deepLink;
+          if (sameChat || sameLink) {
             n.close();
           }
         }
@@ -229,7 +241,6 @@ export function renderPwaHtml(rawIconId) {
       --muted: rgba(255, 255, 255, 0.62);
       --green: #30d158;
       --red: #ff453a;
-      --blue: #0a84ff;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -356,6 +367,36 @@ export function renderPwaHtml(rawIconId) {
       margin: 4px 0 0;
     }
 
+    /* Native iOS switches */
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .toggle-row:last-of-type { border-bottom: 0; padding-bottom: 2px; }
+    .toggle-title { font-size: 14.5px; font-weight: 500; color: #fff; }
+    .toggle-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .switch {
+      position: relative; width: 48px; height: 28px; flex: 0 0 48px;
+      display: inline-block;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background: rgba(255,255,255,0.18);
+      border-radius: 999px;
+      transition: background 0.2s ease;
+    }
+    .slider:before {
+      content: ""; position: absolute; left: 3px; top: 3px;
+      width: 22px; height: 22px; border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.35);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .switch input:checked + .slider { background: var(--green); }
+    .switch input:checked + .slider:before { transform: translateX(20px); }
+
     .steps {
       list-style: none; padding: 0; margin: 0;
       display: flex; flex-direction: column; gap: 10px;
@@ -373,9 +414,10 @@ export function renderPwaHtml(rawIconId) {
     .btn {
       width: 100%; border: 0; cursor: pointer;
       padding: 14px 16px; border-radius: 16px;
-      font-size: 16px; font-weight: 600;
+      font-size: 15.5px; font-weight: 600;
       transition: transform 0.14s ease, opacity 0.14s ease;
       display: flex; align-items: center; justify-content: center; gap: 8px;
+      text-decoration: none;
     }
     .btn:active { transform: scale(0.975); opacity: 0.85; }
     .btn:disabled { opacity: 0.45; cursor: default; transform: none; }
@@ -397,14 +439,22 @@ export function renderPwaHtml(rawIconId) {
       font-size: 12px;
       color: rgba(255, 255, 255, 0.92);
       word-break: break-all;
-      user-select: all;
-      -webkit-user-select: all;
+      cursor: pointer;
       margin-bottom: 10px;
+      transition: border-color 0.15s ease;
     }
+    .code-box:active { border-color: rgba(255,255,255,0.45); }
     .label {
       font-size: 12px; font-weight: 600; text-transform: uppercase;
       letter-spacing: 0.4px; color: var(--muted); margin-bottom: 6px;
     }
+    details summary {
+      cursor: pointer; font-size: 14px; font-weight: 600;
+      color: rgba(255,255,255,0.85); list-style: none;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    details summary::-webkit-details-marker { display: none; }
+    details[open] summary { margin-bottom: 12px; }
     .toast {
       position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 16px) + 22px);
       transform: translateX(-50%) translateY(20px);
@@ -421,7 +471,7 @@ export function renderPwaHtml(rawIconId) {
     .hidden { display: none !important; }
     .muted-link {
       background: none; border: 0; color: var(--muted);
-      font-size: 13px; padding: 8px; width: 100%; margin-top: 4px; cursor: pointer;
+      font-size: 13px; padding: 8px; width: 100%; margin-top: 6px; cursor: pointer;
     }
   </style>
 </head>
@@ -461,27 +511,56 @@ export function renderPwaHtml(rawIconId) {
 
     <div class="card" id="actionCard">
       <h2 id="actionTitle">Подключение уведомлений</h2>
-      <p id="actionDesc">Один раз разреши уведомления, чтобы получить личный URL для GhostGram v2.</p>
+      <p id="actionDesc">Один раз разреши уведомления, чтобы подключить GhostGram v2.</p>
       <button class="btn btn-primary" id="enableBtn">Включить уведомления</button>
-      <div class="btn-row hidden" id="connectedBtns">
-        <button class="btn btn-primary" id="copyUrlBtn">Скопировать URL</button>
-        <button class="btn btn-glass" id="testBtn">Тест пуша</button>
+      <div class="hidden" id="connectedBtns">
+        <a class="btn btn-primary" id="oneTapBtn" href="#">Подключить в GhostGram в 1 тап</a>
+        <div class="btn-row">
+          <button class="btn btn-glass" id="testBtn">Тест пуша</button>
+          <button class="btn btn-glass" id="clearBtn">Очистить пуши</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="prefsCard">
+      <h2 id="prefsTitle">Настройки уведомлений</h2>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-title" id="soundLabel">Звук уведомлений</div>
+          <div class="toggle-sub" id="soundSub">Если выключить, пуши приходят без звука</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="soundToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-title" id="groupLabel">Объединять по чатам</div>
+          <div class="toggle-sub" id="groupSub">Новое сообщение заменяет старый пуш этого чата</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="groupToggle">
+          <span class="slider"></span>
+        </label>
       </div>
     </div>
 
     <div class="card hidden" id="credsCard">
-      <h2 id="credsTitle">Данные для GhostGram v2</h2>
-      <div class="label" id="lblRelay">URL релея</div>
-      <div class="code-box" id="relayUrlBox"></div>
-      <div class="label" id="lblTarget">URL цели (для режима GhostGram PWA или Webhook)</div>
-      <div class="code-box" id="pwaUrlBox"></div>
-      <ol class="steps" style="margin-top: 12px;">
-        <li><span class="num">1</span><span id="gStep1">Открой в GhostGram: <b>Настройки -> Ghostgram -> Еще -> Уведомления (Sideload)</b></span></li>
-        <li><span class="num">2</span><span id="gStep2">Включи <b>Web Push релей</b> и вставь <b>URL релея</b> выше</span></li>
-        <li><span class="num">3</span><span id="gStep3">Выбери <b>GhostGram PWA</b> (или <b>Webhook</b> на билде 21) и вставь <b>URL цели</b></span></li>
-        <li><span class="num">4</span><span id="gStep4">Нажми <b>Синхронизировать и зарегистрировать</b></span></li>
-      </ol>
-      <button class="muted-link" id="rebindBtn">Переподписать устройство</button>
+      <details id="manualDetails">
+        <summary id="manualSummary">Ручная настройка (если не сработало в 1 тап) &#9662;</summary>
+        <div class="label" id="lblRelay">URL релея (нажми чтобы скопировать)</div>
+        <div class="code-box" id="relayUrlBox"></div>
+        <div class="label" id="lblTarget">URL цели (нажми чтобы скопировать)</div>
+        <div class="code-box" id="pwaUrlBox"></div>
+        <ol class="steps" style="margin-top: 10px;">
+          <li><span class="num">1</span><span id="gStep1">Открой в GhostGram: <b>Настройки -> Ghostgram -> Еще -> Уведомления (Sideload)</b></span></li>
+          <li><span class="num">2</span><span id="gStep2">Включи <b>Web Push релей</b> и вставь <b>URL релея</b></span></li>
+          <li><span class="num">3</span><span id="gStep3">Выбери <b>GhostGram Push (PWA)</b> (или <b>Webhook</b> на 21 билде) и вставь <b>URL цели</b></span></li>
+          <li><span class="num">4</span><span id="gStep4">Нажми <b>Синхронизировать и зарегистрировать</b> и выключи Keep-Alive</span></li>
+        </ol>
+        <button class="muted-link" id="rebindBtn">Переподписать устройство</button>
+      </details>
     </div>
   </div>
 
@@ -497,12 +576,13 @@ export function renderPwaHtml(rawIconId) {
         heroSub: 'Мгновенные Web Push уведомления для GhostGram v2 с 0% расхода батареи',
         statusOff: 'Уведомления не включены',
         statusOn: 'Активно и готово к пушам',
-        statusNeedInstall: 'Открой с экрана «Домой»',
         statusDenied: 'Уведомления запрещены в настройках iOS',
         enable: 'Включить уведомления',
         enabling: 'Подключение...',
         copied: 'Скопировано в буфер обмена',
         iconSaved: 'Иконка выбрана',
+        prefsSaved: 'Настройка сохранена',
+        cleared: 'Уведомления очищены',
         testSent: 'Тестовый пуш отправлен',
         testFail: 'Не удалось отправить тест',
         subFail: 'Ошибка подписки: ',
@@ -511,12 +591,13 @@ export function renderPwaHtml(rawIconId) {
         heroSub: 'Instant Web Push notifications for GhostGram v2 with 0% battery drain',
         statusOff: 'Notifications not enabled',
         statusOn: 'Connected and ready',
-        statusNeedInstall: 'Add to Home Screen first',
         statusDenied: 'Notifications blocked in iOS Settings',
         enable: 'Enable Notifications',
         enabling: 'Connecting...',
         copied: 'Copied to clipboard',
         iconSaved: 'Icon selected',
+        prefsSaved: 'Preference saved',
+        cleared: 'Notifications cleared',
         testSent: 'Test notification sent',
         testFail: 'Failed to send test push',
         subFail: 'Subscription error: ',
@@ -535,17 +616,23 @@ export function renderPwaHtml(rawIconId) {
         document.getElementById('step2').innerHTML = 'Tap <b>Share</b> in Safari -> <b>Add to Home Screen</b>';
         document.getElementById('step3').innerHTML = 'Open the <b>GhostGram</b> icon from your Home Screen and enable notifications';
         document.getElementById('actionTitle').textContent = 'Notification Setup';
-        document.getElementById('actionDesc').textContent = 'Allow notifications once to generate your personal push URL for GhostGram v2.';
+        document.getElementById('actionDesc').textContent = 'Allow notifications once to pair with GhostGram v2.';
         document.getElementById('enableBtn').textContent = T.enable;
-        document.getElementById('copyUrlBtn').textContent = 'Copy Push URL';
+        document.getElementById('oneTapBtn').textContent = 'Connect in GhostGram (1 Tap)';
         document.getElementById('testBtn').textContent = 'Test Push';
-        document.getElementById('credsTitle').textContent = 'GhostGram v2 Settings';
-        document.getElementById('lblRelay').textContent = 'Relay URL';
-        document.getElementById('lblTarget').textContent = 'Target URL (GhostGram PWA or Webhook)';
+        document.getElementById('clearBtn').textContent = 'Clear Pushes';
+        document.getElementById('prefsTitle').textContent = 'Notification Preferences';
+        document.getElementById('soundLabel').textContent = 'Notification Sound';
+        document.getElementById('soundSub').textContent = 'Turn off for silent notifications';
+        document.getElementById('groupLabel').textContent = 'Group by Chat';
+        document.getElementById('groupSub').textContent = 'Replace older banner from the same chat';
+        document.getElementById('manualSummary').innerHTML = 'Manual Setup (build 21 fallback) &#9662;';
+        document.getElementById('lblRelay').textContent = 'Relay URL (tap to copy)';
+        document.getElementById('lblTarget').textContent = 'Target URL (tap to copy)';
         document.getElementById('gStep1').innerHTML = 'Open GhostGram: <b>Settings -> Ghostgram -> More -> Sideload Push</b>';
-        document.getElementById('gStep2').innerHTML = 'Enable <b>Web Push Relay</b> and paste the <b>Relay URL</b> above';
-        document.getElementById('gStep3').innerHTML = 'Choose <b>GhostGram PWA</b> (or <b>Webhook</b> on build 21) and paste the <b>Target URL</b>';
-        document.getElementById('gStep4').innerHTML = 'Tap <b>Sync & Register</b>';
+        document.getElementById('gStep2').innerHTML = 'Enable <b>Web Push Relay</b> and paste the <b>Relay URL</b>';
+        document.getElementById('gStep3').innerHTML = 'Choose <b>GhostGram Push (PWA)</b> (or <b>Webhook</b> on build 21) and paste the <b>Target URL</b>';
+        document.getElementById('gStep4').innerHTML = 'Tap <b>Sync & Register</b> and turn off Keep-Alive';
         document.getElementById('rebindBtn').textContent = 'Re-subscribe device';
       }
 
@@ -556,6 +643,10 @@ export function renderPwaHtml(rawIconId) {
       const actionCard = document.getElementById('actionCard');
       const enableBtn = document.getElementById('enableBtn');
       const connectedBtns = document.getElementById('connectedBtns');
+      const oneTapBtn = document.getElementById('oneTapBtn');
+      const prefsCard = document.getElementById('prefsCard');
+      const soundToggle = document.getElementById('soundToggle');
+      const groupToggle = document.getElementById('groupToggle');
       const credsCard = document.getElementById('credsCard');
       const relayUrlBox = document.getElementById('relayUrlBox');
       const pwaUrlBox = document.getElementById('pwaUrlBox');
@@ -573,11 +664,18 @@ export function renderPwaHtml(rawIconId) {
         if (state === 'err' && text) showToast(text);
       }
 
+      async function copyText(text) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(T.copied);
+        } catch {
+          showToast(text);
+        }
+      }
+
       function applyIcon(iconId, announce) {
         selectedIcon = iconId;
         localStorage.setItem('gg_pwa_icon', iconId);
-        // In iOS Safari (before Add to Home Screen), reload with ?icon= so Safari reads the
-        // server-rendered <link rel="apple-touch-icon"> and manifest cleanly.
         if (announce && isIOS && !isStandalone) {
           const nextUrl = new URL(window.location.href);
           nextUrl.searchParams.set('icon', iconId);
@@ -644,17 +742,57 @@ export function renderPwaHtml(rawIconId) {
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
 
-      function renderConnected(pwaKey, pwaUrl, manageToken) {
+      function applyPrefsUI(prefs) {
+        const sound = prefs && prefs.sound !== false;
+        const groupByChat = Boolean(prefs && prefs.groupByChat);
+        soundToggle.checked = sound;
+        groupToggle.checked = groupByChat;
+        localStorage.setItem('gg_pwa_prefs', JSON.stringify({ sound, groupByChat }));
+      }
+
+      function renderConnected(pwaKey, pwaUrl, manageToken, prefs) {
         localStorage.setItem('gg_pwa_key', pwaKey);
         localStorage.setItem('gg_pwa_url', pwaUrl);
         if (manageToken) localStorage.setItem('gg_pwa_manage_token', manageToken);
-        relayUrlBox.textContent = window.location.origin;
+        const origin = window.location.origin;
+        relayUrlBox.textContent = origin;
         pwaUrlBox.textContent = pwaUrl;
+        oneTapBtn.href = 'ghostgramv2://setup-push?relay=' + encodeURIComponent(origin) + '&target=' + encodeURIComponent(pwaUrl);
+        if (prefs) {
+          applyPrefsUI(prefs);
+        } else {
+          try {
+            const savedPrefs = JSON.parse(localStorage.getItem('gg_pwa_prefs') || 'null');
+            if (savedPrefs) applyPrefsUI(savedPrefs);
+          } catch {}
+        }
         enableBtn.classList.add('hidden');
         connectedBtns.classList.remove('hidden');
+        prefsCard.classList.remove('hidden');
         credsCard.classList.remove('hidden');
         setStatus('on', T.statusOn);
       }
+
+      async function savePrefs() {
+        const pwaKey = localStorage.getItem('gg_pwa_key') || '';
+        const manageToken = localStorage.getItem('gg_pwa_manage_token') || '';
+        const prefs = { sound: soundToggle.checked, groupByChat: groupToggle.checked };
+        localStorage.setItem('gg_pwa_prefs', JSON.stringify(prefs));
+        if (!pwaKey) return;
+        try {
+          const res = await fetch('/pwa/prefs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pwaKey, manageToken, sound: prefs.sound, groupByChat: prefs.groupByChat }),
+          });
+          if (res.ok) showToast(T.prefsSaved);
+        } catch {}
+      }
+
+      soundToggle.addEventListener('change', savePrefs);
+      groupToggle.addEventListener('change', savePrefs);
+      relayUrlBox.addEventListener('click', () => copyText(relayUrlBox.textContent));
+      pwaUrlBox.addEventListener('click', () => copyText(pwaUrlBox.textContent));
 
       async function subscribeDevice(forceRenew) {
         if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -709,7 +847,7 @@ export function renderPwaHtml(rawIconId) {
           if (!res.ok || !data.ok) {
             throw new Error(data.error || ('HTTP ' + res.status));
           }
-          renderConnected(data.pwaKey, data.pwaUrl, data.manageToken);
+          renderConnected(data.pwaKey, data.pwaUrl, data.manageToken, data.prefs);
         } catch (err) {
           setStatus('err', T.statusOff);
           showToast(T.subFail + (err.message || err));
@@ -720,16 +858,6 @@ export function renderPwaHtml(rawIconId) {
 
       enableBtn.addEventListener('click', () => subscribeDevice(false));
       document.getElementById('rebindBtn').addEventListener('click', () => subscribeDevice(true));
-
-      document.getElementById('copyUrlBtn').addEventListener('click', async () => {
-        const url = localStorage.getItem('gg_pwa_url') || pwaUrlBox.textContent;
-        try {
-          await navigator.clipboard.writeText(url);
-          showToast(T.copied);
-        } catch {
-          showToast(url);
-        }
-      });
 
       document.getElementById('testBtn').addEventListener('click', async () => {
         const pwaKey = localStorage.getItem('gg_pwa_key') || '';
@@ -750,6 +878,20 @@ export function renderPwaHtml(rawIconId) {
         } catch {
           showToast(T.testFail);
         }
+      });
+
+      document.getElementById('clearBtn').addEventListener('click', async () => {
+        try {
+          if ('serviceWorker' in navigator) {
+            const reg = await navigator.serviceWorker.ready;
+            const list = await reg.getNotifications();
+            for (const n of list) n.close();
+          }
+          if (navigator.clearAppBadge) {
+            await navigator.clearAppBadge().catch(() => {});
+          }
+          showToast(T.cleared);
+        } catch {}
       });
 
       // Instant zero-hop redirect when tapping a notification while PWA is alive in background
@@ -792,9 +934,8 @@ export function renderPwaHtml(rawIconId) {
         const savedUrl = localStorage.getItem('gg_pwa_url');
         const savedToken = localStorage.getItem('gg_pwa_manage_token');
         if (Notification.permission === 'granted' && savedKey && savedUrl) {
-          renderConnected(savedKey, savedUrl, savedToken);
+          renderConnected(savedKey, savedUrl, savedToken, null);
           navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(async (reg) => {
-            // Silently upgrade legacy subscription with a manageToken once
             if (!savedToken) {
               const sub = await reg.pushManager.getSubscription().catch(() => null);
               if (sub) {
@@ -805,7 +946,7 @@ export function renderPwaHtml(rawIconId) {
                 }).catch(() => null);
                 const d = res && res.ok ? await res.json().catch(() => null) : null;
                 if (d && d.ok && d.manageToken) {
-                  renderConnected(d.pwaKey, d.pwaUrl, d.manageToken);
+                  renderConnected(d.pwaKey, d.pwaUrl, d.manageToken, d.prefs);
                 }
               }
             }

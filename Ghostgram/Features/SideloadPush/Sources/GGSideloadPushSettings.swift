@@ -27,9 +27,10 @@ public enum GGSideloadPushSettings {
     public static let includeChannels = GGSetting<Bool>("sideloadPush.includeChannels", default: true)
     public static let hideNotificationsWarning = GGSetting<Bool>("sideloadPush.hideNotificationsWarning", default: false)
 
-    // Mode 2: Telegram Web Push (token_type = 10) -> user's relay -> Bark / ntfy / webhook / APNs.
+    // Mode 2: Telegram Web Push (token_type = 10) -> user's relay -> GhostGram PWA / Bark / ntfy / webhook.
+    public static let defaultPublicRelayUrl = "https://ghostgram-v2-push-relay.ghostgram-v2-push-relay.workers.dev"
     public static let webPushEnabled = GGSetting<Bool>("sideloadPush.webPushEnabled", default: false)
-    public static let relayUrl = GGSetting<String>("sideloadPush.relayUrl", default: "")
+    public static let relayUrl = GGSetting<String>("sideloadPush.relayUrl", default: defaultPublicRelayUrl)
     public static let relaySecret = GGSetting<String>("sideloadPush.relaySecret", default: "", flags: [.noExport])
     public static let deliveryTarget = GGSetting<String>("sideloadPush.deliveryTarget", default: GGSideloadDeliveryTarget.pwa.rawValue)
     public static let targetEndpoint = GGSetting<String>("sideloadPush.targetEndpoint", default: "")

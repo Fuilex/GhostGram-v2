@@ -2,6 +2,8 @@ import Foundation
 import SwiftSignalKit
 import TelegramCore
 import AccountContext
+import Display
+import UndoUI
 import GGCore
 import GGHooks
 import GGFeaturesShared
@@ -34,6 +36,51 @@ public enum GGSideloadPushModule {
                 return
             }
             GGLocalNotificationDispatcher.shared.clearDeliveredNotifications(forPeer: peerId, accountId: screen.context.account.id)
+        })
+
+        // One-tap pairing from GhostGram Push PWA: `ghostgramv2://setup-push?relay=...&target=...`
+        GGLifecycleHooks.openURL.register({ url, context, _ in
+            guard let scheme = url.scheme?.lowercased(),
+                  scheme == "ghostgramv2" || scheme == "ghostgram" || scheme == "gg",
+                  url.host?.lowercased() == "setup-push",
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let items = components.queryItems else {
+                return false
+            }
+            let relayRaw = items.first(where: { $0.name == "relay" })?.value ?? ""
+            let targetRaw = items.first(where: { $0.name == "target" })?.value ?? ""
+            guard let relay = GGSideloadPushCrypto.normalizedRelayBaseUrl(relayRaw),
+                  relay.hasPrefix("https://"),
+                  let target = GGSideloadPushCrypto.normalizedRelayBaseUrl(targetRaw),
+                  target.hasPrefix("https://") else {
+                return false
+            }
+
+            GGSideloadPushSettings.relayUrl.set(relay)
+            GGSideloadPushSettings.deliveryTarget.set(GGSideloadDeliveryTarget.pwa.rawValue)
+            GGSideloadPushSettings.targetEndpoint.set(target)
+            GGSideloadPushSettings.localKeepAlive.set(false)
+            GGSideloadPushSettings.webPushEnabled.set(true)
+
+            let isRu = (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("ru")
+            GGWebPushRegistrar.shared.syncAll { ok, message in
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let text = ok
+                    ? (isRu ? "GhostGram Push подключен!" : "GhostGram Push connected!")
+                    : message
+                let toast = UndoOverlayController(
+                    presentationData: presentationData,
+                    content: ok
+                        ? .actionSucceeded(title: nil, text: text, cancel: nil, destructive: false)
+                        : .info(title: nil, text: text, timeout: nil, customUndoText: nil),
+                    elevatedLayout: false,
+                    position: .bottom,
+                    animateInAsReplacement: false,
+                    action: { _ in return false }
+                )
+                context.sharedContext.mainWindow?.present(toast, on: .root)
+            }
+            return true
         })
 
         // Lifecycle transitions for silent background audio keep-alive and instant active-state tracking.
@@ -92,6 +139,25 @@ public enum GGSideloadPushModule {
                 if enabled {
                     GGEmptyNotifications.removeDelivered()
                 }
+            })
+        )
+
+        // Automatically re-sync relay preferences when sender/text/muted/decrypt/target toggles change.
+        self.settingsDisposables.add(
+            (combineLatest(
+                GGSideloadPushSettings.showSenderName.signal |> distinctUntilChanged,
+                GGSideloadPushSettings.showMessageText.signal |> distinctUntilChanged,
+                GGSideloadPushSettings.includeMuted.signal |> distinctUntilChanged,
+                GGSideloadPushSettings.shareDecryptKey.signal |> distinctUntilChanged,
+                GGSideloadPushSettings.deliveryTarget.signal |> distinctUntilChanged
+            )
+            |> skip(1)
+            |> deliverOnMainQueue).start(next: { _, _, _, _, _ in
+                guard GGSideloadPushSettings.webPushEnabled.value,
+                      !GGSideloadPushSettings.targetEndpoint.value.isEmpty else {
+                    return
+                }
+                GGWebPushRegistrar.shared.syncAll(completion: nil)
             })
         )
 

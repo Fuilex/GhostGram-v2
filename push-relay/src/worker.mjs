@@ -228,6 +228,10 @@ export async function handleRelayRequest(
     }
 
     const iconId = resolveIconId(body.iconId);
+    const existingForPrefs = requestedKey && pwaKey === requestedKey
+      ? await store.get(`pwa:${pwaKey}`).then((r) => (r ? JSON.parse(r) : null))
+      : null;
+    const prefs = existingForPrefs?.prefs || { sound: true, groupByChat: false };
 
     await store.put(
       `pwa:${pwaKey}`,
@@ -235,6 +239,7 @@ export async function handleRelayRequest(
         pwaKey,
         manageToken,
         iconId,
+        prefs,
         subscription: {
           endpoint: safeEndpoint,
           keys: { p256dh, auth },
@@ -244,7 +249,37 @@ export async function handleRelayRequest(
     );
 
     const pwaUrl = `${url.origin}/pwa/send/${pwaKey}`;
-    return jsonResponse({ ok: true, pwaKey, pwaUrl, manageToken, iconId });
+    return jsonResponse({ ok: true, pwaKey, pwaUrl, manageToken, iconId, prefs });
+  }
+
+  if (request.method === 'POST' && path === '/pwa/prefs') {
+    let body;
+    try {
+      body = await readBoundedJson(request, 4096);
+    } catch (err) {
+      return jsonResponse({ ok: false, error: err.message }, err.statusCode || 400);
+    }
+    const pwaKey = String(body?.pwaKey || '').trim();
+    const providedToken = String(body?.manageToken || '').trim();
+    if (!/^[a-zA-Z0-9_-]{8,128}$/.test(pwaKey)) {
+      return jsonResponse({ ok: false, error: 'Invalid pwaKey' }, 400);
+    }
+    const raw = await store.get(`pwa:${pwaKey}`);
+    if (!raw) {
+      return jsonResponse({ ok: false, error: 'Subscription not found' }, 404);
+    }
+    const record = JSON.parse(raw);
+    if (record.manageToken && !timingSafeEqual(record.manageToken, providedToken)) {
+      return jsonResponse({ ok: false, error: 'Forbidden' }, 403);
+    }
+    const prev = record.prefs || { sound: true, groupByChat: false };
+    record.prefs = {
+      sound: body.sound === undefined ? prev.sound !== false : Boolean(body.sound),
+      groupByChat: body.groupByChat === undefined ? Boolean(prev.groupByChat) : Boolean(body.groupByChat),
+    };
+    record.updatedAt = Date.now();
+    await store.put(`pwa:${pwaKey}`, JSON.stringify(record));
+    return jsonResponse({ ok: true, prefs: record.prefs });
   }
 
   if (request.method === 'POST' && path === '/pwa/icon') {
@@ -379,12 +414,16 @@ export async function handleRelayRequest(
       ? await sealSecretForStorage(String(body.privateKey), kvEncKey)
       : '';
 
+    const hidePreview = Boolean(body.hidePreview);
     const record = {
       channelId,
       target,
       targetEndpoint,
       targetToken: body.targetToken ? String(body.targetToken).slice(0, 256) : '',
-      hidePreview: Boolean(body.hidePreview),
+      hidePreview,
+      showSenderName: body.showSenderName === undefined ? !hidePreview : Boolean(body.showSenderName),
+      showMessageText: body.showMessageText === undefined ? !hidePreview : Boolean(body.showMessageText),
+      includeMuted: body.includeMuted === undefined ? true : Boolean(body.includeMuted),
       p256dh,
       auth: body.auth ? String(body.auth).trim() : '',
       privateKey: sealedPrivateKey,
@@ -457,6 +496,9 @@ export async function handleRelayRequest(
 
     const notification = parseTelegramWebPush(decryptedText, {
       hidePreview: channel.hidePreview,
+      showSenderName: channel.showSenderName,
+      showMessageText: channel.showMessageText,
+      includeMuted: channel.includeMuted,
     });
 
     if (notification.silentDrop) {

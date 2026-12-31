@@ -135,7 +135,9 @@ final class GGWebPushRegistrar {
             targetEndpoint: targetEndpoint,
             targetToken: GGSideloadPushSettings.targetToken.value.trimmingCharacters(in: .whitespacesAndNewlines),
             shareDecryptKey: GGSideloadPushSettings.shareDecryptKey.value,
-            hidePreview: !GGSideloadPushSettings.showMessageText.value
+            showSenderName: GGSideloadPushSettings.showSenderName.value,
+            showMessageText: GGSideloadPushSettings.showMessageText.value,
+            includeMuted: GGSideloadPushSettings.includeMuted.value
         ) { [weak self] relayOk in
             guard let self else {
                 return
@@ -203,7 +205,9 @@ final class GGWebPushRegistrar {
         targetEndpoint: String,
         targetToken: String,
         shareDecryptKey: Bool,
-        hidePreview: Bool,
+        showSenderName: Bool,
+        showMessageText: Bool,
+        includeMuted: Bool,
         completion: @escaping (Bool) -> Void
     ) {
         guard let url = URL(string: "\(relayBase)/register") else {
@@ -222,7 +226,10 @@ final class GGWebPushRegistrar {
             "channelId": channelId,
             "target": target.rawValue,
             "targetEndpoint": targetEndpoint,
-            "hidePreview": hidePreview,
+            "hidePreview": !showMessageText,
+            "showSenderName": showSenderName,
+            "showMessageText": showMessageText,
+            "includeMuted": includeMuted,
             "p256dh": keys.publicKeyBase64Url,
             "auth": keys.authSecretBase64Url
         ]

@@ -1,28 +1,82 @@
-// Parses Telegram Web Push (token_type = 10) JSON payloads into human-readable notifications
-// and constructs `tg://` deep links that open directly in GhostGram on iOS.
+// Parses Telegram Web Push (token_type = 10) JSON payloads into clean notifications
+// and constructs `ghostgramv2://` deep links that open directly in GhostGram on iOS.
+
+const SILENT_DROP_KEYS = new Set([
+  'READ_HISTORY',
+  'READ_REACTION',
+  'READ_STORIES',
+  'MESSAGE_DELETED',
+  'SESSION_REVOKE',
+  'CALL_END',
+  'CALL_DISCARDED',
+]);
 
 const LOC_KEY_FALLBACKS = {
   MESSAGE_TEXT: 'Новое сообщение',
-  MESSAGE_PHOTO: '📷 Фото',
-  MESSAGE_VIDEO: '🎥 Видео',
-  MESSAGE_AUDIO: '🎵 Аудио',
-  MESSAGE_VOICE: '🎤 Голосовое сообщение',
-  MESSAGE_ROUND: '⭕️ Кружок',
-  MESSAGE_DOC: '📎 Файл',
+  MESSAGE_PHOTO: 'Фото',
+  MESSAGE_VIDEO: 'Видео',
+  MESSAGE_AUDIO: 'Аудио',
+  MESSAGE_VOICE: 'Голосовое сообщение',
+  MESSAGE_ROUND: 'Кружок',
+  MESSAGE_DOC: 'Файл',
   MESSAGE_STICKER: 'Стикер',
   MESSAGE_GIF: 'GIF',
-  MESSAGE_GEO: '📍 Геопозиция',
-  MESSAGE_CONTACT: '👤 Контакт',
-  MESSAGE_POLL: '📊 Опрос',
+  MESSAGE_GEO: 'Геопозиция',
+  MESSAGE_CONTACT: 'Контакт',
+  MESSAGE_POLL: 'Опрос',
+  MESSAGE_GAME: 'Игра',
+  MESSAGE_INVOICE: 'Счёт',
+  MESSAGE_STORY: 'История',
+  MESSAGE_GIVEAWAY: 'Розыгрыш',
+  MESSAGE_REACT: 'Реакция на сообщение',
   CHAT_MESSAGE_TEXT: 'Новое сообщение в группе',
-  CHAT_MESSAGE_PHOTO: '📷 Фото в группе',
-  CHAT_MESSAGE_VIDEO: '🎥 Видео в группе',
+  CHAT_MESSAGE_PHOTO: 'Фото в группе',
+  CHAT_MESSAGE_VIDEO: 'Видео в группе',
+  CHAT_MESSAGE_AUDIO: 'Аудио в группе',
+  CHAT_MESSAGE_VOICE: 'Голосовое в группе',
+  CHAT_MESSAGE_ROUND: 'Кружок в группе',
+  CHAT_MESSAGE_DOC: 'Файл в группе',
+  CHAT_MESSAGE_STICKER: 'Стикер в группе',
+  CHAT_MESSAGE_GIF: 'GIF в группе',
+  CHAT_MESSAGE_POLL: 'Опрос в группе',
+  CHAT_MESSAGE_REACT: 'Реакция в группе',
   CHANNEL_MESSAGE_TEXT: 'Новый пост в канале',
-  CHANNEL_MESSAGE_PHOTO: '📷 Фото в канале',
-  PINNED_TEXT: '📌 Закреплённое сообщение',
-  PHONE_CALL_REQUEST: '📞 Входящий звонок',
-  ENCRYPTED_MESSAGE: '🔒 Секретный чат',
+  CHANNEL_MESSAGE_PHOTO: 'Фото в канале',
+  CHANNEL_MESSAGE_VIDEO: 'Видео в канале',
+  CHANNEL_MESSAGE_AUDIO: 'Аудио в канале',
+  CHANNEL_MESSAGE_VOICE: 'Голосовое в канале',
+  CHANNEL_MESSAGE_ROUND: 'Кружок в канале',
+  CHANNEL_MESSAGE_DOC: 'Файл в канале',
+  CHANNEL_MESSAGE_STICKER: 'Стикер в канале',
+  CHANNEL_MESSAGE_GIF: 'GIF в канале',
+  CHANNEL_MESSAGE_POLL: 'Опрос в канале',
+  PINNED_TEXT: 'Закреплённое сообщение',
+  PINNED_PHOTO: 'Закреплено фото',
+  PINNED_VIDEO: 'Закреплено видео',
+  PHONE_CALL_REQUEST: 'Входящий звонок',
+  PHONE_CALL_MISSED: 'Пропущенный звонок',
+  CONTACT_JOINED: 'Теперь в Telegram',
+  ENCRYPTED_MESSAGE: 'Секретный чат',
 };
+
+export function extractChatKey(custom) {
+  if (!custom || typeof custom !== 'object') {
+    return '';
+  }
+  if (custom.channel_id) {
+    return `channel:${String(custom.channel_id).replace(/^-100/, '')}`;
+  }
+  if (custom.chat_id) {
+    return `chat:${String(custom.chat_id).replace(/^-/, '')}`;
+  }
+  if (custom.from_id) {
+    return `user:${String(custom.from_id)}`;
+  }
+  if (custom.peer_id) {
+    return `user:${String(custom.peer_id)}`;
+  }
+  return '';
+}
 
 export function buildTelegramDeepLink(custom) {
   if (!custom || typeof custom !== 'object') {
@@ -48,6 +102,9 @@ export function buildTelegramDeepLink(custom) {
 
 export function parseTelegramWebPush(rawText, options = {}) {
   const hidePreview = Boolean(options.hidePreview);
+  const showSenderName = options.showSenderName === undefined ? !hidePreview : Boolean(options.showSenderName);
+  const showMessageText = options.showMessageText === undefined ? !hidePreview : Boolean(options.showMessageText);
+  const includeMuted = options.includeMuted === undefined ? true : Boolean(options.includeMuted);
 
   if (!rawText) {
     return {
@@ -55,6 +112,7 @@ export function parseTelegramWebPush(rawText, options = {}) {
       subtitle: '',
       body: 'Новое сообщение',
       deepLink: 'ghostgramv2://',
+      chatKey: '',
       muted: false,
       silentDrop: false,
     };
@@ -67,8 +125,9 @@ export function parseTelegramWebPush(rawText, options = {}) {
     return {
       title: 'GhostGram',
       subtitle: '',
-      body: hidePreview ? 'Новое сообщение' : String(rawText).slice(0, 300),
+      body: showMessageText ? String(rawText).slice(0, 300) : 'Новое сообщение',
       deepLink: 'ghostgramv2://',
+      chatKey: '',
       muted: false,
       silentDrop: false,
     };
@@ -76,52 +135,80 @@ export function parseTelegramWebPush(rawText, options = {}) {
 
   const data = (parsed && typeof parsed.data === 'object' && parsed.data) ? parsed.data : parsed;
   const custom = (data && typeof data.custom === 'object' && data.custom) ? data.custom : (parsed.custom || {});
-  const locKey = String(data.loc_key || parsed.loc_key || '');
+  const locKey = String(data.loc_key || parsed.loc_key || '').trim();
 
-  // Telegram sends READ_HISTORY / MESSAGE_DELETED / SESSION_REVOKE pushes with empty visible alert
-  if (locKey === 'READ_HISTORY' || locKey === 'READ_REACTION' || locKey === 'READ_STORIES') {
+  if (SILENT_DROP_KEYS.has(locKey)) {
     return {
       title: '',
       subtitle: '',
       body: '',
       deepLink: 'ghostgramv2://',
+      chatKey: extractChatKey(custom),
       muted: true,
       silentDrop: true,
     };
   }
 
-  const muted = String(data.mute || parsed.mute || '0') === '1';
+  const muted = String(data.mute || parsed.mute || '0') === '1' || locKey === 'MESSAGE_MUTED';
   const deepLink = buildTelegramDeepLink(custom);
+  const chatKey = extractChatKey(custom);
 
-  if (hidePreview) {
+  if (muted && !includeMuted) {
     return {
-      title: 'GhostGram',
+      title: '',
       subtitle: '',
-      body: 'Новое сообщение',
+      body: '',
       deepLink,
-      muted,
-      silentDrop: false,
+      chatKey,
+      muted: true,
+      silentDrop: true,
     };
   }
 
   let title = String(data.title || parsed.title || '').trim();
   let body = String(data.description || parsed.description || data.body || parsed.body || '').trim();
 
-  if (!title && Array.isArray(data.loc_args) && data.loc_args.length > 0) {
-    title = String(data.loc_args[0] || '').trim();
+  if (Array.isArray(data.loc_args) && data.loc_args.length > 0) {
+    if (!title) {
+      title = String(data.loc_args[0] || '').trim();
+    }
+    if (!body && data.loc_args.length >= 3 && locKey.startsWith('CHAT_MESSAGE_')) {
+      const sender = String(data.loc_args[0] || '').trim();
+      const group = String(data.loc_args[1] || '').trim();
+      const text = String(data.loc_args[2] || '').trim();
+      if (group) title = group;
+      body = sender && text ? `${sender}: ${text}` : (text || sender);
+    } else if (!body && data.loc_args.length > 1) {
+      body = String(data.loc_args[data.loc_args.length - 1] || '').trim();
+    }
   }
-  if (!body && Array.isArray(data.loc_args) && data.loc_args.length > 1) {
-    body = String(data.loc_args[data.loc_args.length - 1] || '').trim();
-  }
+
   if (!body && locKey && LOC_KEY_FALLBACKS[locKey]) {
     body = LOC_KEY_FALLBACKS[locKey];
   }
 
+  // Drop empty phantom service pushes that carry neither text nor known loc_key
+  if (!title && !body && !locKey) {
+    return {
+      title: '',
+      subtitle: '',
+      body: '',
+      deepLink,
+      chatKey,
+      muted: true,
+      silentDrop: true,
+    };
+  }
+
+  const resolvedTitle = showSenderName ? (title || 'GhostGram') : 'GhostGram';
+  const resolvedBody = showMessageText ? (body || 'Новое сообщение') : 'Новое сообщение';
+
   return {
-    title: title || 'GhostGram',
+    title: resolvedTitle,
     subtitle: '',
-    body: body || 'Новое сообщение',
+    body: resolvedBody,
     deepLink,
+    chatKey,
     muted,
     silentDrop: false,
   };
