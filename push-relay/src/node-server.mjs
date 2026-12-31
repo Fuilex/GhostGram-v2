@@ -6,6 +6,9 @@ import { handleRelayRequest } from './worker.mjs';
 const PORT = Number(process.env.PORT || 8787);
 const DATA_FILE = process.env.DATA_FILE || path.resolve(process.cwd(), '.data', 'channels.json');
 const RELAY_SECRET = process.env.RELAY_SECRET || '';
+const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:push@ghostgram.app';
 
 function createFileStore(filePath) {
   const dir = path.dirname(filePath);
@@ -38,7 +41,8 @@ const server = http.createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks);
-    const origin = `http://${req.headers.host || `localhost:${PORT}`}`;
+    const proto = req.headers['x-forwarded-proto'] || 'http';
+    const origin = `${proto}://${req.headers.host || `localhost:${PORT}`}`;
     const webRequest = new Request(`${origin}${req.url || '/'}`, {
       method: req.method,
       headers: req.headers,
@@ -48,6 +52,9 @@ const server = http.createServer(async (req, res) => {
     const webResponse = await handleRelayRequest(webRequest, {
       store,
       relaySecret: RELAY_SECRET,
+      vapidPublicKey: VAPID_PUBLIC_KEY,
+      vapidPrivateKey: VAPID_PRIVATE_KEY,
+      vapidSubject: VAPID_SUBJECT,
     });
 
     res.statusCode = webResponse.status;

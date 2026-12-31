@@ -131,7 +131,7 @@ final class GGWebPushRegistrar {
             relayBase: relayBase,
             channelId: channelId,
             keys: keys,
-            target: GGSideloadDeliveryTarget(rawValue: GGSideloadPushSettings.deliveryTarget.value) ?? .bark,
+            target: GGSideloadDeliveryTarget(rawValue: GGSideloadPushSettings.deliveryTarget.value) ?? .pwa,
             targetEndpoint: targetEndpoint,
             targetToken: GGSideloadPushSettings.targetToken.value.trimmingCharacters(in: .whitespacesAndNewlines),
             shareDecryptKey: GGSideloadPushSettings.shareDecryptKey.value,

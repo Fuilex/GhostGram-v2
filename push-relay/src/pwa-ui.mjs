@@ -1,0 +1,627 @@
+// Self-contained GhostGram Push PWA (Apple Liquid Glass + OLED Black UI, manifest, Service Worker,
+// and deep-link launcher) served directly from push-relay with zero external dependencies.
+
+export function renderManifest() {
+  return JSON.stringify(
+    {
+      name: 'GhostGram',
+      short_name: 'GhostGram',
+      description: 'GhostGram v2 Push Notifications',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      orientation: 'portrait',
+      background_color: '#000000',
+      theme_color: '#000000',
+      icons: [
+        { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      ],
+    },
+    null,
+    2
+  );
+}
+
+export function renderServiceWorker() {
+  return `// GhostGram v2 Push PWA Service Worker
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'GhostGram',
+    body: 'Новое сообщение',
+    deepLink: 'tg://',
+    muted: false,
+    tag: 'ghostgram-msg',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') {
+        payload = Object.assign(payload, parsed);
+      }
+    } catch {
+      try {
+        const text = event.data.text();
+        if (text) payload.body = text;
+      } catch {}
+    }
+  }
+
+  const title = payload.subtitle ? payload.title + ' (' + payload.subtitle + ')' : (payload.title || 'GhostGram');
+  const options = {
+    body: payload.body || 'Новое сообщение',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    silent: Boolean(payload.muted),
+    data: {
+      deepLink: payload.deepLink || 'tg://',
+    },
+  };
+
+  event.waitUntil(
+    self.registration.showNotification(title, options).then(() => {
+      if (self.navigator && typeof self.navigator.setAppBadge === 'function') {
+        return self.navigator.setAppBadge().catch(() => {});
+      }
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const deepLink = (event.notification.data && event.notification.data.deepLink) || 'tg://';
+  const openUrl = '/open?to=' + encodeURIComponent(deepLink);
+
+  event.waitUntil(
+    (async () => {
+      if (self.navigator && typeof self.navigator.clearAppBadge === 'function') {
+        self.navigator.clearAppBadge().catch(() => {});
+      }
+      const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of allClients) {
+        if ('navigate' in client && 'focus' in client) {
+          try {
+            await client.navigate(openUrl);
+            await client.focus();
+            return;
+          } catch {}
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(openUrl);
+      }
+    })()
+  );
+});
+`;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function sanitizeTelegramDeepLink(raw) {
+  const candidate = String(raw || '').trim();
+  if (/^(tg|ghostgram):\/\//i.test(candidate)) {
+    return candidate;
+  }
+  return 'tg://';
+}
+
+export function renderOpenRedirectHtml(rawDeepLink) {
+  const deepLink = sanitizeTelegramDeepLink(rawDeepLink);
+  const safeHref = escapeHtml(deepLink);
+  const safeJson = JSON.stringify(deepLink);
+  return `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>GhostGram</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #000; color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .card {
+      width: min(340px, 88vw);
+      padding: 28px 22px;
+      border-radius: 28px;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      text-align: center;
+    }
+    .icon { width: 64px; height: 64px; border-radius: 16px; margin-bottom: 14px; }
+    h1 { font-size: 20px; font-weight: 700; margin: 0 0 8px; }
+    p { font-size: 14px; color: rgba(255,255,255,0.62); margin: 0 0 20px; }
+    .btn {
+      display: block; width: 100%; padding: 14px 18px; border-radius: 16px;
+      background: #fff; color: #000; text-decoration: none;
+      font-size: 16px; font-weight: 600; margin-bottom: 10px;
+    }
+    .back {
+      display: inline-block; margin-top: 4px; color: rgba(255,255,255,0.55);
+      font-size: 14px; text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img class="icon" src="/icon-180.png" alt="GhostGram">
+    <h1>GhostGram</h1>
+    <p id="sub">Открываем чат в GhostGram...</p>
+    <a class="btn" id="openBtn" href="${safeHref}">Открыть GhostGram</a>
+    <a class="back" href="/">Назад к настройкам</a>
+  </div>
+  <script>
+    (function () {
+      const target = ${safeJson};
+      if (!/^ru|uk|be/i.test(navigator.language || '')) {
+        document.getElementById('sub').textContent = 'Opening chat in GhostGram...';
+        document.getElementById('openBtn').textContent = 'Open GhostGram';
+        document.querySelector('.back').textContent = 'Back to settings';
+      }
+      window.location.href = target;
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+export function renderPwaHtml() {
+  return `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GhostGram">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="/icon-192.png">
+  <title>GhostGram Push</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --glass: rgba(255, 255, 255, 0.065);
+      --glass-strong: rgba(255, 255, 255, 0.11);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #ffffff;
+      --muted: rgba(255, 255, 255, 0.62);
+      --green: #30d158;
+      --red: #ff453a;
+      --blue: #0a84ff;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      min-height: 100dvh;
+      background:
+        radial-gradient(60% 35% at 50% 0%, rgba(255,255,255,0.08), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 440px;
+      margin: 0 auto;
+      padding: calc(env(safe-area-inset-top, 16px) + 22px) 18px calc(env(safe-area-inset-bottom, 16px) + 28px);
+    }
+    .hero {
+      text-align: center;
+      margin-bottom: 22px;
+    }
+    .app-icon {
+      width: 76px; height: 76px;
+      border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.18);
+      box-shadow: 0 14px 40px rgba(0,0,0,0.65);
+      margin-bottom: 14px;
+    }
+    .title {
+      font-size: 26px; font-weight: 700; letter-spacing: -0.4px;
+      margin: 0 0 6px;
+    }
+    .subtitle {
+      font-size: 14px; color: var(--muted); margin: 0 0 14px; line-height: 1.4;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 13px; border-radius: 999px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      font-size: 13px; font-weight: 500;
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: rgba(255,255,255,0.35);
+    }
+    .dot.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .dot.err { background: var(--red); }
+    .card {
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 18px;
+      margin-bottom: 14px;
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+    }
+    .card h2 {
+      font-size: 16px; font-weight: 600; margin: 0 0 10px;
+    }
+    .card p {
+      font-size: 14px; color: var(--muted); margin: 0 0 12px; line-height: 1.45;
+    }
+    .card p:last-child { margin-bottom: 0; }
+    .steps {
+      list-style: none; padding: 0; margin: 0;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .steps li {
+      display: flex; align-items: flex-start; gap: 10px;
+      font-size: 14px; line-height: 1.4; color: rgba(255,255,255,0.88);
+    }
+    .num {
+      flex: 0 0 22px; height: 22px; border-radius: 50%;
+      background: rgba(255,255,255,0.14);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700; color: #fff;
+    }
+    .btn {
+      width: 100%; border: 0; cursor: pointer;
+      padding: 14px 16px; border-radius: 16px;
+      font-size: 16px; font-weight: 600;
+      transition: transform 0.14s ease, opacity 0.14s ease;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .btn:active { transform: scale(0.975); opacity: 0.85; }
+    .btn:disabled { opacity: 0.45; cursor: default; transform: none; }
+    .btn-primary { background: #ffffff; color: #000000; }
+    .btn-glass {
+      background: var(--glass-strong);
+      color: #ffffff;
+      border: 1px solid var(--border);
+    }
+    .btn-row {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;
+    }
+    .code-box {
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 11px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.92);
+      word-break: break-all;
+      user-select: all;
+      -webkit-user-select: all;
+      margin-bottom: 10px;
+    }
+    .label {
+      font-size: 12px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.4px; color: var(--muted); margin-bottom: 6px;
+    }
+    .toast {
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 16px) + 22px);
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(28, 28, 30, 0.94);
+      border: 1px solid rgba(255,255,255,0.16);
+      color: #fff; padding: 11px 18px; border-radius: 999px;
+      font-size: 14px; font-weight: 500;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      z-index: 99; max-width: 90vw; text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .hidden { display: none !important; }
+    .muted-link {
+      background: none; border: 0; color: var(--muted);
+      font-size: 13px; padding: 8px; width: 100%; margin-top: 4px; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <img class="app-icon" src="/icon-180.png" alt="GhostGram">
+      <h1 class="title">GhostGram Push</h1>
+      <p class="subtitle" id="heroSub">Мгновенные Web Push уведомления для GhostGram v2 с 0% расхода батареи</p>
+      <div class="pill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Проверка...</span>
+      </div>
+    </div>
+
+    <div class="card hidden" id="installCard">
+      <h2 id="installTitle">Добавь на экран «Домой»</h2>
+      <p id="installDesc">iOS разрешает Web Push только для приложений, добавленных на главный экран через Safari.</p>
+      <ol class="steps">
+        <li><span class="num">1</span><span id="step1">Нажми кнопку <b>Поделиться</b> внизу экрана Safari</span></li>
+        <li><span class="num">2</span><span id="step2">Выбери <b>На экран «Домой»</b> и нажми <b>Добавить</b></span></li>
+        <li><span class="num">3</span><span id="step3">Открой иконку <b>GhostGram</b> с рабочего стола и включи уведомления</span></li>
+      </ol>
+    </div>
+
+    <div class="card" id="actionCard">
+      <h2 id="actionTitle">Подключение уведомлений</h2>
+      <p id="actionDesc">Один раз разреши уведомления, чтобы получить личный ключ для GhostGram v2.</p>
+      <button class="btn btn-primary" id="enableBtn">Включить уведомления</button>
+      <div class="btn-row hidden" id="connectedBtns">
+        <button class="btn btn-primary" id="copyUrlBtn">Скопировать URL</button>
+        <button class="btn btn-glass" id="testBtn">Тест пуша</button>
+      </div>
+    </div>
+
+    <div class="card hidden" id="credsCard">
+      <h2 id="credsTitle">Данные для GhostGram v2</h2>
+      <div class="label" id="lblRelay">URL релея</div>
+      <div class="code-box" id="relayUrlBox"></div>
+      <div class="label" id="lblTarget">URL цели (для режима GhostGram PWA или Webhook)</div>
+      <div class="code-box" id="pwaUrlBox"></div>
+      <ol class="steps" style="margin-top: 12px;">
+        <li><span class="num">1</span><span id="gStep1">Открой в GhostGram: <b>Настройки -> Ghostgram -> Еще -> Уведомления (Sideload)</b></span></li>
+        <li><span class="num">2</span><span id="gStep2">Включи <b>Web Push релей</b>, вставь <b>URL релея</b> выше</span></li>
+        <li><span class="num">3</span><span id="gStep3">Выбери <b>GhostGram PWA</b> (или <b>Webhook</b> на билде 21) и вставь <b>URL цели</b></span></li>
+        <li><span class="num">4</span><span id="gStep4">Нажми <b>Синхронизировать и зарегистрировать</b></span></li>
+      </ol>
+      <button class="muted-link" id="rebindBtn">Переподписать устройство</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      const isRu = /^(ru|uk|be)/i.test(navigator.language || 'ru');
+      const T = isRu ? {
+        heroSub: 'Мгновенные Web Push уведомления для GhostGram v2 с 0% расхода батареи',
+        statusOff: 'Уведомления не включены',
+        statusOn: 'Активно и готово к пушам',
+        statusNeedInstall: 'Открой с экрана «Домой»',
+        statusDenied: 'Уведомления запрещены в настройках iOS',
+        enable: 'Включить уведомления',
+        enabling: 'Подключение...',
+        copied: 'Скопировано в буфер обмена',
+        testSent: 'Тестовый пуш отправлен',
+        testFail: 'Не удалось отправить тест',
+        subFail: 'Ошибка подписки: ',
+        unsupported: 'Твой браузер не поддерживает Web Push (нужен iOS 16.4+ Safari)',
+      } : {
+        heroSub: 'Instant Web Push notifications for GhostGram v2 with 0% battery drain',
+        statusOff: 'Notifications not enabled',
+        statusOn: 'Connected and ready',
+        statusNeedInstall: 'Add to Home Screen first',
+        statusDenied: 'Notifications blocked in iOS Settings',
+        enable: 'Enable Notifications',
+        enabling: 'Connecting...',
+        copied: 'Copied to clipboard',
+        testSent: 'Test notification sent',
+        testFail: 'Failed to send test push',
+        subFail: 'Subscription error: ',
+        unsupported: 'Web Push is not supported in this browser (requires iOS 16.4+ Safari)',
+      };
+
+      if (!isRu) {
+        document.getElementById('heroSub').textContent = T.heroSub;
+        document.getElementById('installTitle').textContent = 'Add to Home Screen';
+        document.getElementById('installDesc').textContent = 'iOS only enables Web Push for web apps installed on your Home Screen via Safari.';
+        document.getElementById('step1').innerHTML = 'Tap the <b>Share</b> button at the bottom of Safari';
+        document.getElementById('step2').innerHTML = 'Choose <b>Add to Home Screen</b> and tap <b>Add</b>';
+        document.getElementById('step3').innerHTML = 'Open the <b>GhostGram</b> icon from your Home Screen and enable notifications';
+        document.getElementById('actionTitle').textContent = 'Notification Setup';
+        document.getElementById('actionDesc').textContent = 'Allow notifications once to generate your personal push URL for GhostGram v2.';
+        document.getElementById('enableBtn').textContent = T.enable;
+        document.getElementById('copyUrlBtn').textContent = 'Copy Push URL';
+        document.getElementById('testBtn').textContent = 'Test Push';
+        document.getElementById('credsTitle').textContent = 'GhostGram v2 Settings';
+        document.getElementById('lblRelay').textContent = 'Relay URL';
+        document.getElementById('lblTarget').textContent = 'Target URL (GhostGram PWA or Webhook)';
+        document.getElementById('gStep1').innerHTML = 'Open GhostGram: <b>Settings -> Ghostgram -> More -> Sideload Push</b>';
+        document.getElementById('gStep2').innerHTML = 'Enable <b>Web Push Relay</b> and paste the <b>Relay URL</b> above';
+        document.getElementById('gStep3').innerHTML = 'Choose <b>GhostGram PWA</b> (or <b>Webhook</b> on build 21) and paste the <b>Target URL</b>';
+        document.getElementById('gStep4').innerHTML = 'Tap <b>Sync & Register</b>';
+        document.getElementById('rebindBtn').textContent = 'Re-subscribe device';
+      }
+
+      const statusDot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+      const installCard = document.getElementById('installCard');
+      const enableBtn = document.getElementById('enableBtn');
+      const connectedBtns = document.getElementById('connectedBtns');
+      const credsCard = document.getElementById('credsCard');
+      const relayUrlBox = document.getElementById('relayUrlBox');
+      const pwaUrlBox = document.getElementById('pwaUrlBox');
+      const toastEl = document.getElementById('toast');
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+      }
+
+      function setStatus(state, text) {
+        statusDot.className = 'dot' + (state === 'on' ? ' on' : state === 'err' ? ' err' : '');
+        statusText.textContent = text;
+      }
+
+      function urlBase64ToUint8Array(base64String) {
+        const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+        const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const rawData = atob(base64);
+        const outputArray = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; ++i) {
+          outputArray[i] = rawData.charCodeAt(i);
+        }
+        return outputArray;
+      }
+
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+
+      function renderConnected(pwaKey, pwaUrl) {
+        localStorage.setItem('gg_pwa_key', pwaKey);
+        localStorage.setItem('gg_pwa_url', pwaUrl);
+        relayUrlBox.textContent = window.location.origin;
+        pwaUrlBox.textContent = pwaUrl;
+        enableBtn.classList.add('hidden');
+        connectedBtns.classList.remove('hidden');
+        credsCard.classList.remove('hidden');
+        setStatus('on', T.statusOn);
+      }
+
+      async function subscribeDevice(forceRenew) {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+          showToast(T.unsupported);
+          return;
+        }
+        enableBtn.disabled = true;
+        enableBtn.textContent = T.enabling;
+        try {
+          const perm = await Notification.requestPermission();
+          if (perm !== 'granted') {
+            setStatus('err', T.statusDenied);
+            enableBtn.disabled = false;
+            enableBtn.textContent = T.enable;
+            return;
+          }
+
+          const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+          await navigator.serviceWorker.ready;
+
+          const vapidRes = await fetch('/vapid-public-key');
+          const vapidData = await vapidRes.json();
+          if (!vapidData.ok || !vapidData.publicKey) {
+            throw new Error('Missing VAPID public key');
+          }
+
+          let sub = await reg.pushManager.getSubscription();
+          if (sub && forceRenew) {
+            await sub.unsubscribe().catch(() => {});
+            sub = null;
+          }
+          if (!sub) {
+            sub = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(vapidData.publicKey),
+            });
+          }
+
+          const existingKey = localStorage.getItem('gg_pwa_key') || '';
+          const res = await fetch('/pwa/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              pwaKey: existingKey,
+              subscription: sub.toJSON(),
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            throw new Error(data.error || ('HTTP ' + res.status));
+          }
+          renderConnected(data.pwaKey, data.pwaUrl);
+        } catch (err) {
+          setStatus('err', T.statusOff);
+          showToast(T.subFail + (err.message || err));
+          enableBtn.disabled = false;
+          enableBtn.textContent = T.enable;
+        }
+      }
+
+      enableBtn.addEventListener('click', () => subscribeDevice(false));
+      document.getElementById('rebindBtn').addEventListener('click', () => subscribeDevice(true));
+
+      document.getElementById('copyUrlBtn').addEventListener('click', async () => {
+        const url = localStorage.getItem('gg_pwa_url') || pwaUrlBox.textContent;
+        try {
+          await navigator.clipboard.writeText(url);
+          showToast(T.copied);
+        } catch {
+          showToast(url);
+        }
+      });
+
+      document.getElementById('testBtn').addEventListener('click', async () => {
+        const pwaKey = localStorage.getItem('gg_pwa_key') || '';
+        if (!pwaKey) return;
+        try {
+          const res = await fetch('/pwa/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pwaKey }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.ok) {
+            showToast(T.testSent);
+          } else {
+            showToast(data.error || T.testFail);
+          }
+        } catch {
+          showToast(T.testFail);
+        }
+      });
+
+      // Initial state check
+      (async function init() {
+        if (isIOS && !isStandalone) {
+          installCard.classList.remove('hidden');
+          setStatus('off', T.statusNeedInstall);
+          enableBtn.disabled = true;
+          return;
+        }
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+          setStatus('err', T.unsupported);
+          enableBtn.disabled = true;
+          return;
+        }
+        if (Notification.permission === 'denied') {
+          setStatus('err', T.statusDenied);
+          return;
+        }
+        const savedKey = localStorage.getItem('gg_pwa_key');
+        const savedUrl = localStorage.getItem('gg_pwa_url');
+        if (Notification.permission === 'granted' && savedKey && savedUrl) {
+          renderConnected(savedKey, savedUrl);
+          // Silently ensure SW is registered and up to date
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+        } else {
+          setStatus('off', T.statusOff);
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>`;
+}

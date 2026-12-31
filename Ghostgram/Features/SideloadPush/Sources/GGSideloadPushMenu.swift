@@ -1,10 +1,15 @@
 import Foundation
+import UIKit
 import PromptUI
 import GGCore
 import GGSettingsUI
 
 /// Declarative settings UI inside Settings -> Ghostgram -> More -> Sideload Push.
 enum GGSideloadPushMenu {
+    private static var isRu: Bool {
+        let lang = (Locale.preferredLanguages.first ?? "en").lowercased()
+        return lang.hasPrefix("ru") || lang.hasPrefix("uk") || lang.hasPrefix("be")
+    }
     static let localSection = GGMenuSectionID("sideloadPush.local")
     static let localOptionsSection = GGMenuSectionID("sideloadPush.localOptions")
     static let relaySection = GGMenuSectionID("sideloadPush.relay")
@@ -226,11 +231,29 @@ enum GGSideloadPushMenu {
             order: 400,
             title: { GGStrings.SideloadPush.Menu.deliveryTarget },
             kind: .choice(.global(GGSideloadPushSettings.deliveryTarget), options: [
+                GGMenuChoiceOption(value: GGSideloadDeliveryTarget.pwa.rawValue, title: { "GhostGram Push (PWA)" }),
                 GGMenuChoiceOption(value: GGSideloadDeliveryTarget.bark.rawValue, title: { GGStrings.SideloadPush.Target.bark }),
                 GGMenuChoiceOption(value: GGSideloadDeliveryTarget.ntfy.rawValue, title: { GGStrings.SideloadPush.Target.ntfy }),
                 GGMenuChoiceOption(value: GGSideloadDeliveryTarget.webhook.rawValue, title: { GGStrings.SideloadPush.Target.webhook })
             ]),
             isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.openPwa",
+            section: relay,
+            order: 450,
+            title: { GGSideloadPushMenu.isRu ? "Открыть GhostGram Push PWA в Safari" : "Open GhostGram Push PWA in Safari" },
+            kind: .action({ _ in
+                if let base = GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value),
+                   let url = URL(string: base) {
+                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                }
+            }),
+            isVisible: { _ in
+                GGSideloadPushSettings.webPushEnabled.value
+                    && GGSideloadPushSettings.deliveryTarget.value == GGSideloadDeliveryTarget.pwa.rawValue
+                    && GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value) != nil
+            }
         ))
         GGMenuRegistry.register(GGMenuRow(
             id: "sideloadPush.targetEndpoint",

@@ -1,4 +1,27 @@
-// Delivers parsed notifications to Bark (iOS App Store), ntfy, or a custom webhook.
+// Delivers parsed notifications to GhostGram Push PWA (Web Push + VAPID), Bark, ntfy, or a custom webhook.
+import { getOrCreateVapidKeys, sendWebPushToSubscription } from './vapid.mjs';
+
+export function extractPwaKey(targetEndpoint) {
+  const trimmed = String(targetEndpoint || '').trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    throw new Error('PWA targetEndpoint is empty');
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const url = new URL(trimmed);
+    const parts = url.pathname.split('/').filter(Boolean);
+    const sendIdx = parts.indexOf('send');
+    if (sendIdx >= 0 && parts[sendIdx + 1]) {
+      return parts[sendIdx + 1];
+    }
+    if (parts.length >= 2 && parts[0] === 'pwa') {
+      return parts[1];
+    }
+    if (parts.length >= 1) {
+      return parts[parts.length - 1];
+    }
+  }
+  return trimmed;
+}
 
 export function normalizeBarkPushUrl(targetEndpoint) {
   const trimmed = String(targetEndpoint || '').trim().replace(/\/+$/, '');
@@ -27,8 +50,49 @@ export function normalizeBarkPushUrl(targetEndpoint) {
   };
 }
 
-export async function deliverNotification(channel, notification, fetchImpl = fetch) {
+export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEnv = {}, vapidSubject, fetchImpl = fetch }) {
+  if (!store) {
+    throw new Error('PWA delivery requires a store');
+  }
+  const raw = await store.get(`pwa:${pwaKey}`);
+  if (!raw) {
+    const err = new Error('PWA device subscription not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  const record = JSON.parse(raw);
+  const vapidKeys = await getOrCreateVapidKeys(store, vapidEnv);
+  await sendWebPushToSubscription(
+    record.subscription,
+    {
+      title: notification.title || 'GhostGram',
+      subtitle: notification.subtitle || '',
+      body: notification.body || 'Новое сообщение',
+      deepLink: notification.deepLink || 'tg://',
+      muted: Boolean(notification.muted),
+    },
+    vapidKeys,
+    fetchImpl,
+    {
+      subject: vapidSubject,
+      muted: Boolean(notification.muted),
+    }
+  );
+  return { ok: true, provider: 'pwa' };
+}
+
+export async function deliverNotification(channel, notification, fetchImpl = fetch, runtime = {}) {
   const target = (channel.target || 'bark').toLowerCase();
+
+  if (target === 'pwa' || target === 'webpush') {
+    const pwaKey = extractPwaKey(channel.targetEndpoint);
+    return deliverPwaPushByKey(pwaKey, notification, {
+      store: runtime.store,
+      vapidEnv: runtime.vapidEnv,
+      vapidSubject: runtime.vapidSubject,
+      fetchImpl,
+    });
+  }
 
   if (target === 'bark') {
     const { endpoint, deviceKey } = normalizeBarkPushUrl(channel.targetEndpoint);
@@ -90,6 +154,22 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
 
   if (target === 'webhook') {
     const url = String(channel.targetEndpoint || '').trim();
+    // Shortcut: if webhook points to our own /pwa/send/:pwaKey, deliver directly without self-fetch.
+    if (runtime.store && /\/pwa\/send\/([a-zA-Z0-9_-]{8,128})\/?$/i.test(url)) {
+      const match = url.match(/\/pwa\/send\/([a-zA-Z0-9_-]{8,128})\/?$/i);
+      if (match && match[1]) {
+        const existing = await runtime.store.get(`pwa:${match[1]}`);
+        if (existing) {
+          return deliverPwaPushByKey(match[1], notification, {
+            store: runtime.store,
+            vapidEnv: runtime.vapidEnv,
+            vapidSubject: runtime.vapidSubject,
+            fetchImpl,
+          });
+        }
+      }
+    }
+
     const headers = { 'Content-Type': 'application/json; charset=utf-8' };
     if (channel.targetToken) {
       headers.Authorization = `Bearer ${channel.targetToken}`;

@@ -2,6 +2,7 @@ import Foundation
 import GGCore
 
 public enum GGSideloadDeliveryTarget: String, CaseIterable {
+    case pwa
     case bark
     case ntfy
     case webhook
@@ -30,7 +31,7 @@ public enum GGSideloadPushSettings {
     public static let webPushEnabled = GGSetting<Bool>("sideloadPush.webPushEnabled", default: false)
     public static let relayUrl = GGSetting<String>("sideloadPush.relayUrl", default: "")
     public static let relaySecret = GGSetting<String>("sideloadPush.relaySecret", default: "", flags: [.noExport])
-    public static let deliveryTarget = GGSetting<String>("sideloadPush.deliveryTarget", default: GGSideloadDeliveryTarget.bark.rawValue)
+    public static let deliveryTarget = GGSetting<String>("sideloadPush.deliveryTarget", default: GGSideloadDeliveryTarget.pwa.rawValue)
     public static let targetEndpoint = GGSetting<String>("sideloadPush.targetEndpoint", default: "")
     public static let targetToken = GGSetting<String>("sideloadPush.targetToken", default: "", flags: [.noExport])
     public static let shareDecryptKey = GGSetting<Bool>("sideloadPush.shareDecryptKey", default: true)

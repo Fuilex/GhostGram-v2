@@ -1,11 +1,29 @@
-import { decryptWebPushRequest } from './webpush-decrypt.mjs';
+import { decryptWebPushRequest, bytesToBase64Url } from './webpush-decrypt.mjs';
 import { parseTelegramWebPush } from './telegram-parser.mjs';
-import { deliverNotification } from './deliver.mjs';
+import { deliverNotification, deliverPwaPushByKey } from './deliver.mjs';
+import { getOrCreateVapidKeys } from './vapid.mjs';
+import {
+  renderPwaHtml,
+  renderManifest,
+  renderServiceWorker,
+  renderOpenRedirectHtml,
+} from './pwa-ui.mjs';
+import { ICON_180_B64, ICON_192_B64, ICON_512_B64, decodeBase64Bytes } from './pwa-icon.mjs';
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
+  });
+}
+
+function pngResponse(b64) {
+  return new Response(decodeBase64Bytes(b64), {
+    status: 200,
+    headers: {
+      'Content-Type': 'image/png',
+      'Cache-Control': 'public, max-age=604800',
+    },
   });
 }
 
@@ -15,19 +33,182 @@ function isAuthorized(request, secret) {
   return auth === `Bearer ${secret}`;
 }
 
+function generatePwaKey() {
+  const random = crypto.getRandomValues(new Uint8Array(18));
+  return `ggp_${bytesToBase64Url(random)}`;
+}
+
 /**
  * Framework-agnostic request handler shared by both Cloudflare Workers and the Node.js server.
  * `store` implements `{ get(key), put(key, value) }`.
  */
-export async function handleRelayRequest(request, { store, relaySecret = '', fetchImpl = fetch }) {
+export async function handleRelayRequest(
+  request,
+  {
+    store,
+    relaySecret = '',
+    vapidPublicKey = '',
+    vapidPrivateKey = '',
+    vapidSubject = 'mailto:push@ghostgram.app',
+    fetchImpl = fetch,
+  }
+) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
+  const vapidEnv = { publicKey: vapidPublicKey, privateKey: vapidPrivateKey };
+  const deliveryRuntime = { store, vapidEnv, vapidSubject };
 
-  if (request.method === 'GET' && (path === '/' || path === '/health')) {
-    return jsonResponse({ ok: true, service: 'ghostgram-v2-push-relay' });
+  // MARK: Health & PWA static assets
+  if (request.method === 'GET' && path === '/health') {
+    return jsonResponse({ ok: true, service: 'ghostgram-v2-push-relay', pwa: true });
   }
 
-  // POST /register — saves channel configuration from GhostGram v2 iOS app.
+  if (request.method === 'GET' && path === '/') {
+    return new Response(renderPwaHtml(), {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      },
+    });
+  }
+
+  if (request.method === 'GET' && path === '/manifest.webmanifest') {
+    return new Response(renderManifest(), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/manifest+json; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      },
+    });
+  }
+
+  if (request.method === 'GET' && path === '/sw.js') {
+    return new Response(renderServiceWorker(), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Service-Worker-Allowed': '/',
+        'Cache-Control': 'no-cache',
+      },
+    });
+  }
+
+  if (request.method === 'GET' && (path === '/apple-touch-icon.png' || path === '/icon-180.png')) {
+    return pngResponse(ICON_180_B64);
+  }
+  if (request.method === 'GET' && path === '/icon-192.png') {
+    return pngResponse(ICON_192_B64);
+  }
+  if (request.method === 'GET' && path === '/icon-512.png') {
+    return pngResponse(ICON_512_B64);
+  }
+
+  if (request.method === 'GET' && path === '/open') {
+    const target = url.searchParams.get('to') || 'tg://';
+    return new Response(renderOpenRedirectHtml(target), {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  // MARK: PWA Web Push subscription API
+  if (request.method === 'GET' && path === '/vapid-public-key') {
+    const vapidKeys = await getOrCreateVapidKeys(store, vapidEnv);
+    return jsonResponse({ ok: true, publicKey: vapidKeys.publicKey });
+  }
+
+  if (request.method === 'POST' && path === '/pwa/subscribe') {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ ok: false, error: 'Invalid JSON' }, 400);
+    }
+    const sub = body?.subscription;
+    if (!sub || !sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) {
+      return jsonResponse({ ok: false, error: 'Invalid PushSubscription' }, 400);
+    }
+    const requestedKey = String(body.pwaKey || '').trim();
+    const pwaKey = /^[a-zA-Z0-9_-]{8,128}$/.test(requestedKey) ? requestedKey : generatePwaKey();
+
+    await store.put(
+      `pwa:${pwaKey}`,
+      JSON.stringify({
+        pwaKey,
+        subscription: {
+          endpoint: String(sub.endpoint),
+          keys: {
+            p256dh: String(sub.keys.p256dh),
+            auth: String(sub.keys.auth),
+          },
+        },
+        updatedAt: Date.now(),
+      })
+    );
+
+    const pwaUrl = `${url.origin}/pwa/send/${pwaKey}`;
+    return jsonResponse({ ok: true, pwaKey, pwaUrl });
+  }
+
+  if (request.method === 'POST' && path === '/pwa/test') {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ ok: false, error: 'Invalid JSON' }, 400);
+    }
+    const pwaKey = String(body?.pwaKey || '').trim();
+    if (!/^[a-zA-Z0-9_-]{8,128}$/.test(pwaKey)) {
+      return jsonResponse({ ok: false, error: 'Invalid pwaKey' }, 400);
+    }
+    try {
+      await deliverPwaPushByKey(
+        pwaKey,
+        {
+          title: 'GhostGram',
+          subtitle: '',
+          body: 'Тестовое уведомление GhostGram Push доставлено',
+          deepLink: 'tg://',
+          muted: false,
+        },
+        { store, vapidEnv, vapidSubject, fetchImpl }
+      );
+      return jsonResponse({ ok: true });
+    } catch (err) {
+      return jsonResponse({ ok: false, error: String(err.message || err) }, err.statusCode || 502);
+    }
+  }
+
+  // POST /pwa/send/:pwaKey — compatible with GhostGram Build 21's Webhook delivery target
+  if (request.method === 'POST' && path.startsWith('/pwa/send/')) {
+    const pwaKey = path.slice('/pwa/send/'.length);
+    if (!/^[a-zA-Z0-9_-]{8,128}$/.test(pwaKey)) {
+      return jsonResponse({ ok: false, error: 'Invalid pwaKey' }, 400);
+    }
+    const body = await request.json().catch(() => ({}));
+    try {
+      await deliverPwaPushByKey(
+        pwaKey,
+        {
+          title: body.title || 'GhostGram',
+          subtitle: body.subtitle || '',
+          body: body.body || 'Новое сообщение',
+          deepLink: body.deepLink || 'tg://',
+          muted: Boolean(body.muted),
+        },
+        { store, vapidEnv, vapidSubject, fetchImpl }
+      );
+      return jsonResponse({ ok: true });
+    } catch (err) {
+      return jsonResponse({ ok: false, error: String(err.message || err) }, err.statusCode || 502);
+    }
+  }
+
+  // MARK: GhostGram Telegram Web Push (token_type = 10) Relay API
   if (request.method === 'POST' && path === '/register') {
     if (!isAuthorized(request, relaySecret)) {
       return jsonResponse({ ok: false, error: 'Unauthorized' }, 401);
@@ -46,7 +227,7 @@ export async function handleRelayRequest(request, { store, relaySecret = '', fet
 
     const record = {
       channelId,
-      target: String(body.target || 'bark').toLowerCase(),
+      target: String(body.target || 'pwa').toLowerCase(),
       targetEndpoint,
       targetToken: body.targetToken ? String(body.targetToken) : '',
       hidePreview: Boolean(body.hidePreview),
@@ -59,7 +240,6 @@ export async function handleRelayRequest(request, { store, relaySecret = '', fet
     return jsonResponse({ ok: true, channelId });
   }
 
-  // POST /test/:channelId — sends a test notification immediately.
   if (request.method === 'POST' && path.startsWith('/test/')) {
     if (!isAuthorized(request, relaySecret)) {
       return jsonResponse({ ok: false, error: 'Unauthorized' }, 401);
@@ -81,7 +261,8 @@ export async function handleRelayRequest(request, { store, relaySecret = '', fet
           deepLink: 'tg://',
           muted: false,
         },
-        fetchImpl
+        fetchImpl,
+        deliveryRuntime
       );
       return jsonResponse({ ok: true });
     } catch (err) {
@@ -89,12 +270,10 @@ export async function handleRelayRequest(request, { store, relaySecret = '', fet
     }
   }
 
-  // POST /push/:channelId — Telegram Web Push (token_type = 10) endpoint.
   if (request.method === 'POST' && path.startsWith('/push/')) {
     const channelId = path.slice('/push/'.length);
     const raw = await store.get(channelId);
     if (!raw) {
-      // Returning 410 Gone tells Telegram to unregister an orphaned subscription.
       return new Response('Channel not found', { status: 410 });
     }
     const channel = JSON.parse(raw);
@@ -104,7 +283,6 @@ export async function handleRelayRequest(request, { store, relaySecret = '', fet
     try {
       decryptedText = await decryptWebPushRequest(bodyBytes, request.headers, channel);
     } catch {
-      // If decryption fails (e.g. key rotation or zero-knowledge mode), fall back to generic alert.
       decryptedText = null;
     }
 
@@ -117,7 +295,7 @@ export async function handleRelayRequest(request, { store, relaySecret = '', fet
     }
 
     try {
-      await deliverNotification(channel, notification, fetchImpl);
+      await deliverNotification(channel, notification, fetchImpl, deliveryRuntime);
       return new Response(null, { status: 201 });
     } catch (err) {
       return jsonResponse({ ok: false, error: String(err.message || err) }, 502);
@@ -132,6 +310,9 @@ export default {
     return handleRelayRequest(request, {
       store: env.CHANNELS,
       relaySecret: env.RELAY_SECRET || '',
+      vapidPublicKey: env.VAPID_PUBLIC_KEY || '',
+      vapidPrivateKey: env.VAPID_PRIVATE_KEY || '',
+      vapidSubject: env.VAPID_SUBJECT || 'mailto:push@ghostgram.app',
     });
   },
 };
