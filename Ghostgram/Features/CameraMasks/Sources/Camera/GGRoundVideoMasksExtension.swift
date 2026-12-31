@@ -50,7 +50,6 @@ final class GGRoundVideoMasksExtension: GGRoundVideoCameraExtension {
 
         self.button.backgroundColor = .clear
         self.button.tintColor = .white
-        self.button.adjustsImageWhenHighlighted = false
         self.button.accessibilityLabel = GGStrings.CameraMasks.Masks.title
         self.button.addTarget(self, action: #selector(self.buttonTouchDown), for: [.touchDown, .touchDragEnter])
         self.button.addTarget(self, action: #selector(self.buttonTouchUp), for: [.touchCancel, .touchDragExit, .touchUpOutside])
