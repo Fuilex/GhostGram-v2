@@ -553,6 +553,7 @@ export function renderPwaHtml(rawIconId) {
       const previewIcon = document.getElementById('previewIcon');
       const iconGrid = document.getElementById('iconGrid');
       const installCard = document.getElementById('installCard');
+      const actionCard = document.getElementById('actionCard');
       const enableBtn = document.getElementById('enableBtn');
       const connectedBtns = document.getElementById('connectedBtns');
       const credsCard = document.getElementById('credsCard');
@@ -772,8 +773,7 @@ export function renderPwaHtml(rawIconId) {
 
         if (isIOS && !isStandalone) {
           installCard.classList.remove('hidden');
-          setStatus('off', T.statusNeedInstall);
-          enableBtn.disabled = true;
+          actionCard.classList.add('hidden');
           return;
         }
         if (!('Notification' in window) || !('serviceWorker' in navigator)) {
