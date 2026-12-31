@@ -581,15 +581,17 @@ test('Foreground presence suppresses pushes while app is active and resumes imme
   const store = createMemoryStore();
   const hub = new PresenceHub();
   const presence = {
-    async isActive(channelId) {
-      const r = await hub.fetch(new Request(`https://presence.internal/check?channelId=${encodeURIComponent(channelId)}`));
+    async isActive(keysOrId) {
+      const keys = Array.isArray(keysOrId) ? keysOrId : [keysOrId];
+      const r = await hub.fetch(new Request(`https://presence.internal/check?keys=${encodeURIComponent(keys.join(','))}`));
       return Boolean((await r.json()).active);
     },
-    async setActive(channelId, active, ttlSec) {
+    async setActive(keysOrId, active, ttlSec) {
+      const keys = Array.isArray(keysOrId) ? keysOrId : [keysOrId];
       const r = await hub.fetch(new Request('https://presence.internal/set', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channelId, active, ttlSec }),
+        body: JSON.stringify({ keys, active, ttlSec }),
       }));
       return Number((await r.json()).until || 0);
     },

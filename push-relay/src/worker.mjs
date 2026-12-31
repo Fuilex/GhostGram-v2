@@ -1,6 +1,6 @@
 import { decryptWebPushRequest, bytesToBase64Url } from './webpush-decrypt.mjs';
 import { parseTelegramWebPush } from './telegram-parser.mjs';
-import { deliverNotification, deliverPwaPushByKey, normalizeBarkPushUrl } from './deliver.mjs';
+import { deliverNotification, deliverPwaPushByKey, extractPwaKey, normalizeBarkPushUrl } from './deliver.mjs';
 import { getOrCreateVapidKeys } from './vapid.mjs';
 import {
   renderPwaHtml,
@@ -92,8 +92,25 @@ function validateChannelTarget(target, targetEndpoint, requestOrigin) {
   }
 }
 
+function presenceKeysForChannel(channelId, channel) {
+  const keys = [channelId];
+  if (channel && channel.targetEndpoint) {
+    const target = String(channel.target || 'pwa').toLowerCase();
+    const ep = String(channel.targetEndpoint).trim();
+    if (target === 'pwa' || target === 'webpush' || ep.includes('/pwa/send/')) {
+      try {
+        const pwaKey = extractPwaKey(ep);
+        if (pwaKey) keys.push(`pwa:${pwaKey}`);
+      } catch {}
+    } else if (ep) {
+      keys.push(`tgt:${target}:${ep}`);
+    }
+  }
+  return keys;
+}
+
 /**
- * Durable Object that holds in-memory foreground presence timestamps per channelId.
+ * Durable Object that holds in-memory foreground presence timestamps per key (channelId and targetKey).
  * Zero KV writes and 0ms global consistency across Cloudflare PoPs.
  */
 export class PresenceHub {
@@ -112,26 +129,37 @@ export class PresenceHub {
     const url = new URL(request.url);
     const now = Date.now();
     if (request.method === 'GET' && url.pathname === '/check') {
-      const channelId = url.searchParams.get('channelId') || '';
-      const until = this.activeUntil.get(channelId) || 0;
-      if (until <= now) {
-        if (until) this.activeUntil.delete(channelId);
-        return jsonResponse({ active: false, until: 0 });
+      const keysParam = url.searchParams.get('keys') || url.searchParams.get('channelId') || '';
+      const keys = keysParam.split(',').filter(Boolean);
+      let maxUntil = 0;
+      for (const k of keys) {
+        const until = this.activeUntil.get(k) || 0;
+        if (until <= now) {
+          if (until) this.activeUntil.delete(k);
+        } else if (until > maxUntil) {
+          maxUntil = until;
+        }
       }
-      return jsonResponse({ active: true, until });
+      return jsonResponse({ active: maxUntil > now, until: maxUntil });
     }
     if (request.method === 'POST' && url.pathname === '/set') {
       const body = await request.json().catch(() => ({}));
-      const channelId = String(body.channelId || '');
-      if (!channelId) return jsonResponse({ ok: false }, 400);
+      const keys = Array.isArray(body.keys)
+        ? body.keys.map((k) => String(k || '')).filter(Boolean)
+        : (body.channelId ? [String(body.channelId)] : []);
+      if (keys.length === 0) return jsonResponse({ ok: false }, 400);
       if (body.active) {
         const ttlSec = Math.max(30, Math.min(180, Math.round(Number(body.ttlSec) || 75)));
         const until = now + ttlSec * 1000;
-        this.activeUntil.set(channelId, until);
+        for (const k of keys) {
+          this.activeUntil.set(k, until);
+        }
         this.prune(now);
         return jsonResponse({ ok: true, active: true, until });
       }
-      this.activeUntil.delete(channelId);
+      for (const k of keys) {
+        this.activeUntil.delete(k);
+      }
       return jsonResponse({ ok: true, active: false, until: 0 });
     }
     return jsonResponse({ ok: false }, 404);
@@ -140,29 +168,35 @@ export class PresenceHub {
 
 function createKvPresenceAdapter(store) {
   return {
-    async isActive(channelId) {
-      const raw = await store.get(`fg:${channelId}`);
-      if (!raw) return false;
-      try {
-        const parsed = JSON.parse(raw);
-        return typeof parsed?.until === 'number' && Date.now() < parsed.until;
-      } catch {
-        return false;
+    async isActive(keysOrId) {
+      const keys = Array.isArray(keysOrId) ? keysOrId : [keysOrId];
+      for (const id of keys) {
+        const raw = await store.get(`fg:${id}`);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          if (typeof parsed?.until === 'number' && Date.now() < parsed.until) {
+            return true;
+          }
+        } catch {}
       }
+      return false;
     },
-    async setActive(channelId, active, ttlSec) {
-      const key = `fg:${channelId}`;
+    async setActive(keysOrId, active, ttlSec) {
+      const keys = Array.isArray(keysOrId) ? keysOrId : [keysOrId];
       if (active) {
         const until = Date.now() + ttlSec * 1000;
         const kvTtl = Math.max(60, ttlSec + 30);
-        await store.put(key, JSON.stringify({ until }), { expirationTtl: kvTtl });
+        await Promise.all(keys.map((id) => store.put(`fg:${id}`, JSON.stringify({ until }), { expirationTtl: kvTtl })));
         return until;
       }
-      if (typeof store.delete === 'function') {
-        await store.delete(key);
-      } else {
-        await store.put(key, JSON.stringify({ until: 0 }), { expirationTtl: 60 });
-      }
+      await Promise.all(
+        keys.map((id) =>
+          typeof store.delete === 'function'
+            ? store.delete(`fg:${id}`)
+            : store.put(`fg:${id}`, JSON.stringify({ until: 0 }), { expirationTtl: 60 })
+        )
+      );
       return 0;
     },
   };
@@ -171,17 +205,19 @@ function createKvPresenceAdapter(store) {
 function createDurableObjectPresenceAdapter(namespace) {
   const stub = namespace.get(namespace.idFromName('global'));
   return {
-    async isActive(channelId) {
-      const res = await stub.fetch(`https://presence.internal/check?channelId=${encodeURIComponent(channelId)}`);
+    async isActive(keysOrId) {
+      const keys = Array.isArray(keysOrId) ? keysOrId : [keysOrId];
+      const res = await stub.fetch(`https://presence.internal/check?keys=${encodeURIComponent(keys.join(','))}`);
       if (!res.ok) return false;
       const data = await res.json().catch(() => null);
       return Boolean(data?.active);
     },
-    async setActive(channelId, active, ttlSec) {
+    async setActive(keysOrId, active, ttlSec) {
+      const keys = Array.isArray(keysOrId) ? keysOrId : [keysOrId];
       const res = await stub.fetch('https://presence.internal/set', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channelId, active, ttlSec }),
+        body: JSON.stringify({ keys, active, ttlSec }),
       });
       const data = await res.json().catch(() => ({}));
       return Number(data?.until || 0);
@@ -594,8 +630,9 @@ export async function handleRelayRequest(
 
     const active = Boolean(body?.active);
     const ttlSec = Math.max(30, Math.min(180, Math.round(Number(body?.ttlSec) || 75)));
+    const pKeys = presenceKeysForChannel(channelId, channel);
     try {
-      const until = await presenceAdapter.setActive(channelId, active, ttlSec);
+      const until = await presenceAdapter.setActive(pKeys, active, ttlSec);
       return jsonResponse({ ok: true, active, until });
     } catch (err) {
       return jsonResponse({ ok: false, error: String(err.message || err) }, 500);
@@ -607,17 +644,16 @@ export async function handleRelayRequest(
     if (!/^[a-zA-Z0-9_-]{12,128}$/.test(channelId)) {
       return new Response('Invalid channel', { status: 400, headers: SECURITY_HEADERS });
     }
-    const [raw, isForeground] = await Promise.all([
-      store.get(channelId),
-      presenceAdapter.isActive(channelId).catch(() => false),
-    ]);
+    const raw = await store.get(channelId);
     if (!raw) {
       return new Response('Channel not found', { status: 410, headers: SECURITY_HEADERS });
     }
+    const channel = JSON.parse(raw);
+    const pKeys = presenceKeysForChannel(channelId, channel);
+    const isForeground = await presenceAdapter.isActive(pKeys).catch(() => false);
     if (isForeground) {
       return new Response(null, { status: 201, headers: SECURITY_HEADERS });
     }
-    const channel = JSON.parse(raw);
     let bodyBytes;
     try {
       bodyBytes = await readBoundedBytes(request, 32768);

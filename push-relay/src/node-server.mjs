@@ -42,21 +42,27 @@ function createFileStore(filePath) {
 function createMemoryPresence() {
   const activeUntil = new Map();
   return {
-    async isActive(channelId) {
-      const until = activeUntil.get(channelId) || 0;
-      if (until <= Date.now()) {
-        if (until) activeUntil.delete(channelId);
-        return false;
+    async isActive(keysOrId) {
+      const keys = Array.isArray(keysOrId) ? keysOrId : [keysOrId];
+      const now = Date.now();
+      for (const k of keys) {
+        const until = activeUntil.get(k) || 0;
+        if (until <= now) {
+          if (until) activeUntil.delete(k);
+        } else {
+          return true;
+        }
       }
-      return true;
+      return false;
     },
-    async setActive(channelId, active, ttlSec) {
+    async setActive(keysOrId, active, ttlSec) {
+      const keys = Array.isArray(keysOrId) ? keysOrId : [keysOrId];
       if (active) {
         const until = Date.now() + ttlSec * 1000;
-        activeUntil.set(channelId, until);
+        for (const k of keys) activeUntil.set(k, until);
         return until;
       }
-      activeUntil.delete(channelId);
+      for (const k of keys) activeUntil.delete(k);
       return 0;
     },
   };
