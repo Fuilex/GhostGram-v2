@@ -110,11 +110,13 @@ function presenceKeysForChannel(channelId, channel) {
 }
 
 /**
- * Durable Object that holds in-memory foreground presence timestamps per key (channelId and targetKey).
- * Zero KV writes and 0ms global consistency across Cloudflare PoPs.
+ * Durable Object that holds foreground presence timestamps per key (channelId and targetKey).
+ * Backed by Durable Object SQLite storage (`ctx.storage`) + RAM cache so state survives
+ * Cloudflare idle evictions and deployments, with 0 KV writes and 0ms global consistency.
  */
 export class PresenceHub {
-  constructor() {
+  constructor(ctx = null) {
+    this.ctx = ctx;
     this.activeUntil = new Map();
   }
 
@@ -125,6 +127,21 @@ export class PresenceHub {
     }
   }
 
+  async readUntil(key) {
+    if (this.activeUntil.has(key)) {
+      return this.activeUntil.get(key) || 0;
+    }
+    if (this.ctx?.storage) {
+      const stored = await this.ctx.storage.get(key);
+      const until = typeof stored === 'number' ? stored : 0;
+      if (until > 0) {
+        this.activeUntil.set(key, until);
+      }
+      return until;
+    }
+    return 0;
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const now = Date.now();
@@ -133,9 +150,12 @@ export class PresenceHub {
       const keys = keysParam.split(',').filter(Boolean);
       let maxUntil = 0;
       for (const k of keys) {
-        const until = this.activeUntil.get(k) || 0;
+        const until = await this.readUntil(k);
         if (until <= now) {
-          if (until) this.activeUntil.delete(k);
+          if (until) {
+            this.activeUntil.delete(k);
+            if (this.ctx?.storage) await this.ctx.storage.delete(k);
+          }
         } else if (until > maxUntil) {
           maxUntil = until;
         }
@@ -151,14 +171,22 @@ export class PresenceHub {
       if (body.active) {
         const ttlSec = Math.max(30, Math.min(180, Math.round(Number(body.ttlSec) || 75)));
         const until = now + ttlSec * 1000;
+        const entries = {};
         for (const k of keys) {
           this.activeUntil.set(k, until);
+          entries[k] = until;
+        }
+        if (this.ctx?.storage) {
+          await this.ctx.storage.put(entries);
         }
         this.prune(now);
         return jsonResponse({ ok: true, active: true, until });
       }
       for (const k of keys) {
         this.activeUntil.delete(k);
+      }
+      if (this.ctx?.storage) {
+        await this.ctx.storage.delete(keys);
       }
       return jsonResponse({ ok: true, active: false, until: 0 });
     }
@@ -633,6 +661,7 @@ export async function handleRelayRequest(
     const pKeys = presenceKeysForChannel(channelId, channel);
     try {
       const until = await presenceAdapter.setActive(pKeys, active, ttlSec);
+      console.log(`[presence] ch=${channelId.slice(0, 8)} tgt=${(pKeys[1] || '').slice(0, 12)} active=${active} ttl=${ttlSec}`);
       return jsonResponse({ ok: true, active, until });
     } catch (err) {
       return jsonResponse({ ok: false, error: String(err.message || err) }, 500);
@@ -652,8 +681,10 @@ export async function handleRelayRequest(
     const pKeys = presenceKeysForChannel(channelId, channel);
     const isForeground = await presenceAdapter.isActive(pKeys).catch(() => false);
     if (isForeground) {
+      console.log(`[push] ch=${channelId.slice(0, 8)} tgt=${(pKeys[1] || '').slice(0, 12)} fg=true suppressed`);
       return new Response(null, { status: 201, headers: SECURITY_HEADERS });
     }
+    console.log(`[push] ch=${channelId.slice(0, 8)} tgt=${(pKeys[1] || '').slice(0, 12)} fg=false deliver`);
     let bodyBytes;
     try {
       bodyBytes = await readBoundedBytes(request, 32768);
