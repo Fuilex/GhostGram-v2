@@ -156,9 +156,19 @@ export function clampText(value, maxLen) {
   return String(value || '').trim().slice(0, maxLen);
 }
 
+let cachedStorageKeySecret = '';
+let cachedStorageKey = null;
+
 async function importStorageKey(secretString) {
-  const hash = await crypto.subtle.digest('SHA-256', encoder.encode(String(secretString)));
-  return crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  const s = String(secretString);
+  if (cachedStorageKey && cachedStorageKeySecret === s) {
+    return cachedStorageKey;
+  }
+  const hash = await crypto.subtle.digest('SHA-256', encoder.encode(s));
+  const key = await crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  cachedStorageKeySecret = s;
+  cachedStorageKey = key;
+  return key;
 }
 
 export async function sealSecretForStorage(plaintext, kvEncKey) {

@@ -13,6 +13,7 @@ import { handleRelayRequest } from '../src/worker.mjs';
 function createMemoryStore() {
   const data = new Map();
   return {
+    _allowCache: false,
     async get(k) { return data.has(k) ? data.get(k) : null; },
     async put(k, v) { data.set(k, v); },
   };

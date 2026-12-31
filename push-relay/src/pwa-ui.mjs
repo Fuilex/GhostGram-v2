@@ -89,6 +89,16 @@ self.addEventListener('notificationclick', (event) => {
       if (self.navigator && typeof self.navigator.clearAppBadge === 'function') {
         self.navigator.clearAppBadge().catch(() => {});
       }
+      // Clear all delivered notifications for the same chat when the user taps one
+      try {
+        const list = await self.registration.getNotifications();
+        for (const n of list) {
+          const nLink = n.data && n.data.deepLink;
+          if (!deepLink || deepLink === 'ghostgramv2://' || nLink === deepLink) {
+            n.close();
+          }
+        }
+      } catch {}
       const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of allClients) {
         try {

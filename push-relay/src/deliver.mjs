@@ -55,7 +55,10 @@ export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEn
   if (!store) {
     throw new Error('PWA delivery requires a store');
   }
-  const raw = await store.get(`pwa:${pwaKey}`);
+  const [raw, vapidKeys] = await Promise.all([
+    store.get(`pwa:${pwaKey}`),
+    getOrCreateVapidKeys(store, vapidEnv),
+  ]);
   if (!raw) {
     const err = new Error('PWA device subscription not found');
     err.statusCode = 404;
@@ -64,7 +67,6 @@ export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEn
   const record = JSON.parse(raw);
   assertAllowedWebPushEndpoint(record.subscription?.endpoint);
   const iconId = resolveIconId(record.iconId);
-  const vapidKeys = await getOrCreateVapidKeys(store, vapidEnv);
   await sendWebPushToSubscription(
     record.subscription,
     {

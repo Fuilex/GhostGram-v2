@@ -10,6 +10,10 @@ import {
 const encoder = new TextEncoder();
 const VAPID_STORE_KEY = '__gg_vapid_keys_v1__';
 
+let cachedVapidKeys = null;
+let cachedVapidSignKey = null;
+let cachedVapidPubForSignKey = '';
+
 export async function generateVapidKeys() {
   const kp = await crypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' },
@@ -35,12 +39,16 @@ export async function getOrCreateVapidKeys(store, envKeys = {}) {
       privateKey: String(envKeys.privateKey).trim(),
     };
   }
+  if (cachedVapidKeys && store && store._allowCache !== false) {
+    return cachedVapidKeys;
+  }
   if (store) {
     const raw = await store.get(VAPID_STORE_KEY);
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.publicKey && parsed.privateKey) {
+          if (store._allowCache !== false) cachedVapidKeys = parsed;
           return parsed;
         }
       } catch {
@@ -51,18 +59,22 @@ export async function getOrCreateVapidKeys(store, envKeys = {}) {
   const generated = await generateVapidKeys();
   if (store) {
     await store.put(VAPID_STORE_KEY, JSON.stringify(generated));
+    if (store._allowCache !== false) cachedVapidKeys = generated;
   }
   return generated;
 }
 
 async function importVapidPrivateKey(publicKeyB64Url, privateKeyB64Url) {
+  if (cachedVapidSignKey && cachedVapidPubForSignKey === publicKeyB64Url) {
+    return cachedVapidSignKey;
+  }
   const pub = base64UrlToBytes(publicKeyB64Url);
   if (pub.length !== 65 || pub[0] !== 0x04) {
-    throw new Error('Invalid VAPID public key (expected 65-byte uncompressed P-256 point)');
+    throw new Error('Invalid uncompressed P-256 point');
   }
   const x = bytesToBase64Url(pub.slice(1, 33));
   const y = bytesToBase64Url(pub.slice(33, 65));
-  return crypto.subtle.importKey(
+  const key = await crypto.subtle.importKey(
     'jwk',
     {
       kty: 'EC',
@@ -76,6 +88,9 @@ async function importVapidPrivateKey(publicKeyB64Url, privateKeyB64Url) {
     false,
     ['sign']
   );
+  cachedVapidSignKey = key;
+  cachedVapidPubForSignKey = publicKeyB64Url;
+  return key;
 }
 
 /**
