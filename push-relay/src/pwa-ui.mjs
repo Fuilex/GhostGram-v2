@@ -257,23 +257,8 @@ export function renderPwaHtml(rawIconId) {
       margin: 0 0 6px;
     }
     .subtitle {
-      font-size: 14px; color: var(--muted); margin: 0 0 14px; line-height: 1.4;
+      font-size: 14px; color: var(--muted); margin: 0; line-height: 1.4;
     }
-    .pill {
-      display: inline-flex; align-items: center; gap: 7px;
-      padding: 6px 13px; border-radius: 999px;
-      background: var(--glass);
-      border: 1px solid var(--border);
-      font-size: 13px; font-weight: 500;
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-    }
-    .dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: rgba(255,255,255,0.35);
-    }
-    .dot.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
-    .dot.err { background: var(--red); }
     .card {
       background: var(--glass);
       border: 1px solid var(--border);
@@ -355,8 +340,8 @@ export function renderPwaHtml(rawIconId) {
     }
     .icon-tile.active .icon-check { display: flex; }
     .icon-label {
-      font-size: 10.5px; font-weight: 500;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 64px;
+      font-size: 10px; font-weight: 500;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 68px;
     }
     .icon-tile.active .icon-label { color: #ffffff; }
     .hint {
@@ -439,10 +424,6 @@ export function renderPwaHtml(rawIconId) {
       <img class="app-icon" id="heroIcon" src="/icon/${initialIcon}.png" alt="GhostGram">
       <h1 class="title">GhostGram Push</h1>
       <p class="subtitle" id="heroSub">Мгновенные Web Push уведомления для GhostGram v2 с 0% расхода батареи</p>
-      <div class="pill">
-        <span class="dot" id="statusDot"></span>
-        <span id="statusText">Проверка...</span>
-      </div>
     </div>
 
     <div class="card">
@@ -564,8 +545,6 @@ export function renderPwaHtml(rawIconId) {
       const heroIcon = document.getElementById('heroIcon');
       const previewIcon = document.getElementById('previewIcon');
       const iconGrid = document.getElementById('iconGrid');
-      const statusDot = document.getElementById('statusDot');
-      const statusText = document.getElementById('statusText');
       const installCard = document.getElementById('installCard');
       const enableBtn = document.getElementById('enableBtn');
       const connectedBtns = document.getElementById('connectedBtns');
@@ -583,8 +562,7 @@ export function renderPwaHtml(rawIconId) {
       }
 
       function setStatus(state, text) {
-        statusDot.className = 'dot' + (state === 'on' ? ' on' : state === 'err' ? ' err' : '');
-        statusText.textContent = text;
+        if (state === 'err' && text) showToast(text);
       }
 
       function applyIcon(iconId, announce) {
