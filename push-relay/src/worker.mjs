@@ -100,7 +100,7 @@ export async function handleRelayRequest(
     const iconId = path.slice('/icon/'.length, -'.png'.length);
     return pngResponse(iconId);
   }
-  if (request.method === 'GET' && (path === '/apple-touch-icon.png' || path === '/icon-180.png' || path === '/icon-192.png' || path === '/icon-512.png')) {
+  if (request.method === 'GET' && (path === '/apple-touch-icon.png' || path === '/apple-touch-icon-precomposed.png' || path === '/icon-180.png' || path === '/icon-192.png' || path === '/icon-512.png')) {
     const iconId = resolveIconId(url.searchParams.get('icon') || DEFAULT_ICON_ID);
     return pngResponse(iconId);
   }

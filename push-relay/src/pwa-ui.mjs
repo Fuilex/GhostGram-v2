@@ -18,8 +18,6 @@ export function renderManifest(rawIconId) {
       theme_color: '#000000',
       icons: [
         { src: iconUrl, sizes: '180x180', type: 'image/png', purpose: 'any' },
-        { src: iconUrl, sizes: '192x192', type: 'image/png', purpose: 'any' },
-        { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'any' },
       ],
     },
     null,
@@ -209,8 +207,8 @@ export function renderPwaHtml(rawIconId) {
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="GhostGram">
   <link id="manifestLink" rel="manifest" href="/manifest.webmanifest?icon=${initialIcon}">
-  <link id="appleIconLink" rel="apple-touch-icon" href="/icon/${initialIcon}.png">
-  <link id="favIconLink" rel="icon" type="image/png" href="/icon/${initialIcon}.png">
+  <link id="appleIconLink" rel="apple-touch-icon" sizes="180x180" href="/icon/${initialIcon}.png">
+  <link id="favIconLink" rel="icon" type="image/png" sizes="180x180" href="/icon/${initialIcon}.png">
   <title>GhostGram Push</title>
   <style>
     :root {
@@ -568,6 +566,14 @@ export function renderPwaHtml(rawIconId) {
       function applyIcon(iconId, announce) {
         selectedIcon = iconId;
         localStorage.setItem('gg_pwa_icon', iconId);
+        // In iOS Safari (before Add to Home Screen), reload with ?icon= so Safari reads the
+        // server-rendered <link rel="apple-touch-icon"> and manifest cleanly.
+        if (announce && isIOS && !isStandalone) {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.set('icon', iconId);
+          window.location.replace(nextUrl.toString());
+          return;
+        }
         const src = '/icon/' + iconId + '.png';
         heroIcon.src = src;
         previewIcon.src = src;
