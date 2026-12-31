@@ -86,13 +86,16 @@ public enum GGSideloadPushModule {
         // Lifecycle transitions for silent background audio keep-alive and instant active-state tracking.
         GGLifecycleHooks.applicationWillResignActive.register({
             GGLocalNotificationDispatcher.shared.setAppActive(false)
+            GGWebPushRegistrar.shared.setAppForeground(false)
         })
         GGLifecycleHooks.applicationDidEnterBackground.register({
             GGLocalNotificationDispatcher.shared.setAppActive(false)
+            GGWebPushRegistrar.shared.setAppForeground(false)
             GGBackgroundKeepAlive.shared.startIfEnabled()
         })
         GGLifecycleHooks.applicationDidBecomeActive.register({
             GGLocalNotificationDispatcher.shared.setAppActive(true)
+            GGWebPushRegistrar.shared.setAppForeground(true)
             GGBackgroundKeepAlive.shared.stop()
         })
 

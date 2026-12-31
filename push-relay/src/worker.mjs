@@ -93,13 +93,111 @@ function validateChannelTarget(target, targetEndpoint, requestOrigin) {
 }
 
 /**
+ * Durable Object that holds in-memory foreground presence timestamps per channelId.
+ * Zero KV writes and 0ms global consistency across Cloudflare PoPs.
+ */
+export class PresenceHub {
+  constructor() {
+    this.activeUntil = new Map();
+  }
+
+  prune(now) {
+    if (this.activeUntil.size < 256) return;
+    for (const [k, until] of this.activeUntil) {
+      if (until <= now) this.activeUntil.delete(k);
+    }
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const now = Date.now();
+    if (request.method === 'GET' && url.pathname === '/check') {
+      const channelId = url.searchParams.get('channelId') || '';
+      const until = this.activeUntil.get(channelId) || 0;
+      if (until <= now) {
+        if (until) this.activeUntil.delete(channelId);
+        return jsonResponse({ active: false, until: 0 });
+      }
+      return jsonResponse({ active: true, until });
+    }
+    if (request.method === 'POST' && url.pathname === '/set') {
+      const body = await request.json().catch(() => ({}));
+      const channelId = String(body.channelId || '');
+      if (!channelId) return jsonResponse({ ok: false }, 400);
+      if (body.active) {
+        const ttlSec = Math.max(30, Math.min(180, Math.round(Number(body.ttlSec) || 75)));
+        const until = now + ttlSec * 1000;
+        this.activeUntil.set(channelId, until);
+        this.prune(now);
+        return jsonResponse({ ok: true, active: true, until });
+      }
+      this.activeUntil.delete(channelId);
+      return jsonResponse({ ok: true, active: false, until: 0 });
+    }
+    return jsonResponse({ ok: false }, 404);
+  }
+}
+
+function createKvPresenceAdapter(store) {
+  return {
+    async isActive(channelId) {
+      const raw = await store.get(`fg:${channelId}`);
+      if (!raw) return false;
+      try {
+        const parsed = JSON.parse(raw);
+        return typeof parsed?.until === 'number' && Date.now() < parsed.until;
+      } catch {
+        return false;
+      }
+    },
+    async setActive(channelId, active, ttlSec) {
+      const key = `fg:${channelId}`;
+      if (active) {
+        const until = Date.now() + ttlSec * 1000;
+        const kvTtl = Math.max(60, ttlSec + 30);
+        await store.put(key, JSON.stringify({ until }), { expirationTtl: kvTtl });
+        return until;
+      }
+      if (typeof store.delete === 'function') {
+        await store.delete(key);
+      } else {
+        await store.put(key, JSON.stringify({ until: 0 }), { expirationTtl: 60 });
+      }
+      return 0;
+    },
+  };
+}
+
+function createDurableObjectPresenceAdapter(namespace) {
+  const stub = namespace.get(namespace.idFromName('global'));
+  return {
+    async isActive(channelId) {
+      const res = await stub.fetch(`https://presence.internal/check?channelId=${encodeURIComponent(channelId)}`);
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => null);
+      return Boolean(data?.active);
+    },
+    async setActive(channelId, active, ttlSec) {
+      const res = await stub.fetch('https://presence.internal/set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channelId, active, ttlSec }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return Number(data?.until || 0);
+    },
+  };
+}
+
+/**
  * Framework-agnostic request handler shared by both Cloudflare Workers and the Node.js server.
- * `store` implements `{ get(key), put(key, value) }`.
+ * `store` implements `{ get(key), put(key, value, options?), delete?(key) }`.
  */
 export async function handleRelayRequest(
   request,
   {
     store,
+    presence = null,
     relaySecret = '',
     kvEncKey = '',
     vapidPublicKey = '',
@@ -112,6 +210,7 @@ export async function handleRelayRequest(
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const vapidEnv = { publicKey: vapidPublicKey, privateKey: vapidPrivateKey };
   const deliveryRuntime = { store, vapidEnv, vapidSubject };
+  const presenceAdapter = presence || createKvPresenceAdapter(store);
 
   // MARK: Health & PWA static assets
   if (request.method === 'GET' && path === '/health') {
@@ -466,14 +565,57 @@ export async function handleRelayRequest(
     }
   }
 
+  // Foreground presence tracking: lets GhostGram suppress external Web Push banners
+  // while the app is open on screen, and immediately resume them when minimized/locked.
+  if (request.method === 'POST' && path.startsWith('/presence/')) {
+    const channelId = path.slice('/presence/'.length);
+    if (!/^[a-zA-Z0-9_-]{12,128}$/.test(channelId)) {
+      return jsonResponse({ ok: false, error: 'Invalid channelId' }, 400);
+    }
+    let body;
+    try {
+      body = await readBoundedJson(request, 2048);
+    } catch (err) {
+      return jsonResponse({ ok: false, error: err.message }, err.statusCode || 400);
+    }
+    const raw = await store.get(channelId);
+    if (!raw) {
+      return jsonResponse({ ok: false, error: 'Channel not found' }, 404);
+    }
+    const channel = JSON.parse(raw);
+    const secretOk = Boolean(relaySecret) && isAuthorized(request, relaySecret);
+    const providedAuth = String(body?.auth || '').trim();
+    const providedPub = String(body?.p256dh || '').trim();
+    const authOk = Boolean(channel.auth) && Boolean(providedAuth) && timingSafeEqual(channel.auth, providedAuth);
+    const pubOk = Boolean(channel.p256dh) && Boolean(providedPub) && timingSafeEqual(channel.p256dh, providedPub);
+    if (!secretOk && !authOk && !pubOk) {
+      return jsonResponse({ ok: false, error: 'Forbidden' }, 403);
+    }
+
+    const active = Boolean(body?.active);
+    const ttlSec = Math.max(30, Math.min(180, Math.round(Number(body?.ttlSec) || 75)));
+    try {
+      const until = await presenceAdapter.setActive(channelId, active, ttlSec);
+      return jsonResponse({ ok: true, active, until });
+    } catch (err) {
+      return jsonResponse({ ok: false, error: String(err.message || err) }, 500);
+    }
+  }
+
   if (request.method === 'POST' && path.startsWith('/push/')) {
     const channelId = path.slice('/push/'.length);
     if (!/^[a-zA-Z0-9_-]{12,128}$/.test(channelId)) {
       return new Response('Invalid channel', { status: 400, headers: SECURITY_HEADERS });
     }
-    const raw = await store.get(channelId);
+    const [raw, isForeground] = await Promise.all([
+      store.get(channelId),
+      presenceAdapter.isActive(channelId).catch(() => false),
+    ]);
     if (!raw) {
       return new Response('Channel not found', { status: 410, headers: SECURITY_HEADERS });
+    }
+    if (isForeground) {
+      return new Response(null, { status: 201, headers: SECURITY_HEADERS });
     }
     const channel = JSON.parse(raw);
     let bodyBytes;
@@ -518,8 +660,10 @@ export async function handleRelayRequest(
 
 export default {
   async fetch(request, env) {
+    const presence = env.PRESENCE ? createDurableObjectPresenceAdapter(env.PRESENCE) : null;
     return handleRelayRequest(request, {
       store: env.CHANNELS,
+      presence,
       relaySecret: env.RELAY_SECRET || '',
       kvEncKey: env.KV_ENC_KEY || '',
       vapidPublicKey: env.VAPID_PUBLIC_KEY || '',

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Postbox
 import SwiftSignalKit
 import TelegramCore
@@ -14,6 +15,12 @@ final class GGWebPushRegistrar {
     private var activeContexts: [AccountRecordId: AccountContext] = [:]
     private var statusTextValue: String = ""
     private let session: URLSession
+    private let presenceQueue = DispatchQueue(label: "gg.webpush.presence", qos: .utility)
+    private var presenceTimer: DispatchSourceTimer?
+    private var isForegroundReported: Bool = false
+
+    private static let presenceTtlSeconds: Int = 90
+    private static let presenceHeartbeatInterval: Double = 45.0
 
     private init() {
         let config = URLSessionConfiguration.ephemeral
@@ -50,6 +57,7 @@ final class GGWebPushRegistrar {
 
         if GGSideloadPushSettings.webPushEnabled.value {
             self.syncAll(completion: nil)
+            self.syncCurrentForegroundState()
         }
     }
 
@@ -57,6 +65,143 @@ final class GGWebPushRegistrar {
         self.lock.lock()
         self.activeContexts.removeValue(forKey: accountId)
         self.lock.unlock()
+    }
+
+    /// Reports the current UIApplication foreground state to the relay so external Web Push
+    /// banners are suppressed while GhostGram is open on screen and resume immediately on exit.
+    func syncCurrentForegroundState(force: Bool = false) {
+        let report = { [weak self] in
+            let isActive = UIApplication.shared.applicationState == .active
+            self?.setAppForeground(isActive, force: force)
+        }
+        if Thread.isMainThread {
+            report()
+        } else {
+            DispatchQueue.main.async(execute: report)
+        }
+    }
+
+    func setAppForeground(_ active: Bool, force: Bool = false) {
+        let webPushOn = GGSideloadPushSettings.webPushEnabled.value
+        if active {
+            guard webPushOn else {
+                self.stopPresenceTimer()
+                return
+            }
+            self.lock.lock()
+            let alreadyReported = self.isForegroundReported
+            self.isForegroundReported = true
+            self.lock.unlock()
+            if !force && alreadyReported {
+                return
+            }
+            self.startPresenceTimer()
+            self.sendPresenceUpdate(active: true, ttlSec: Self.presenceTtlSeconds, useBackgroundTask: false)
+        } else {
+            self.stopPresenceTimer()
+            self.lock.lock()
+            let wasReported = self.isForegroundReported
+            self.isForegroundReported = false
+            self.lock.unlock()
+            guard force || wasReported else {
+                return
+            }
+            self.sendPresenceUpdate(active: false, ttlSec: 0, useBackgroundTask: true)
+        }
+    }
+
+    private func startPresenceTimer() {
+        self.presenceQueue.async { [weak self] in
+            guard let self else { return }
+            self.presenceTimer?.cancel()
+            let timer = DispatchSource.makeTimerSource(queue: self.presenceQueue)
+            timer.schedule(
+                deadline: .now() + Self.presenceHeartbeatInterval,
+                repeating: Self.presenceHeartbeatInterval,
+                leeway: .seconds(5)
+            )
+            timer.setEventHandler { [weak self] in
+                guard let self else { return }
+                guard GGSideloadPushSettings.webPushEnabled.value else {
+                    self.stopPresenceTimer()
+                    return
+                }
+                self.lock.lock()
+                let stillForeground = self.isForegroundReported
+                self.lock.unlock()
+                guard stillForeground else {
+                    self.stopPresenceTimer()
+                    return
+                }
+                self.sendPresenceUpdate(active: true, ttlSec: Self.presenceTtlSeconds, useBackgroundTask: false)
+            }
+            self.presenceTimer = timer
+            timer.resume()
+        }
+    }
+
+    private func stopPresenceTimer() {
+        self.presenceQueue.async { [weak self] in
+            self?.presenceTimer?.cancel()
+            self?.presenceTimer = nil
+        }
+    }
+
+    private func sendPresenceUpdate(active: Bool, ttlSec: Int, useBackgroundTask: Bool) {
+        guard let relayBase = GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value) else {
+            return
+        }
+        let channelId = GGSideloadPushSettings.channelId.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let authSecret = GGSideloadPushSettings.authSecret.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pubKey = GGSideloadPushSettings.p256PublicKey.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !channelId.isEmpty, (!authSecret.isEmpty || !pubKey.isEmpty),
+              let url = URL(string: "\(relayBase)/presence/\(channelId)") else {
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 6.0
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let secret = GGSideloadPushSettings.relaySecret.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+        }
+        var body: [String: Any] = [
+            "active": active,
+            "ttlSec": ttlSec
+        ]
+        if !authSecret.isEmpty {
+            body["auth"] = authSecret
+        }
+        if !pubKey.isEmpty {
+            body["p256dh"] = pubKey
+        }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        let taskLock = NSLock()
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        let finishBgTask: () -> Void = {
+            taskLock.lock()
+            let taskToEnd = bgTask
+            bgTask = .invalid
+            taskLock.unlock()
+            if taskToEnd != .invalid {
+                UIApplication.shared.endBackgroundTask(taskToEnd)
+            }
+        }
+        if useBackgroundTask {
+            let started = UIApplication.shared.beginBackgroundTask(withName: "gg.webpush.presence") {
+                finishBgTask()
+            }
+            taskLock.lock()
+            bgTask = started
+            taskLock.unlock()
+        }
+
+        self.session.dataTask(with: request) { _, _, _ in
+            finishBgTask()
+        }.resume()
     }
 
     private func ensureKeyMaterial() -> (channelId: String, keys: GGSideloadPushCrypto.WebPushKeyMaterial) {
@@ -156,6 +301,7 @@ final class GGWebPushRegistrar {
                 self.setStatus(msg)
                 if tgOk {
                     GGSideloadPushSettings.lastRegisteredJson.set(subscriptionJson)
+                    self.syncCurrentForegroundState(force: true)
                 }
                 DispatchQueue.main.async {
                     completion?(tgOk, msg)
@@ -287,6 +433,7 @@ final class GGWebPushRegistrar {
     }
 
     private func unregisterCurrent(contexts: [AccountContext], completion: ((Bool, String) -> Void)?) {
+        self.setAppForeground(false, force: true)
         let previousJson = GGSideloadPushSettings.lastRegisteredJson.value
         let disabledMsg = GGStrings.SideloadPush.Status.disabled
         guard !previousJson.isEmpty else {

@@ -30,10 +30,40 @@ function createFileStore(filePath) {
       map[key] = value;
       fs.writeFileSync(filePath, JSON.stringify(map, null, 2), 'utf8');
     },
+    async delete(key) {
+      if (Object.prototype.hasOwnProperty.call(map, key)) {
+        delete map[key];
+        fs.writeFileSync(filePath, JSON.stringify(map, null, 2), 'utf8');
+      }
+    },
+  };
+}
+
+function createMemoryPresence() {
+  const activeUntil = new Map();
+  return {
+    async isActive(channelId) {
+      const until = activeUntil.get(channelId) || 0;
+      if (until <= Date.now()) {
+        if (until) activeUntil.delete(channelId);
+        return false;
+      }
+      return true;
+    },
+    async setActive(channelId, active, ttlSec) {
+      if (active) {
+        const until = Date.now() + ttlSec * 1000;
+        activeUntil.set(channelId, until);
+        return until;
+      }
+      activeUntil.delete(channelId);
+      return 0;
+    },
   };
 }
 
 const store = createFileStore(DATA_FILE);
+const presence = createMemoryPresence();
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -52,6 +82,7 @@ const server = http.createServer(async (req, res) => {
 
     const webResponse = await handleRelayRequest(webRequest, {
       store,
+      presence,
       relaySecret: RELAY_SECRET,
       kvEncKey: KV_ENC_KEY,
       vapidPublicKey: VAPID_PUBLIC_KEY,

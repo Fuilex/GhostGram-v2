@@ -8,7 +8,7 @@ import {
 } from '../src/webpush-decrypt.mjs';
 import { parseTelegramWebPush, buildTelegramDeepLink } from '../src/telegram-parser.mjs';
 import { normalizeBarkPushUrl, extractPwaKey } from '../src/deliver.mjs';
-import { handleRelayRequest } from '../src/worker.mjs';
+import { handleRelayRequest, PresenceHub } from '../src/worker.mjs';
 
 function createMemoryStore() {
   const data = new Map();
@@ -16,6 +16,7 @@ function createMemoryStore() {
     _allowCache: false,
     async get(k) { return data.has(k) ? data.get(k) : null; },
     async put(k, v) { data.set(k, v); },
+    async delete(k) { data.delete(k); },
   };
 }
 
@@ -451,4 +452,250 @@ test('Security: blocks SSRF, channel hijack, PWA takeover, and seals privateKey 
   assert.equal(decryptedAtSafari.muted, true);
   assert.equal(decryptedAtSafari.groupByChat, true);
   assert.equal(decryptedAtSafari.chatKey, 'user:555');
+});
+
+test('Telegram parser eliminates duplicate sender names on video messages (round video)', () => {
+  // 1-on-1 Russian template
+  const dmRu = parseTelegramWebPush(JSON.stringify({
+    data: {
+      title: 'Аня',
+      description: 'Аня отправил(а) вам видеосообщение',
+      loc_key: 'MESSAGE_ROUND',
+      loc_args: ['Аня'],
+      custom: { from_id: '101' },
+    },
+  }));
+  assert.equal(dmRu.title, 'Аня');
+  assert.equal(dmRu.body, 'Отправил(а) вам видеосообщение');
+
+  // 1-on-1 English template
+  const dmEn = parseTelegramWebPush(JSON.stringify({
+    data: {
+      title: 'Anya',
+      description: 'Anya sent you a video message',
+      loc_key: 'MESSAGE_ROUND',
+      loc_args: ['Anya'],
+    },
+  }));
+  assert.equal(dmEn.title, 'Anya');
+  assert.equal(dmEn.body, 'Sent you a video message');
+
+  // 1-on-1 duplicated "Name: Name ..." in body
+  const dmDouble = parseTelegramWebPush(JSON.stringify({
+    data: {
+      title: 'Аня',
+      description: 'Аня: Аня отправила видеосообщение',
+      loc_key: 'MESSAGE_ROUND',
+    },
+  }));
+  assert.equal(dmDouble.title, 'Аня');
+  assert.equal(dmDouble.body, 'Отправила видеосообщение');
+
+  // 1-on-1 body identical to title -> clean fallback
+  const dmIdentical = parseTelegramWebPush(JSON.stringify({
+    data: {
+      title: 'Аня',
+      description: 'Аня',
+      loc_key: 'MESSAGE_ROUND',
+    },
+  }));
+  assert.equal(dmIdentical.title, 'Аня');
+  assert.equal(dmIdentical.body, 'Видеосообщение');
+
+  // 1-on-1 missing description, only loc_args
+  const dmFallback = parseTelegramWebPush(JSON.stringify({
+    data: {
+      loc_key: 'MESSAGE_ROUND',
+      loc_args: ['Аня'],
+    },
+  }));
+  assert.equal(dmFallback.title, 'Аня');
+  assert.equal(dmFallback.body, 'Видеосообщение');
+
+  // Pipe-separated Telegram payload
+  const dmPipe = parseTelegramWebPush(JSON.stringify({
+    data: {
+      loc_key: 'PUSH_MESSAGE_ROUND',
+      description: 'Аня|sent you a video message',
+    },
+  }));
+  assert.equal(dmPipe.title, 'Аня');
+  assert.equal(dmPipe.body, 'sent you a video message');
+
+  // Group chat with missing title and 2 loc_args
+  const grpWithDesc = parseTelegramWebPush(JSON.stringify({
+    data: {
+      loc_key: 'CHAT_MESSAGE_ROUND',
+      loc_args: ['Аня', 'Друзья'],
+      description: 'Аня отправила видеосообщение',
+    },
+  }));
+  assert.equal(grpWithDesc.title, 'Друзья');
+  assert.equal(grpWithDesc.body, 'Аня отправила видеосообщение');
+
+  // Group chat with no description and 2 loc_args
+  const grpFallback = parseTelegramWebPush(JSON.stringify({
+    data: {
+      loc_key: 'CHAT_MESSAGE_ROUND',
+      loc_args: ['Аня', 'Друзья'],
+    },
+  }));
+  assert.equal(grpFallback.title, 'Друзья');
+  assert.equal(grpFallback.body, 'Аня: Видеосообщение');
+
+  // Group chat with doubled sender inside body
+  const grpDouble = parseTelegramWebPush(JSON.stringify({
+    data: {
+      title: 'Друзья',
+      loc_key: 'CHAT_MESSAGE_ROUND',
+      description: 'Аня: Аня отправила видеосообщение',
+    },
+  }));
+  assert.equal(grpDouble.title, 'Друзья');
+  assert.equal(grpDouble.body, 'Аня: отправила видеосообщение');
+
+  // Channel video message
+  const chanRound = parseTelegramWebPush(JSON.stringify({
+    data: {
+      title: 'Новости',
+      description: 'Новости опубликовал видеосообщение',
+      loc_key: 'CHANNEL_MESSAGE_ROUND',
+    },
+  }));
+  assert.equal(chanRound.title, 'Новости');
+  assert.equal(chanRound.body, 'Опубликовал видеосообщение');
+
+  // Regular text message that happens to begin with sender's own name must NOT be mangled
+  const normalText = parseTelegramWebPush(JSON.stringify({
+    data: {
+      title: 'Аня',
+      description: 'Аня дома уже',
+      loc_key: 'MESSAGE_TEXT',
+    },
+  }));
+  assert.equal(normalText.title, 'Аня');
+  assert.equal(normalText.body, 'Аня дома уже');
+});
+
+test('Foreground presence suppresses pushes while app is active and resumes immediately on exit', async () => {
+  const store = createMemoryStore();
+  const hub = new PresenceHub();
+  const presence = {
+    async isActive(channelId) {
+      const r = await hub.fetch(new Request(`https://presence.internal/check?channelId=${encodeURIComponent(channelId)}`));
+      return Boolean((await r.json()).active);
+    },
+    async setActive(channelId, active, ttlSec) {
+      const r = await hub.fetch(new Request('https://presence.internal/set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channelId, active, ttlSec }),
+      }));
+      return Number((await r.json()).until || 0);
+    },
+  };
+
+  const sub = await generateTestSubscriber();
+  const channelId = 'fg_channel_test_01';
+  const regRes = await handleRelayRequest(
+    new Request('https://relay.example/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channelId,
+        target: 'bark',
+        targetEndpoint: 'https://api.day.app/FG_KEY',
+        p256dh: sub.p256dh,
+        auth: sub.auth,
+        privateKey: sub.privateKey,
+      }),
+    }),
+    { store, presence }
+  );
+  assert.equal(regRes.status, 200);
+
+  // Wrong auth cannot suppress another user's notifications
+  const badPresence = await handleRelayRequest(
+    new Request(`https://relay.example/presence/${channelId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: true, auth: 'wrong_secret' }),
+    }),
+    { store, presence }
+  );
+  assert.equal(badPresence.status, 403);
+
+  // Mark foreground active with valid channel auth
+  const fgOn = await handleRelayRequest(
+    new Request(`https://relay.example/presence/${channelId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: true, ttlSec: 90, auth: sub.auth }),
+    }),
+    { store, presence }
+  );
+  assert.equal(fgOn.status, 200);
+  const fgOnJson = await fgOn.json();
+  assert.equal(fgOnJson.active, true);
+  assert.ok(fgOnJson.until > Date.now());
+
+  // Incoming Telegram push is silently suppressed while app is open
+  const tgPayload = JSON.stringify({ data: { title: 'Test', description: 'Should be suppressed', loc_key: 'MESSAGE_TEXT' } });
+  const encrypted = await encryptWebPushAes128Gcm(tgPayload, sub.p256dh, sub.auth);
+  const delivered = [];
+  const mockFetch = async (url, init) => {
+    delivered.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ code: 200 }), { status: 200 });
+  };
+
+  const suppressedRes = await handleRelayRequest(
+    new Request(`https://relay.example/push/${channelId}`, {
+      method: 'POST',
+      headers: { 'Content-Encoding': 'aes128gcm' },
+      body: encrypted,
+    }),
+    { store, presence, fetchImpl: mockFetch }
+  );
+  assert.equal(suppressedRes.status, 201);
+  assert.equal(delivered.length, 0, 'Push must be suppressed while foreground is active');
+
+  // Manual /test/:channelId still works while app is open so Settings test button works
+  const testBtnRes = await handleRelayRequest(
+    new Request(`https://relay.example/test/${channelId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'GhostGram v2', body: 'Test works' }),
+    }),
+    { store, presence, fetchImpl: mockFetch }
+  );
+  assert.equal(testBtnRes.status, 200);
+  assert.equal(delivered.length, 1);
+
+  // Mark foreground inactive (app minimized/locked) -> pushes resume immediately
+  const fgOff = await handleRelayRequest(
+    new Request(`https://relay.example/presence/${channelId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: false, auth: sub.auth }),
+    }),
+    { store, presence }
+  );
+  assert.equal(fgOff.status, 200);
+
+  const encrypted2 = await encryptWebPushAes128Gcm(
+    JSON.stringify({ data: { title: 'Test', description: 'Now delivered!', loc_key: 'MESSAGE_TEXT' } }),
+    sub.p256dh,
+    sub.auth
+  );
+  const resumedRes = await handleRelayRequest(
+    new Request(`https://relay.example/push/${channelId}`, {
+      method: 'POST',
+      headers: { 'Content-Encoding': 'aes128gcm' },
+      body: encrypted2,
+    }),
+    { store, presence, fetchImpl: mockFetch }
+  );
+  assert.equal(resumedRes.status, 201);
+  assert.equal(delivered.length, 2);
+  assert.equal(delivered[1].body, 'Now delivered!');
 });
