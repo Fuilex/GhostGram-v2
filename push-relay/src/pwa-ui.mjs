@@ -756,8 +756,11 @@ export function renderPwaHtml(rawIconId) {
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', (event) => {
           const d = event.data;
-          if (d && d.type === 'gg-open' && typeof d.url === 'string' && /^(ghostgramv2|ghostgram|gg):\/\//i.test(d.url)) {
-            window.location.href = d.url;
+          if (d && d.type === 'gg-open' && typeof d.url === 'string') {
+            const lower = d.url.toLowerCase();
+            if (lower.startsWith('ghostgramv2://') || lower.startsWith('ghostgram://') || lower.startsWith('gg://')) {
+              window.location.href = d.url;
+            }
           }
         });
       }

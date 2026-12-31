@@ -230,7 +230,12 @@ test('PWA static routes, icons, manifest, sw.js, and safe deep-link redirect', a
   const htmlRes = await handleRelayRequest(new Request('https://push.ghostgram.test/'), { store });
   assert.equal(htmlRes.status, 200);
   assert.match(htmlRes.headers.get('content-type'), /text\/html/);
-  assert.match(await htmlRes.text(), /GhostGram Push/);
+  const pwaHtml = await htmlRes.text();
+  assert.match(pwaHtml, /GhostGram Push/);
+  // Verify every inline <script> in the PWA HTML parses with zero JS syntax errors
+  for (const m of pwaHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    assert.doesNotThrow(() => new Function(m[1]), 'PWA inline script must parse cleanly');
+  }
 
   const manifestRes = await handleRelayRequest(new Request('https://push.ghostgram.test/manifest.webmanifest'), { store });
   assert.equal(manifestRes.status, 200);
@@ -241,7 +246,9 @@ test('PWA static routes, icons, manifest, sw.js, and safe deep-link redirect', a
   const swRes = await handleRelayRequest(new Request('https://push.ghostgram.test/sw.js'), { store });
   assert.equal(swRes.status, 200);
   assert.equal(swRes.headers.get('service-worker-allowed'), '/');
-  assert.match(await swRes.text(), /showNotification/);
+  const swText = await swRes.text();
+  assert.match(swText, /showNotification/);
+  assert.doesNotThrow(() => new Function(swText), 'Service Worker JS must parse cleanly');
 
   const iconRes = await handleRelayRequest(new Request('https://push.ghostgram.test/icon-192.png'), { store });
   assert.equal(iconRes.status, 200);
