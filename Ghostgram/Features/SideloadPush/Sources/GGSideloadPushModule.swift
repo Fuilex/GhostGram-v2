@@ -143,6 +143,7 @@ public enum GGSideloadPushModule {
         )
 
         // Automatically re-sync relay preferences when sender/text/muted/decrypt/target toggles change.
+        var didEmitInitialPrefs = false
         self.settingsDisposables.add(
             (combineLatest(
                 GGSideloadPushSettings.showSenderName.signal |> distinctUntilChanged,
@@ -151,8 +152,11 @@ public enum GGSideloadPushModule {
                 GGSideloadPushSettings.shareDecryptKey.signal |> distinctUntilChanged,
                 GGSideloadPushSettings.deliveryTarget.signal |> distinctUntilChanged
             )
-            |> skip(1)
             |> deliverOnMainQueue).start(next: { _, _, _, _, _ in
+                if !didEmitInitialPrefs {
+                    didEmitInitialPrefs = true
+                    return
+                }
                 guard GGSideloadPushSettings.webPushEnabled.value,
                       !GGSideloadPushSettings.targetEndpoint.value.isEmpty else {
                     return
