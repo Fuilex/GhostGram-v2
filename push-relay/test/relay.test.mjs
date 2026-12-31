@@ -279,3 +279,152 @@ test('Deep link builder and Bark URL normalizer', () => {
     deviceKey: 'XYZ999',
   });
 });
+
+test('Security: blocks SSRF, channel hijack, PWA takeover, and seals privateKey at rest', async () => {
+  const store = createMemoryStore();
+  const kvEncKey = 'super-strong-test-kv-encryption-key-2026';
+
+  // 1. Block SSRF on /pwa/subscribe (non-WebPush provider host)
+  const safariSub = await generateTestSubscriber();
+  const badSubRes = await handleRelayRequest(
+    new Request('https://push.ghostgram.test/pwa/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription: {
+          endpoint: 'https://evil.internal.example/steal',
+          keys: { p256dh: safariSub.p256dh, auth: safariSub.auth },
+        },
+      }),
+    }),
+    { store, kvEncKey }
+  );
+  assert.equal(badSubRes.status, 400);
+
+  // 2. Valid PWA subscribe returns manageToken; wrong manageToken is blocked on /pwa/test & /pwa/icon
+  const goodSubRes = await handleRelayRequest(
+    new Request('https://push.ghostgram.test/pwa/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription: {
+          endpoint: 'https://web.push.apple.com/QBSecureToken999',
+          keys: { p256dh: safariSub.p256dh, auth: safariSub.auth },
+        },
+      }),
+    }),
+    { store, kvEncKey }
+  );
+  assert.equal(goodSubRes.status, 200);
+  const { pwaKey, pwaUrl, manageToken } = await goodSubRes.json();
+  assert.ok(manageToken && manageToken.startsWith('ggm_'));
+
+  const unauthorizedTest = await handleRelayRequest(
+    new Request('https://push.ghostgram.test/pwa/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pwaKey, manageToken: 'wrong' }),
+    }),
+    { store, kvEncKey }
+  );
+  assert.equal(unauthorizedTest.status, 403);
+
+  const unauthorizedIcon = await handleRelayRequest(
+    new Request('https://push.ghostgram.test/pwa/icon', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pwaKey, manageToken: 'wrong', iconId: 'blue-v2' }),
+    }),
+    { store, kvEncKey }
+  );
+  assert.equal(unauthorizedIcon.status, 403);
+
+  // 3. Block SSRF on /register (localhost / private IP / HTTP)
+  const victim = await generateTestSubscriber();
+  for (const badUrl of ['http://127.0.0.1:8080/hook', 'https://169.254.169.254/latest/meta-data', 'https://192.168.1.1/admin']) {
+    const res = await handleRelayRequest(
+      new Request('https://push.ghostgram.test/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channelId: 'channel_ssrf_test_1234',
+          target: 'webhook',
+          targetEndpoint: badUrl,
+          p256dh: victim.p256dh,
+          auth: victim.auth,
+        }),
+      }),
+      { store, kvEncKey }
+    );
+    assert.equal(res.status, 400, `Expected 400 for SSRF URL ${badUrl}`);
+  }
+
+  // 4. Register valid channel with KV_ENC_KEY -> privateKey is encrypted at rest, and hijack by attacker is 403
+  const channelId = 'secure_channel_123456';
+  const okReg = await handleRelayRequest(
+    new Request('https://push.ghostgram.test/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channelId,
+        target: 'pwa',
+        targetEndpoint: pwaUrl,
+        p256dh: victim.p256dh,
+        auth: victim.auth,
+        privateKey: victim.privateKey,
+      }),
+    }),
+    { store, kvEncKey }
+  );
+  assert.equal(okReg.status, 200);
+
+  const storedChannel = JSON.parse(await store.get(channelId));
+  assert.ok(storedChannel.privateKey.startsWith('enc:v1:'), 'privateKey must be AES-GCM encrypted in KV');
+  assert.notEqual(storedChannel.privateKey, victim.privateKey);
+
+  // Attacker with different p256dh cannot hijack channelId
+  const attacker = await generateTestSubscriber();
+  const hijackRes = await handleRelayRequest(
+    new Request('https://push.ghostgram.test/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channelId,
+        target: 'pwa',
+        targetEndpoint: pwaUrl,
+        p256dh: attacker.p256dh,
+        auth: attacker.auth,
+        privateKey: attacker.privateKey,
+      }),
+    }),
+    { store, kvEncKey }
+  );
+  assert.equal(hijackRes.status, 403);
+
+  // 5. Encrypted-at-rest channel still decrypts incoming Telegram Web Push end-to-end
+  const tgPayload = JSON.stringify({
+    data: { title: 'EncryptedTest', description: 'Secret OK', custom: { from_id: '555' } },
+  });
+  const encryptedFromTg = await encryptWebPushAes128Gcm(tgPayload, victim.p256dh, victim.auth);
+  const sent = [];
+  const pushRes = await handleRelayRequest(
+    new Request(`https://push.ghostgram.test/push/${channelId}`, {
+      method: 'POST',
+      headers: { 'Content-Encoding': 'aes128gcm' },
+      body: encryptedFromTg,
+    }),
+    {
+      store,
+      kvEncKey,
+      fetchImpl: async (url, init) => {
+        sent.push({ url, headers: new Headers(init.headers), body: new Uint8Array(init.body) });
+        return new Response(null, { status: 201 });
+      },
+    }
+  );
+  assert.equal(pushRes.status, 201);
+  assert.equal(sent.length, 1);
+  const decryptedAtSafari = JSON.parse(await decryptWebPushRequest(sent[0].body, sent[0].headers, safariSub));
+  assert.equal(decryptedAtSafari.title, 'EncryptedTest');
+  assert.equal(decryptedAtSafari.body, 'Secret OK');
+});

@@ -6,6 +6,7 @@ import { handleRelayRequest } from './worker.mjs';
 const PORT = Number(process.env.PORT || 8787);
 const DATA_FILE = process.env.DATA_FILE || path.resolve(process.cwd(), '.data', 'channels.json');
 const RELAY_SECRET = process.env.RELAY_SECRET || '';
+const KV_ENC_KEY = process.env.KV_ENC_KEY || '';
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:push@ghostgram.app';
@@ -52,6 +53,7 @@ const server = http.createServer(async (req, res) => {
     const webResponse = await handleRelayRequest(webRequest, {
       store,
       relaySecret: RELAY_SECRET,
+      kvEncKey: KV_ENC_KEY,
       vapidPublicKey: VAPID_PUBLIC_KEY,
       vapidPrivateKey: VAPID_PRIVATE_KEY,
       vapidSubject: VAPID_SUBJECT,

@@ -99,6 +99,10 @@ build-output/
 # Ghostgram: App Store Connect API key id + issuer for TestFlight uploads (GGUploadTestFlight.sh)
 build-system/ghostgram-appstoreconnect.json
 
+# Ghostgram: local Cloudflare Worker config with personal KV namespace ID
+push-relay/wrangler.local.toml
+push-relay/.data/
+
 # Ghostgram: remake notes (plans, agent cards, state, module docs) stay local, out of the public repo
 /GGREMAKE/
 /Ghostgram/**/*.md

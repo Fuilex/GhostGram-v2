@@ -91,13 +91,11 @@ self.addEventListener('notificationclick', (event) => {
       }
       const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of allClients) {
-        if ('navigate' in client && 'focus' in client) {
-          try {
-            await client.navigate(openUrl);
-            await client.focus();
-            return;
-          } catch {}
-        }
+        try {
+          if ('focus' in client) await client.focus();
+          client.postMessage({ type: 'gg-open', url: deepLink });
+          return;
+        } catch {}
       }
       if (self.clients.openWindow) {
         return self.clients.openWindow(openUrl);
@@ -137,6 +135,7 @@ export function renderOpenRedirectHtml(rawDeepLink, rawIconId) {
 <html lang="ru">
 <head>
   <meta charset="utf-8">
+  <script>window.location.replace(${safeJson});</script>
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -151,18 +150,17 @@ export function renderOpenRedirectHtml(rawDeepLink, rawIconId) {
       display: flex; align-items: center; justify-content: center;
     }
     .card {
-      width: min(340px, 88vw);
-      padding: 28px 22px;
-      border-radius: 28px;
+      width: min(320px, 86vw);
+      padding: 24px 20px;
+      border-radius: 26px;
       background: rgba(255,255,255,0.07);
       border: 1px solid rgba(255,255,255,0.14);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
       text-align: center;
+      opacity: 0;
+      transition: opacity 0.2s ease;
     }
-    .icon { width: 64px; height: 64px; border-radius: 16px; margin-bottom: 14px; }
-    h1 { font-size: 20px; font-weight: 700; margin: 0 0 8px; }
-    p { font-size: 14px; color: rgba(255,255,255,0.62); margin: 0 0 20px; }
+    .card.visible { opacity: 1; }
+    .icon { width: 58px; height: 58px; border-radius: 15px; margin-bottom: 12px; }
     .btn {
       display: block; width: 100%; padding: 14px 18px; border-radius: 16px;
       background: #fff; color: #000; text-decoration: none;
@@ -170,27 +168,25 @@ export function renderOpenRedirectHtml(rawDeepLink, rawIconId) {
     }
     .back {
       display: inline-block; margin-top: 4px; color: rgba(255,255,255,0.55);
-      font-size: 14px; text-decoration: none;
+      font-size: 13px; text-decoration: none;
     }
   </style>
 </head>
 <body>
-  <div class="card">
+  <div class="card" id="fallbackCard">
     <img class="icon" src="/icon/${iconId}.png" alt="GhostGram">
-    <h1>GhostGram</h1>
-    <p id="sub">Открываем чат в GhostGram...</p>
     <a class="btn" id="openBtn" href="${safeHref}">Открыть GhostGram</a>
-    <a class="back" href="/">Назад к настройкам</a>
+    <a class="back" href="/">Назад</a>
   </div>
   <script>
     (function () {
-      const target = ${safeJson};
       if (!/^ru|uk|be/i.test(navigator.language || '')) {
-        document.getElementById('sub').textContent = 'Opening chat in GhostGram...';
         document.getElementById('openBtn').textContent = 'Open GhostGram';
-        document.querySelector('.back').textContent = 'Back to settings';
+        document.querySelector('.back').textContent = 'Back';
       }
-      window.location.href = target;
+      setTimeout(function () {
+        document.getElementById('fallbackCard').classList.add('visible');
+      }, 900);
     })();
   </script>
 </body>
@@ -594,11 +590,12 @@ export function renderPwaHtml(rawIconId) {
         }
 
         const pwaKey = localStorage.getItem('gg_pwa_key');
+        const manageToken = localStorage.getItem('gg_pwa_manage_token') || '';
         if (pwaKey) {
           fetch('/pwa/icon', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pwaKey, iconId }),
+            body: JSON.stringify({ pwaKey, manageToken, iconId }),
           }).catch(() => {});
         }
         if (announce) showToast(T.iconSaved);
@@ -636,9 +633,10 @@ export function renderPwaHtml(rawIconId) {
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
 
-      function renderConnected(pwaKey, pwaUrl) {
+      function renderConnected(pwaKey, pwaUrl, manageToken) {
         localStorage.setItem('gg_pwa_key', pwaKey);
         localStorage.setItem('gg_pwa_url', pwaUrl);
+        if (manageToken) localStorage.setItem('gg_pwa_manage_token', manageToken);
         relayUrlBox.textContent = window.location.origin;
         pwaUrlBox.textContent = pwaUrl;
         enableBtn.classList.add('hidden');
@@ -685,11 +683,13 @@ export function renderPwaHtml(rawIconId) {
           }
 
           const existingKey = localStorage.getItem('gg_pwa_key') || '';
+          const existingToken = localStorage.getItem('gg_pwa_manage_token') || '';
           const res = await fetch('/pwa/subscribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               pwaKey: existingKey,
+              manageToken: existingToken,
               iconId: selectedIcon,
               subscription: sub.toJSON(),
             }),
@@ -698,7 +698,7 @@ export function renderPwaHtml(rawIconId) {
           if (!res.ok || !data.ok) {
             throw new Error(data.error || ('HTTP ' + res.status));
           }
-          renderConnected(data.pwaKey, data.pwaUrl);
+          renderConnected(data.pwaKey, data.pwaUrl, data.manageToken);
         } catch (err) {
           setStatus('err', T.statusOff);
           showToast(T.subFail + (err.message || err));
@@ -722,12 +722,13 @@ export function renderPwaHtml(rawIconId) {
 
       document.getElementById('testBtn').addEventListener('click', async () => {
         const pwaKey = localStorage.getItem('gg_pwa_key') || '';
+        const manageToken = localStorage.getItem('gg_pwa_manage_token') || '';
         if (!pwaKey) return;
         try {
           const res = await fetch('/pwa/test', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pwaKey }),
+            body: JSON.stringify({ pwaKey, manageToken }),
           });
           const data = await res.json().catch(() => ({}));
           if (res.ok && data.ok) {
@@ -739,6 +740,16 @@ export function renderPwaHtml(rawIconId) {
           showToast(T.testFail);
         }
       });
+
+      // Instant zero-hop redirect when tapping a notification while PWA is alive in background
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', (event) => {
+          const d = event.data;
+          if (d && d.type === 'gg-open' && typeof d.url === 'string' && /^(ghostgramv2|ghostgram|gg):\/\//i.test(d.url)) {
+            window.location.href = d.url;
+          }
+        });
+      }
 
       (async function init() {
         const urlIcon = new URLSearchParams(window.location.search).get('icon');
@@ -766,9 +777,26 @@ export function renderPwaHtml(rawIconId) {
         }
         const savedKey = localStorage.getItem('gg_pwa_key');
         const savedUrl = localStorage.getItem('gg_pwa_url');
+        const savedToken = localStorage.getItem('gg_pwa_manage_token');
         if (Notification.permission === 'granted' && savedKey && savedUrl) {
-          renderConnected(savedKey, savedUrl);
-          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+          renderConnected(savedKey, savedUrl, savedToken);
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(async (reg) => {
+            // Silently upgrade legacy subscription with a manageToken once
+            if (!savedToken) {
+              const sub = await reg.pushManager.getSubscription().catch(() => null);
+              if (sub) {
+                const res = await fetch('/pwa/subscribe', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ pwaKey: savedKey, iconId: selectedIcon, subscription: sub.toJSON() }),
+                }).catch(() => null);
+                const d = res && res.ok ? await res.json().catch(() => null) : null;
+                if (d && d.ok && d.manageToken) {
+                  renderConnected(d.pwaKey, d.pwaUrl, d.manageToken);
+                }
+              }
+            }
+          }).catch(() => {});
         } else {
           setStatus('off', T.statusOff);
         }

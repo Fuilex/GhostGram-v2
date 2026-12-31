@@ -1,6 +1,7 @@
 // Delivers parsed notifications to GhostGram Push PWA (Web Push + VAPID), Bark, ntfy, or a custom webhook.
 import { getOrCreateVapidKeys, sendWebPushToSubscription } from './vapid.mjs';
 import { resolveIconId } from './pwa-icon.mjs';
+import { assertAllowedWebPushEndpoint, assertSafeExternalHttpsUrl, clampText } from './security.mjs';
 
 export function extractPwaKey(targetEndpoint) {
   const trimmed = String(targetEndpoint || '').trim().replace(/\/+$/, '');
@@ -29,8 +30,8 @@ export function normalizeBarkPushUrl(targetEndpoint) {
   if (!trimmed) {
     throw new Error('Bark targetEndpoint is empty');
   }
-  // User pasted full Bark URL like https://api.day.app/DEVICE_KEY
   if (/^https?:\/\//i.test(trimmed)) {
+    assertSafeExternalHttpsUrl(trimmed, 'Bark URL');
     const url = new URL(trimmed);
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts.length === 1 && parts[0] !== 'push') {
@@ -44,7 +45,6 @@ export function normalizeBarkPushUrl(targetEndpoint) {
       deviceKey: null,
     };
   }
-  // User pasted only the Bark device key
   return {
     endpoint: 'https://api.day.app/push',
     deviceKey: trimmed,
@@ -62,14 +62,15 @@ export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEn
     throw err;
   }
   const record = JSON.parse(raw);
+  assertAllowedWebPushEndpoint(record.subscription?.endpoint);
   const iconId = resolveIconId(record.iconId);
   const vapidKeys = await getOrCreateVapidKeys(store, vapidEnv);
   await sendWebPushToSubscription(
     record.subscription,
     {
-      title: notification.title || 'GhostGram',
-      subtitle: notification.subtitle || '',
-      body: notification.body || 'Новое сообщение',
+      title: clampText(notification.title || 'GhostGram', 120),
+      subtitle: clampText(notification.subtitle || '', 120),
+      body: clampText(notification.body || 'Новое сообщение', 500),
       deepLink: notification.deepLink || 'ghostgramv2://',
       muted: Boolean(notification.muted),
       icon: `/icon/${iconId}.png`,
@@ -99,9 +100,10 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
 
   if (target === 'bark') {
     const { endpoint, deviceKey } = normalizeBarkPushUrl(channel.targetEndpoint);
+    assertSafeExternalHttpsUrl(endpoint, 'Bark endpoint');
     const payload = {
-      title: notification.title || 'GhostGram',
-      body: notification.body || 'Новое сообщение',
+      title: clampText(notification.title || 'GhostGram', 120),
+      body: clampText(notification.body || 'Новое сообщение', 500),
       group: 'GhostGram',
       level: notification.muted ? 'passive' : 'timeSensitive',
       url: notification.deepLink || 'ghostgramv2://',
@@ -111,7 +113,7 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
       payload.device_key = deviceKey;
     }
     if (notification.subtitle) {
-      payload.subtitle = notification.subtitle;
+      payload.subtitle = clampText(notification.subtitle, 120);
     }
     if (channel.targetToken) {
       payload.sound = channel.targetToken;
@@ -134,8 +136,9 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
     if (!/^https?:\/\//i.test(url)) {
       url = `https://ntfy.sh/${url.replace(/^\/+/, '')}`;
     }
+    assertSafeExternalHttpsUrl(url, 'ntfy URL');
     const headers = {
-      Title: notification.title || 'GhostGram',
+      Title: clampText(notification.title || 'GhostGram', 120),
       Click: notification.deepLink || 'ghostgramv2://',
       Priority: notification.muted ? 'low' : 'high',
       Tags: 'speech_balloon',
@@ -146,7 +149,7 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
     const res = await fetchImpl(url, {
       method: 'POST',
       headers,
-      body: notification.body || 'Новое сообщение',
+      body: clampText(notification.body || 'Новое сообщение', 500),
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -173,6 +176,7 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
       }
     }
 
+    assertSafeExternalHttpsUrl(url, 'Webhook URL');
     const headers = { 'Content-Type': 'application/json; charset=utf-8' };
     if (channel.targetToken) {
       headers.Authorization = `Bearer ${channel.targetToken}`;
@@ -181,9 +185,9 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
       method: 'POST',
       headers,
       body: JSON.stringify({
-        title: notification.title,
-        subtitle: notification.subtitle,
-        body: notification.body,
+        title: clampText(notification.title || 'GhostGram', 120),
+        subtitle: clampText(notification.subtitle || '', 120),
+        body: clampText(notification.body || 'Новое сообщение', 500),
         deepLink: notification.deepLink,
         muted: notification.muted,
         timestamp: Date.now(),
