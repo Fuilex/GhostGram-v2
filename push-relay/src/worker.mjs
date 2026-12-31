@@ -106,7 +106,7 @@ export async function handleRelayRequest(
   }
 
   if (request.method === 'GET' && path === '/open') {
-    const target = url.searchParams.get('to') || 'tg://';
+    const target = url.searchParams.get('to') || 'ghostgramv2://';
     const iconId = resolveIconId(url.searchParams.get('icon'));
     return new Response(renderOpenRedirectHtml(target, iconId), {
       status: 200,
@@ -198,7 +198,7 @@ export async function handleRelayRequest(
           title: 'GhostGram',
           subtitle: '',
           body: 'Тестовое уведомление GhostGram Push доставлено',
-          deepLink: 'tg://',
+          deepLink: 'ghostgramv2://',
           muted: false,
         },
         { store, vapidEnv, vapidSubject, fetchImpl }
@@ -223,7 +223,7 @@ export async function handleRelayRequest(
           title: body.title || 'GhostGram',
           subtitle: body.subtitle || '',
           body: body.body || 'Новое сообщение',
-          deepLink: body.deepLink || 'tg://',
+          deepLink: body.deepLink || 'ghostgramv2://',
           muted: Boolean(body.muted),
         },
         { store, vapidEnv, vapidSubject, fetchImpl }
@@ -284,7 +284,7 @@ export async function handleRelayRequest(
           title: body.title || 'GhostGram v2',
           subtitle: '',
           body: body.body || 'Тестовый пуш доставлен!',
-          deepLink: 'tg://',
+          deepLink: 'ghostgramv2://',
           muted: false,
         },
         fetchImpl,

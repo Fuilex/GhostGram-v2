@@ -70,7 +70,7 @@ export async function deliverPwaPushByKey(pwaKey, notification, { store, vapidEn
       title: notification.title || 'GhostGram',
       subtitle: notification.subtitle || '',
       body: notification.body || 'Новое сообщение',
-      deepLink: notification.deepLink || 'tg://',
+      deepLink: notification.deepLink || 'ghostgramv2://',
       muted: Boolean(notification.muted),
       icon: `/icon/${iconId}.png`,
     },
@@ -104,7 +104,7 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
       body: notification.body || 'Новое сообщение',
       group: 'GhostGram',
       level: notification.muted ? 'passive' : 'timeSensitive',
-      url: notification.deepLink || 'tg://',
+      url: notification.deepLink || 'ghostgramv2://',
       isArchive: 1,
     };
     if (deviceKey) {
@@ -136,7 +136,7 @@ export async function deliverNotification(channel, notification, fetchImpl = fet
     }
     const headers = {
       Title: notification.title || 'GhostGram',
-      Click: notification.deepLink || 'tg://',
+      Click: notification.deepLink || 'ghostgramv2://',
       Priority: notification.muted ? 'low' : 'high',
       Tags: 'speech_balloon',
     };

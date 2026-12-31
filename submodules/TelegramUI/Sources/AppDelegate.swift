@@ -2901,6 +2901,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         ))
                     }
                 } else {
+                    if let scheme = url.scheme?.lowercased(), (scheme == "ghostgramv2" || scheme == "ghostgram" || scheme == "gg") {
+                        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+                        components?.scheme = "tg"
+                        if let tgUrl = components?.url {
+                            context.openUrl(tgUrl, external: true)
+                            return
+                        }
+                    }
                     context.openUrl(url, external: true)
                 }
             } else if let authContext = authContext {

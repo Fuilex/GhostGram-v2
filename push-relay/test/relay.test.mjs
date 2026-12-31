@@ -119,7 +119,7 @@ test('RFC 8291 end-to-end Web Push decrypt and Bark delivery', async () => {
   assert.equal(delivered[0].body.device_key, 'MY_BARK_KEY');
   assert.equal(delivered[0].body.title, 'Alex');
   assert.equal(delivered[0].body.body, 'Привет! Как дела?');
-  assert.equal(delivered[0].body.url, 'tg://openmessage?user_id=12345678');
+  assert.equal(delivered[0].body.url, 'ghostgramv2://openmessage?user_id=12345678');
 });
 
 test('GhostGram Push PWA end-to-end: subscribe -> Telegram push -> VAPID + RFC 8291 -> Apple Web Push', async () => {
@@ -220,7 +220,7 @@ test('GhostGram Push PWA end-to-end: subscribe -> Telegram push -> VAPID + RFC 8
   const safariPayload = JSON.parse(decryptedAtSafari);
   assert.equal(safariPayload.title, 'Fuilex');
   assert.equal(safariPayload.body, 'PWA пуши работают!');
-  assert.equal(safariPayload.deepLink, 'tg://openmessage?user_id=777777');
+  assert.equal(safariPayload.deepLink, 'ghostgramv2://openmessage?user_id=777777');
 });
 
 test('PWA static routes, icons, manifest, sw.js, and safe deep-link redirect', async () => {
@@ -252,7 +252,7 @@ test('PWA static routes, icons, manifest, sw.js, and safe deep-link redirect', a
   const badOpen = await handleRelayRequest(new Request('https://push.ghostgram.test/open?to=https://evil.com'), { store });
   const badHtml = await badOpen.text();
   assert.ok(!badHtml.includes('evil.com'));
-  assert.ok(badHtml.includes('tg://'));
+  assert.ok(badHtml.includes('ghostgramv2://'));
 
   assert.equal(extractPwaKey('https://push.ghostgram.test/pwa/send/ggp_abc12345'), 'ggp_abc12345');
   assert.equal(extractPwaKey('ggp_abc12345'), 'ggp_abc12345');
@@ -268,11 +268,11 @@ test('Telegram parser drops READ_HISTORY and hides preview when configured', () 
   );
   assert.equal(hidden.title, 'GhostGram');
   assert.equal(hidden.body, 'Новое сообщение');
-  assert.equal(hidden.deepLink, 'tg://openmessage?chat_id=42');
+  assert.equal(hidden.deepLink, 'ghostgramv2://openmessage?chat_id=42');
 });
 
 test('Deep link builder and Bark URL normalizer', () => {
-  assert.equal(buildTelegramDeepLink({ channel_id: '100999', msg_id: '55' }), 'tg://privatepost?channel=100999&post=55');
+  assert.equal(buildTelegramDeepLink({ channel_id: '100999', msg_id: '55' }), 'ghostgramv2://privatepost?channel=100999&post=55');
   assert.deepEqual(normalizeBarkPushUrl('ABC123'), { endpoint: 'https://api.day.app/push', deviceKey: 'ABC123' });
   assert.deepEqual(normalizeBarkPushUrl('https://bark.myhost.com/XYZ999/'), {
     endpoint: 'https://bark.myhost.com/push',

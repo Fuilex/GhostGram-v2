@@ -39,7 +39,7 @@ self.addEventListener('push', (event) => {
   let payload = {
     title: 'GhostGram',
     body: 'Новое сообщение',
-    deepLink: 'tg://',
+    deepLink: 'ghostgramv2://',
     muted: false,
     icon: '/icon/${DEFAULT_ICON_ID}.png',
   };
@@ -66,7 +66,7 @@ self.addEventListener('push', (event) => {
     badge: iconPath,
     silent: Boolean(payload.muted),
     data: {
-      deepLink: payload.deepLink || 'tg://',
+      deepLink: payload.deepLink || 'ghostgramv2://',
     },
   };
 
@@ -81,7 +81,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const deepLink = (event.notification.data && event.notification.data.deepLink) || 'tg://';
+  const deepLink = (event.notification.data && event.notification.data.deepLink) || 'ghostgramv2://';
   const openUrl = '/open?to=' + encodeURIComponent(deepLink);
 
   event.waitUntil(
@@ -119,10 +119,13 @@ function escapeHtml(str) {
 
 export function sanitizeTelegramDeepLink(raw) {
   const candidate = String(raw || '').trim();
-  if (/^(tg|ghostgram):\/\//i.test(candidate)) {
+  if (/^tg:\/\//i.test(candidate)) {
+    return 'ghostgramv2://' + candidate.slice(5);
+  }
+  if (/^(ghostgramv2|ghostgram|gg):\/\//i.test(candidate)) {
     return candidate;
   }
-  return 'tg://';
+  return 'ghostgramv2://';
 }
 
 export function renderOpenRedirectHtml(rawDeepLink, rawIconId) {
