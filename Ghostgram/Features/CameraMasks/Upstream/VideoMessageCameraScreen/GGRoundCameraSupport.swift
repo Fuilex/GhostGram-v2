@@ -610,7 +610,8 @@ final class GGRoundCameraSupport {
     }
 
     /// Plays the beta liquid-droplet spring emergence out of the Dynamic Island at full 120Hz.
-    /// Returns `true` if played, `false` if disabled or device does not have a Dynamic Island cutout.
+    /// Never draws a separate fake island bar: only a seamless pure-black liquid neck anchored
+    /// directly inside the physical Dynamic Island bottom edge that pinches cleanly as the circle detaches.
     func playIslandDropAnimateIn(
         hostView: UIView,
         previewContainerView: UIView,
@@ -626,20 +627,12 @@ final class GGRoundCameraSupport {
         }
         self.cancelIslandDropAnimation()
 
-        // Physical Dynamic Island pill geometry in portrait coordinates (or top notch fallback on 44-49pt top inset).
+        // Physical Dynamic Island cutout center/bottom in portrait coordinates (no fake pill drawn).
         let isDynamicIsland = safeInsets.top >= 50.0
-        let islandWidth: CGFloat = isDynamicIsland ? 126.0 : 156.0
-        let islandHeight: CGFloat = isDynamicIsland ? 37.0 : 32.0
-        let islandTop: CGFloat = isDynamicIsland ? 11.0 : 0.0
-        let islandRect = CGRect(
-            x: (hostView.bounds.width - islandWidth) * 0.5,
-            y: islandTop,
-            width: islandWidth,
-            height: islandHeight
-        )
-        let islandMidX = islandRect.midX
-        let islandMidY = islandRect.midY
-        let islandMaxY = islandRect.maxY
+        let islandMidX = hostView.bounds.width * 0.5
+        let islandMidY: CGFloat = isDynamicIsland ? 29.5 : 16.0
+        let islandBottomY: CGFloat = isDynamicIsland ? 48.0 : 32.0
+        let maxAnchorHalfW: CGFloat = isDynamicIsland ? 34.0 : 40.0
 
         let dropLayer = CAShapeLayer()
         dropLayer.fillColor = UIColor.black.cgColor
@@ -647,7 +640,7 @@ final class GGRoundCameraSupport {
         hostView.layer.insertSublayer(dropLayer, below: previewContainerView.layer)
         self.islandDropLayer = dropLayer
 
-        // Pure-black transition veil inside the circle that dissolves as the droplet turns into the live camera.
+        // Brief black surface tint inside the circle that clears as soon as it leaves the Dynamic Island edge.
         let veil = UIView(frame: CGRect(origin: .zero, size: previewSize))
         veil.backgroundColor = .black
         veil.isUserInteractionEnabled = false
@@ -655,24 +648,24 @@ final class GGRoundCameraSupport {
         self.islandDropVeil = veil
         self.islandDropCompletion = completion
 
-        let initialRadius: CGFloat = 16.0
-        let initialScale = max(0.06, (initialRadius * 2.0) / previewSize.width)
+        let initialRadius: CGFloat = 14.0
+        let initialScale = max(0.05, (initialRadius * 2.0) / previewSize.width)
         previewContainerView.center = CGPoint(x: islandMidX, y: islandMidY)
         previewContainerView.transform = CGAffineTransform(scaleX: initialScale, y: initialScale)
         previewContainerView.alpha = 0.0
 
-        // Closed-form 1D damped harmonic springs (position Y & scale) for silky 120Hz ProMotion spring physics.
+        // Closed-form 1D damped harmonic springs (position Y & scale) for silky 120Hz ProMotion motion.
         var elapsed: Double = 0.0
         var posY = Double(islandMidY)
-        var velY: Double = 0.0
+        var velY: Double = 45.0
         let targetY = Double(targetCenter.y)
-        let posOmega = (2.0 * Double.pi) / 0.58
-        let posZeta = 0.78
+        let posOmega = (2.0 * Double.pi) / 0.56
+        let posZeta = 0.80
 
         var scaleVal = Double(initialScale)
         var scaleVel: Double = 0.0
-        let scaleOmega = (2.0 * Double.pi) / 0.50
-        let scaleZeta = 0.84
+        let scaleOmega = (2.0 * Double.pi) / 0.48
+        let scaleZeta = 0.86
 
         func stepSpring(x: inout Double, v: inout Double, target: Double, omega: Double, zeta: Double, dt: Double) {
             let x0 = x - target
@@ -702,77 +695,62 @@ final class GGRoundCameraSupport {
             let dt = min(max(Double(rawDt), 0.001), 0.033)
             elapsed += dt
 
-            // Phase 1 (0.00 -> 0.16s): gooey black droplet bulges downward out of Dynamic Island before circle springs down.
-            let emergeT = CGFloat(min(1.0, elapsed / 0.18))
-            let bulgeProgress = smoothstep(0.0, 1.0, emergeT)
-
-            if elapsed >= 0.08 {
-                stepSpring(x: &posY, v: &velY, target: targetY, omega: posOmega, zeta: posZeta, dt: dt)
-                stepSpring(x: &scaleVal, v: &scaleVel, target: 1.0, omega: scaleOmega, zeta: scaleZeta, dt: dt)
-            } else {
-                // Early liquid bulge gently pulls the hidden seed downward out of the island bottom.
-                posY = Double(islandMidY + (islandMaxY + 18.0 - islandMidY) * bulgeProgress)
-                scaleVal = Double(initialScale + (0.14 - initialScale) * bulgeProgress)
-            }
+            stepSpring(x: &posY, v: &velY, target: targetY, omega: posOmega, zeta: posZeta, dt: dt)
+            stepSpring(x: &scaleVal, v: &scaleVel, target: 1.0, omega: scaleOmega, zeta: scaleZeta, dt: dt)
 
             let curY = CGFloat(posY)
             let curScale = max(0.05, CGFloat(scaleVal))
             let curRadius = (previewSize.width * curScale) * 0.5
-            let curX = islandMidX + (targetCenter.x - islandMidX) * smoothstep(0.08, 0.35, CGFloat(elapsed))
+            let curX = islandMidX + (targetCenter.x - islandMidX) * smoothstep(0.0, 0.25, CGFloat(elapsed))
 
             previewContainerView.center = CGPoint(x: curX, y: curY)
             previewContainerView.transform = CGAffineTransform(scaleX: curScale, y: curScale)
 
-            // Fade preview in as droplet emerges, and dissolve black veil smoothly into live camera.
-            let previewAlpha = smoothstep(0.06, 0.20, CGFloat(elapsed))
-            previewContainerView.alpha = previewAlpha
-            veil?.alpha = 1.0 - smoothstep(0.16, 0.36, CGFloat(elapsed))
+            // Appear smoothly as the circle exits the bottom of the real Dynamic Island.
+            let emergeFactor = smoothstep(islandMidY + 4.0, islandBottomY + 26.0, curY + curRadius)
+            previewContainerView.alpha = emergeFactor
+            veil?.alpha = 1.0 - smoothstep(0.04, 0.22, CGFloat(elapsed))
 
-            // Draw the black Dynamic Island + concave metaball liquid neck bridge while droplet stretches & detaches.
-            let detachDistance = (curY - curRadius) - islandMaxY
-            let bridgeWindow: CGFloat = 115.0
-            if detachDistance < bridgeWindow && elapsed < 0.44 {
-                let path = UIBezierPath(roundedRect: islandRect, cornerRadius: islandHeight * 0.5)
+            // Seamless concave liquid neck directly from the real Dynamic Island bottom edge to the moving circle.
+            // Never draws a separate island bar and never leaves a dangling drop behind after detachment.
+            let circleTop = curY - curRadius
+            let detachGap = circleTop - islandBottomY
+            let maxBridgeGap: CGFloat = 54.0
+            if curY + curRadius > islandBottomY && detachGap < maxBridgeGap && elapsed < 0.28 {
+                let detachT = max(0.0, min(1.0, (detachGap + 12.0) / (maxBridgeGap + 12.0)))
+                let pinch = 1.0 - smoothstep(0.0, 1.0, detachT)
 
-                let dropCenterY = min(curY, islandMaxY + 58.0)
-                let dropR = min(max(13.0, curRadius), 30.0)
-                let stretchT = max(0.0, min(1.0, detachDistance / bridgeWindow))
-                let retractT = smoothstep(0.45, 1.0, stretchT)
+                let topAnchorY = islandBottomY - 6.0
+                let topHalfW = min(maxAnchorHalfW, max(4.0, curRadius * 0.78)) * (0.35 + 0.65 * pinch)
+                let attachY = max(islandBottomY + 2.0, min(curY, circleTop + curRadius * 0.42))
+                let dyFromCenter = curY - attachY
+                let chordHalfW = sqrt(max(0.0, curRadius * curRadius - dyFromCenter * dyFromCenter))
+                let bottomHalfW = min(chordHalfW * 0.92, max(3.0, curRadius * 0.62 * pinch))
+                let waistHalfW = max(1.0, min(topHalfW, bottomHalfW) * (0.52 * pinch))
+                let midY = topAnchorY + (attachY - topAnchorY) * 0.52
 
-                // Visible hanging black droplet bulb while emerging from the island.
-                if retractT < 0.98 {
-                    let effectiveDropY = islandMaxY + (dropCenterY - islandMaxY) * (1.0 - retractT * 0.85)
-                    let effectiveDropR = dropR * (1.0 - retractT * 0.72)
-                    let neckTopHalfW = min(islandWidth * 0.34, effectiveDropR * (1.55 - 0.55 * stretchT))
-                    let waistHalfW = max(1.5, effectiveDropR * (0.72 * (1.0 - retractT)))
-                    let midNeckY = islandMaxY + (effectiveDropY - islandMaxY) * 0.48
-
-                    let bridge = UIBezierPath()
-                    bridge.move(to: CGPoint(x: islandMidX - neckTopHalfW, y: islandMaxY - 4.0))
-                    bridge.addLine(to: CGPoint(x: islandMidX + neckTopHalfW, y: islandMaxY - 4.0))
-                    bridge.addCurve(
-                        to: CGPoint(x: islandMidX + effectiveDropR, y: effectiveDropY),
-                        controlPoint1: CGPoint(x: islandMidX + neckTopHalfW * 0.62, y: islandMaxY + 4.0),
-                        controlPoint2: CGPoint(x: islandMidX + waistHalfW, y: midNeckY)
+                if pinch > 0.02 && attachY > topAnchorY + 2.0 {
+                    let neck = UIBezierPath()
+                    neck.move(to: CGPoint(x: islandMidX - topHalfW, y: topAnchorY))
+                    neck.addLine(to: CGPoint(x: islandMidX + topHalfW, y: topAnchorY))
+                    neck.addCurve(
+                        to: CGPoint(x: curX + bottomHalfW, y: attachY),
+                        controlPoint1: CGPoint(x: islandMidX + topHalfW * 0.48, y: islandBottomY + 2.0),
+                        controlPoint2: CGPoint(x: curX + waistHalfW, y: midY)
                     )
-                    bridge.addArc(
-                        withCenter: CGPoint(x: islandMidX, y: effectiveDropY),
-                        radius: effectiveDropR,
-                        startAngle: 0.0,
-                        endAngle: CGFloat.pi,
-                        clockwise: true
+                    neck.addLine(to: CGPoint(x: curX - bottomHalfW, y: attachY))
+                    neck.addCurve(
+                        to: CGPoint(x: islandMidX - topHalfW, y: topAnchorY),
+                        controlPoint1: CGPoint(x: curX - waistHalfW, y: midY),
+                        controlPoint2: CGPoint(x: islandMidX - topHalfW * 0.48, y: islandBottomY + 2.0)
                     )
-                    bridge.addCurve(
-                        to: CGPoint(x: islandMidX - neckTopHalfW, y: islandMaxY - 4.0),
-                        controlPoint1: CGPoint(x: islandMidX - waistHalfW, y: midNeckY),
-                        controlPoint2: CGPoint(x: islandMidX - neckTopHalfW * 0.62, y: islandMaxY + 4.0)
-                    )
-                    bridge.close()
-                    path.append(bridge)
+                    neck.close()
+                    dropLayer.path = neck.cgPath
+                    dropLayer.opacity = Float(pinch)
+                } else {
+                    dropLayer.opacity = 0.0
+                    dropLayer.path = nil
                 }
-
-                dropLayer.path = path.cgPath
-                dropLayer.opacity = Float(1.0 - smoothstep(0.32, 0.43, CGFloat(elapsed)))
             } else {
                 dropLayer.opacity = 0.0
                 dropLayer.path = nil
@@ -780,7 +758,7 @@ final class GGRoundCameraSupport {
 
             let posSettled = abs(posY - targetY) < 0.35 && abs(velY) < 1.5
             let scaleSettled = abs(scaleVal - 1.0) < 0.0015 && abs(scaleVel) < 0.02
-            if (elapsed > 0.28 && posSettled && scaleSettled) || elapsed >= 0.95 {
+            if (elapsed > 0.24 && posSettled && scaleSettled) || elapsed >= 0.90 {
                 previewContainerView.transform = .identity
                 previewContainerView.center = targetCenter
                 previewContainerView.alpha = 1.0

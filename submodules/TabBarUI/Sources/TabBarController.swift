@@ -503,11 +503,10 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 // (`completeTabSelectionTransitions`).
                 let selectionTransition = TabSelectionTransition(controller: currentController, commit: commit)
                 self.tabSelectionTransitions.append(selectionTransition)
-                currentController.view.layer.rasterizationScale = UIScreenScale
+                // Avoid `allowsGroupOpacity = true` during tab switch fade: full-screen offscreen group compositing
+                // downsamples layer-backed 14pt online indicator dots to 1x during the scale animation.
                 currentController.view.layer.animateScale(from: transitionScale, to: 1.0, duration: 0.15, delay: 0.1, timingFunction: kCAMediaTimingFunctionSpring)
-                currentController.view.layer.allowsGroupOpacity = true
                 currentController.view.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.1, completion: { [weak self] _ in
-                    currentController.view.layer.allowsGroupOpacity = false
                     selectionTransition.complete()
                     self?.tabSelectionTransitions.removeAll(where: { $0 === selectionTransition })
                 })

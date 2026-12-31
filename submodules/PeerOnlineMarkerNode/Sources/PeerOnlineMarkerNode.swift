@@ -117,29 +117,13 @@ public final class PeerOnlineMarkerNode: ASDisplayNode {
         self.iconNode.isLayerBacked = true
         self.iconNode.displaysAsynchronously = false
         self.iconNode.displayWithoutProcessing = true
-        self.iconNode.contentsScale = UIScreenScale
         self.iconNode.isHidden = true
     
         super.init()
         
         self.isLayerBacked = true
-        self.contentsScale = UIScreenScale
         
         self.addSubnode(self.iconNode)
-    }
-
-    override public func didLoad() {
-        super.didLoad()
-        let scale = UIScreenScale
-        self.layer.contentsScale = scale
-        self.layer.rasterizationScale = scale
-        self.layer.shouldRasterize = false
-        self.iconNode.layer.contentsScale = scale
-        self.iconNode.layer.rasterizationScale = scale
-        self.iconNode.layer.shouldRasterize = false
-        self.iconNode.layer.minificationFilter = .trilinear
-        self.iconNode.layer.magnificationFilter = .linear
-        self.iconNode.layer.allowsEdgeAntialiasing = true
     }
     
     public func setImage(_ image: UIImage?, color: UIColor?, transition: ContainedViewLayoutTransition) {
@@ -147,7 +131,6 @@ public final class PeerOnlineMarkerNode: ASDisplayNode {
             let snapshotLayer = CALayer()
             snapshotLayer.contents = self.iconNode.layer.contents
             snapshotLayer.contentsScale = self.iconNode.layer.contentsScale
-            snapshotLayer.rasterizationScale = UIScreenScale
             snapshotLayer.frame = self.iconNode.bounds
             self.iconNode.layer.insertSublayer(snapshotLayer, at: 0)
             snapshotLayer.animateAlpha(from: 1.0, to: 0.0, duration: duration, timingFunction: curve.timingFunction, removeOnCompletion: false, completion: { [weak snapshotLayer] _ in
@@ -155,11 +138,6 @@ public final class PeerOnlineMarkerNode: ASDisplayNode {
             })
         }
         self.iconNode.image = image
-        if self.iconNode.isNodeLoaded {
-            let scale = image?.scale ?? UIScreenScale
-            self.iconNode.layer.contentsScale = scale
-            self.iconNode.layer.rasterizationScale = UIScreenScale
-        }
         if let color = color {
             self.color = color
         }
@@ -190,6 +168,7 @@ public final class PeerOnlineMarkerNode: ASDisplayNode {
                             strongSelf.iconNode.isHidden = false
                             strongSelf.iconNode.layer.animateScale(from: initialScale, to: targetScale, duration: 0.2, removeOnCompletion: false, completion: { [weak self] finished in
                                 if let strongSelf = self, finished {
+                                    strongSelf.iconNode.layer.removeAnimation(forKey: "transform.scale")
                                     strongSelf.iconNode.isHidden = !online
                                     
                                     if let animationNode = strongSelf.animationNode, !online {
@@ -200,6 +179,7 @@ public final class PeerOnlineMarkerNode: ASDisplayNode {
                             })
                         }
                     } else {
+                        strongSelf.iconNode.layer.removeAnimation(forKey: "transform.scale")
                         strongSelf.iconNode.isHidden = !online
                         
                         if let animationNode = strongSelf.animationNode, !online {

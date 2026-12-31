@@ -9,6 +9,8 @@ import AccountContext
 import TextFormat
 import PeerInfoData
 import ProfileModel
+import GGCore
+import GGHooks
 
 /// Settings' edit page (today's `settingsEditingItems`, `PeerInfoSettingsItems.swift:372-574`): the names (with the photo
 /// button over them) and their help comment, My Profile's sections (`profileMyProfileEditSections`, the builders shared
@@ -250,7 +252,8 @@ extension SettingsScreenComponent.View {
                 usedContents.insert(addRow.id)
                 let addFrame = card("addAccount", rows: [addRow], top: minY)
                 usedComments.insert("addAccountHelp")
-                bottom = comment("addAccountHelp", text: hasPremiumAccounts ? strings.Settings_AddAnotherAccount_PremiumHelp : strings.Settings_AddAnotherAccount_Help, top: addFrame.maxY, onLink: nil)
+                let ggAddAccountHelp: String? = GGLimitHooks.premiumRaisesAccountLimit ? nil : GGStrings.AccountLimit.addAccountHelp(count: GGLimitHooks.maximumNumberOfAccounts(isPremium: false))
+                bottom = comment("addAccountHelp", text: ggAddAccountHelp ?? (hasPremiumAccounts ? strings.Settings_AddAnotherAccount_PremiumHelp : strings.Settings_AddAnotherAccount_Help), top: addFrame.maxY, onLink: nil)
                 let logoutRow = self.centeredActionRow("settings_edit_logout", title: strings.Settings_Logout, color: cardColors.destructiveAction, fontSize: fontSize)
                 usedContents.insert(logoutRow.id)
                 let logoutFrame = card("logout", rows: [logoutRow], top: bottom + ProfileHeaderMetrics.cardSpacing)

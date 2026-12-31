@@ -20,6 +20,7 @@ import WalletContext
 import UndoUI
 import PeerNameColorScreen
 import SettingsModel
+import GGHooks
 
 /// Where a Settings row (or one of its actions) goes: today's `PeerInfoSettingsSection` (`PeerInfoScreen.swift`), for
 /// the Settings tab.
@@ -344,19 +345,28 @@ extension SettingsScreen {
         }
     }
 
-    /// Today's Add Account (PSA:225-263): the Premium limit screen at the limit (`settingsAddAccountLimit`), else a new
-    /// authorization.
+    /// Today's Add Account (PSA:225-263): uses GhostGram's unified account limit (`GGLimitHooks`, 100 accounts)
+    /// and reads `activeAccountContexts` directly so adding 2nd/3rd+ alt accounts never stalls on peer views.
     func addAccount() {
         let context = self.context
-        let _ = (activeAccountsAndPeers(context: context)
+        let _ = (context.sharedContext.activeAccountContexts
         |> take(1)
-        |> deliverOnMainQueue).startStandalone(next: { accountAndPeer, accountsAndPeers in
-            let current = SettingsAccountKind(isPremium: accountAndPeer?.1.isPremium == true, isTest: context.account.testingEnvironment)
-            let others = accountsAndPeers.map { SettingsAccountKind(isPremium: $0.1.isPremium, isTest: $0.0.account.testingEnvironment) }
-            let limit = settingsAddAccountLimit(current: current, others: others)
-            if limit.reached {
+        |> deliverOnMainQueue).startStandalone(next: { _, accounts, _ in
+            var nonTestCount = 0
+            var hasPremiumAccount = false
+            for (_, accountContext, _) in accounts where !accountContext.account.testingEnvironment {
+                nonTestCount += 1
+                if accountContext.isPremium {
+                    hasPremiumAccount = true
+                }
+            }
+            let count = max(1, nonTestCount)
+            let upstreamLimit = hasPremiumAccount ? 4 : 3
+            // GHOST: one account limit for every check (GGLimitHooks.accountLimit; Ghostgram: 100 with and without Premium)
+            let maximumAvailableAccounts = GGLimitHooks.maximumNumberOfAccounts(upstream: upstreamLimit)
+            if count >= maximumAvailableAccounts {
                 var replaceImpl: ((ViewController) -> Void)?
-                let controller = PremiumLimitScreen(context: context, subject: .accounts, count: Int32(limit.count), action: {
+                let controller = PremiumLimitScreen(context: context, subject: .accounts, count: Int32(count), action: {
                     let controller = PremiumIntroScreen(context: context, source: .accounts)
                     replaceImpl?(controller)
                     return true

@@ -4919,11 +4919,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     
                     let onlineInlineNavigationFraction: CGFloat = item.interaction.inlineNavigationLocation?.progress ?? 0.0
                     transition.updateAlpha(node: strongSelf.onlineNode, alpha: 1.0 - onlineInlineNavigationFraction)
-                    if onlineInlineNavigationFraction > 0.0 {
-                        transition.updateSublayerTransformScale(node: strongSelf.onlineNode, scale: (1.0 - onlineInlineNavigationFraction) * 1.0 + onlineInlineNavigationFraction * 0.00001)
-                    } else if !CATransform3DIsIdentity(strongSelf.onlineNode.subnodeTransform) {
-                        transition.updateSublayerTransformScale(node: strongSelf.onlineNode, scale: 1.0)
-                    }
+                    transition.updateSublayerTransformScale(node: strongSelf.onlineNode, scale: (1.0 - onlineInlineNavigationFraction) * 1.0 + onlineInlineNavigationFraction * 0.00001)
                     
                     let onlineIcon: UIImage?
                     let effectiveBackgroundColor: UIColor

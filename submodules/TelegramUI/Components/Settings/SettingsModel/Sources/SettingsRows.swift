@@ -144,6 +144,7 @@ public struct SettingsFacts: Equatable {
     public var hasUsername: Bool = true
     public var suggestion: SettingsSuggestion?
     public var otherAccounts: [SettingsAccount] = []
+    public var alwaysShowAddAccount: Bool = false
     public var walletAvailable: Bool = false
     public var walletBalanceNano: Int64?
     /// nil without proxy servers.
@@ -191,7 +192,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     if let suggestion = f.suggestion {
         rows[.phone] = [.suggestion(suggestion)]
     }
-    if !f.otherAccounts.isEmpty {
+    if !f.otherAccounts.isEmpty || f.alwaysShowAddAccount {
         rows[.accounts] = f.otherAccounts.map(SettingsRow.account) + [.addAccount]
     }
     rows[.myProfile] = [.myProfile]
