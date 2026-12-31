@@ -1423,7 +1423,12 @@ extension ChatControllerImpl {
                         switch result {
                             case let .result(messageId):
                                 if let messageId = messageId {
-                                    strongSelf.navigateToMessage(from: nil, to: .id(messageId, NavigateToMessageParams(timestamp: nil, quote: nil)))
+                                    strongSelf.navigateToMessage(from: nil, to: .id(messageId, NavigateToMessageParams(timestamp: nil, quote: nil)), completion: {
+                                        guard let strongSelf = self else {
+                                            return
+                                        }
+                                        strongSelf.context.account.viewTracker.updateMarkMentionsSeenForMessageIds(messageIds: [messageId], force: true)
+                                    })
                                 }
                             case .loading:
                                 break

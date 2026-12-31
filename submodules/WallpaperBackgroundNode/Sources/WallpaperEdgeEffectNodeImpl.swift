@@ -15,13 +15,15 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
         let alpha: CGFloat
         let blur: Bool
         let containerSize: CGSize
+        let blurConfig: GGEdgeBlurConfig
         
-        init(rect: CGRect, edge: WallpaperEdgeEffectEdge, alpha: CGFloat, blur: Bool, containerSize: CGSize) {
+        init(rect: CGRect, edge: WallpaperEdgeEffectEdge, alpha: CGFloat, blur: Bool, containerSize: CGSize, blurConfig: GGEdgeBlurConfig) {
             self.rect = rect
             self.edge = edge
             self.alpha = alpha
             self.blur = blur
             self.containerSize = containerSize
+            self.blurConfig = blurConfig
         }
     }
     
@@ -35,6 +37,7 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
     private let maskView: UIImageView
     
     private var blurView: VariableBlurView?
+    private var edgeBlurObserver: NSObjectProtocol?
     
     private weak var parentNode: WallpaperBackgroundNodeImpl?
     private var index: Int?
@@ -81,11 +84,26 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
         self.containerNode.addSubnode(self.overlayNode)
         
         self.index = parentNode.edgeEffectNodes.add(Weak(self))
+
+        self.edgeBlurObserver = NotificationCenter.default.addObserver(forName: GGEdgeBlurConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, let params = self.params else {
+                return
+            }
+            let updatedConfig = GGEdgeBlurConfig.current()
+            if updatedConfig != params.blurConfig {
+                let updated = Params(rect: params.rect, edge: params.edge, alpha: params.alpha, blur: params.blur, containerSize: params.containerSize, blurConfig: updatedConfig)
+                self.params = updated
+                self.updateImpl(rect: updated.rect, edge: updated.edge, alpha: updated.alpha, blur: updated.blur, containerSize: updated.containerSize, blurConfig: updated.blurConfig, transition: .animated(duration: 0.2, curve: .easeInOut))
+            }
+        }
     }
     
     deinit {
         if let index = self.index, let parentNode = self.parentNode {
             parentNode.edgeEffectNodes.remove(index)
+        }
+        if let observer = self.edgeBlurObserver {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
     
@@ -97,7 +115,7 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
                 self.containerNode.insertSubnode(gradientNode, at: 0)
                 
                 if let params = self.params {
-                    self.updateImpl(rect: params.rect, edge: params.edge, alpha: params.alpha, blur: params.blur, containerSize: params.containerSize, transition: .immediate)
+                    self.updateImpl(rect: params.rect, edge: params.edge, alpha: params.alpha, blur: params.blur, containerSize: params.containerSize, blurConfig: params.blurConfig, transition: .immediate)
                 }
             }
         } else {
@@ -128,14 +146,17 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
     }
     
     func update(rect: CGRect, edge: WallpaperEdgeEffectEdge, alpha: CGFloat, blur: Bool, containerSize: CGSize, transition: ContainedViewLayoutTransition) {
-        let params = Params(rect: rect, edge: edge, alpha: alpha, blur: blur, containerSize: containerSize)
+        let blurConfig = GGEdgeBlurConfig.current()
+        let params = Params(rect: rect, edge: edge, alpha: alpha, blur: blur, containerSize: containerSize, blurConfig: blurConfig)
         if self.params != params {
             self.params = params
-            self.updateImpl(rect: params.rect, edge: params.edge, alpha: params.alpha, blur: params.blur, containerSize: params.containerSize, transition: transition)
+            self.updateImpl(rect: params.rect, edge: params.edge, alpha: params.alpha, blur: params.blur, containerSize: params.containerSize, blurConfig: params.blurConfig, transition: transition)
         }
     }
     
-    private func updateImpl(rect: CGRect, edge: WallpaperEdgeEffectEdge, alpha: CGFloat, blur: Bool, containerSize: CGSize, transition: ContainedViewLayoutTransition) {
+    private func updateImpl(rect: CGRect, edge: WallpaperEdgeEffectEdge, alpha: CGFloat, blur: Bool, containerSize: CGSize, blurConfig: GGEdgeBlurConfig, transition: ContainedViewLayoutTransition) {
+        let mode: GGEdgeBlurConfig.Mode = (edge.edge == .top) ? blurConfig.chatTopMode : blurConfig.chatBottomMode
+
         transition.updateFrame(node: self.containerMaskingNode, frame: CGRect(origin: CGPoint(), size: rect.size))
         transition.updateBounds(node: self.containerNode, bounds: CGRect(origin: CGPoint(x: rect.minX, y: rect.minY), size: rect.size))
         
@@ -143,7 +164,39 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
             self.maskView.image = EdgeEffectView.generateEdgeGradient(baseHeight: edge.size, isInverted: edge.edge == .bottom)
         }
         
-        self.containerMaskingNode.alpha = alpha
+        let resolvedMaskAlpha: CGFloat
+        let resolvedBlurEnabled: Bool
+        let resolvedBlurRadius: CGFloat
+        let resolvedBackdropScale: CGFloat
+        let resolvedGradient: VariableBlurEffect.Gradient
+        let resolvedBlurHeight: CGFloat
+
+        switch mode {
+        case .off:
+            resolvedMaskAlpha = 0.0
+            resolvedBlurEnabled = false
+            resolvedBlurRadius = 1.0
+            resolvedBackdropScale = 0.5
+            resolvedGradient = EdgeEffectView.generateEdgeGradientData(baseHeight: max(1.0, edge.size))
+            resolvedBlurHeight = max(1.0, edge.size)
+        case .iosBlur:
+            resolvedMaskAlpha = blurConfig.tintAlpha
+            resolvedBlurEnabled = true
+            resolvedBlurRadius = blurConfig.blurRadius
+            resolvedBackdropScale = blurConfig.highQuality ? 0.75 : 0.45
+            resolvedBlurHeight = max(1.0, rect.size.height)
+            resolvedGradient = blurConfig.makeBlurGradient(baseHeight: resolvedBlurHeight)
+        case .standard:
+            resolvedMaskAlpha = alpha
+            resolvedBlurEnabled = blur
+            resolvedBlurRadius = 1.0
+            resolvedBackdropScale = 0.5
+            resolvedBlurHeight = max(edge.size, rect.size.height - 24.0)
+            resolvedGradient = EdgeEffectView.generateEdgeGradientData(baseHeight: max(1.0, edge.size))
+        }
+
+        self.containerMaskingNode.alpha = resolvedMaskAlpha
+        self.containerMaskingNode.isHidden = resolvedMaskAlpha <= 0.001
         
         let maskFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: rect.size)
         ComponentTransition(transition).setPosition(view: self.maskView, position: maskFrame.center)
@@ -158,22 +211,22 @@ final class WallpaperEdgeEffectNodeImpl: ASDisplayNode, WallpaperEdgeEffectNode 
         
         transition.updateFrame(node: self.contentNode, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: containerSize))
         
-        if blur {
-            let blurHeight: CGFloat = max(edge.size, bounds.height - 24.0)
-            let blurFrame = CGRect(origin: CGPoint(x: 0.0, y: edge.edge == .bottom ? (bounds.height - blurHeight) : 0.0), size: CGSize(width: bounds.width, height: blurHeight))
+        if resolvedBlurEnabled {
+            let blurFrame = CGRect(origin: CGPoint(x: 0.0, y: edge.edge == .bottom ? (rect.size.height - resolvedBlurHeight) : 0.0), size: CGSize(width: rect.size.width, height: resolvedBlurHeight))
             let blurView: VariableBlurView
-            if let current = self.blurView {
+            if let current = self.blurView, current.maxBlurRadius == resolvedBlurRadius, current.backdropScale == resolvedBackdropScale {
                 blurView = current
             } else {
-                blurView = VariableBlurView(maxBlurRadius: 1.0)
-                self.view.addSubview(blurView)
+                self.blurView?.removeFromSuperview()
+                blurView = VariableBlurView(maxBlurRadius: resolvedBlurRadius, backdropScale: resolvedBackdropScale)
+                self.view.insertSubview(blurView, at: 0)
                 self.blurView = blurView
             }
             blurView.update(
                 size: blurFrame.size,
-                constantHeight: edge.size,
+                constantHeight: mode == .iosBlur ? blurFrame.height : edge.size,
                 isInverted: edge.edge == .bottom,
-                gradient: EdgeEffectView.generateEdgeGradientData(baseHeight: edge.size),
+                gradient: resolvedGradient,
                 transition: transition
             )
             transition.updateFrame(view: blurView, frame: blurFrame)

@@ -129,6 +129,10 @@ private func writeServerMessageCounter(transaction: Transaction, key: MessageCou
         transaction.setMessageCounterConfirmed(key, confirmed: false)
         return
     }
+    // GHOST: keep locally-viewed mentions cleared in ghost mode instead of resurrecting stale server counts
+    if key.kind == .mention && ggShouldIgnoreServerMentionCount(transaction: transaction, key: key, serverCount: count) {
+        return
+    }
     if case .page = kind, let pageMark, transaction.messageCounterChanged(key, since: pageMark) {
         // The page's count predates a change made while it was in flight, which it may or may not count.
         transaction.setMessageCounterConfirmed(key, confirmed: false)

@@ -442,12 +442,15 @@ func writeMessageCounterFill(postbox: Postbox, network: Network, accountPeerId: 
                 return false
             }
             updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsed.peers.union(with: additionalPeers))
-            let toStore = fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: parsed.messages + additionalMessages, logTag: "MessageCounterFill", logPrefix: "counter fill"), since: answer.sentAt, logTag: "MessageCounterFill", logPrefix: "counter fill")
+            let rawToStore = fetchedMessagesWithRecentEdits(transaction: transaction, messages: fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: parsed.messages + additionalMessages, logTag: "MessageCounterFill", logPrefix: "counter fill"), since: answer.sentAt, logTag: "MessageCounterFill", logPrefix: "counter fill")
+            let (toStore, ggConsumedIds) = ggFilterLocallyConsumedMentions(transaction: transaction, accountPeerId: accountPeerId, key: key, messages: rawToStore)
             let _ = transaction.addMessages(toStore, location: .Random)
             var pageIds: [MessageId.Id] = []
             for message in parsed.messages {
                 if case let .Id(id) = message.id, id.peerId == key.peerId, key.threadId == nil || message.threadId == key.threadId {
-                    pageIds.append(id.id)
+                    if !ggConsumedIds.contains(id.id) {
+                        pageIds.append(id.id)
+                    }
                 }
             }
             // A short page covers the whole hole; a full one (the hole's oldest), from the hole's bottom up to its highest
@@ -469,7 +472,8 @@ func writeMessageCounterFill(postbox: Postbox, network: Network, accountPeerId: 
                 return false
             }
             let holeLeft = transaction.getMessageCounterHoles(key).contains { $0.lowerBound < covered.lowerBound || $0.upperBound > covered.upperBound }
-            fillMessageCounterPage(transaction: transaction, key: key, range: covered, pageIds: pageIds, count: holeLeft || messageCounterHasPendingLocalRead(transaction: transaction, key: key) ? nil : count)
+            let suppressServerCount = !ggConsumedIds.isEmpty || (key.kind == .mention && ggShouldIgnoreServerMentionCount(transaction: transaction, key: key, serverCount: count))
+            fillMessageCounterPage(transaction: transaction, key: key, range: covered, pageIds: pageIds, count: holeLeft || suppressServerCount || messageCounterHasPendingLocalRead(transaction: transaction, key: key) ? nil : count)
             // A channel's page ahead of its stored state counts updates still on their way: a change of the key before the
             // store catches up forgets it (confirmed means exact, D5).
             if let aheadPts = messageCounterAheadPts(transaction: transaction, peerId: key.peerId, answerPts: answerPts) {
@@ -586,6 +590,12 @@ enum MessageCounterReadAllRequest {
 func requestMessageCounterReadAll(postbox: Postbox, network: Network, key: MessageCounterKey) -> Signal<MessageCounterReadAllRequest, NoError> {
     return postbox.transaction { transaction -> (MessageCounterStoredReadAll?, Signal<Api.messages.AffectedHistory, MTRpcError>?) in
         guard let stored = messageCounterStoredReadAll(transaction: transaction, key: key) else {
+            return (nil, nil)
+        }
+        // GHOST: keep "mark all mentions read" local when ghost mode hides read receipts
+        if key.kind == .mention && ggShouldKeepMentionReadAllLocally(transaction: transaction, key: key) {
+            let _ = transaction.operationLogRemoveEntry(peerId: key.peerId, tag: messageCounterReadAllTag(key.kind), tagLocalIndex: stored.tagLocalIndex)
+            confirmMessageCounterReadAll(transaction: transaction, key: key, version: stored.version)
             return (nil, nil)
         }
         return (stored, messageCounterReadAllRequest(transaction: transaction, network: network, key: key))

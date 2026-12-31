@@ -17,6 +17,7 @@ import ChatInterfaceState
 import FastBlur
 import ConfettiEffect
 import WallpaperBackgroundNode
+import EdgeEffect
 import GridMessageSelectionNode
 import SparseItemGrid
 import ChatPresentationInterfaceState
@@ -2899,13 +2900,18 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     edgeTransition = ChatTextInputPanelNode.raisedEdgeEffectTransition
                 }
             }
+            let ggEdgeBlurConfig = GGEdgeBlurConfig.current()
+            if ggEdgeBlurConfig.chatBottomMode == .iosBlur {
+                let targetHeight = max(blurFrame.height, ggEdgeBlurConfig.chatBottomHeight)
+                blurFrame = CGRect(x: blurFrame.minX, y: layout.size.height - targetHeight, width: blurFrame.width, height: targetHeight)
+            }
             self.raisedBottomEdgeEffectTop = raisedTop
             edgeTransition.updateFrame(node: bottomBackgroundEdgeEffectNode, frame: blurFrame)
             bottomBackgroundEdgeEffectNode.update(
                 rect: blurFrame,
-                edge: WallpaperEdgeEffectEdge(edge: .bottom, size: min(60.0, blurFrame.height)),
+                edge: WallpaperEdgeEffectEdge(edge: .bottom, size: ggEdgeBlurConfig.chatBottomMode == .iosBlur ? blurFrame.height : min(60.0, blurFrame.height)),
                 alpha: edgeEffectAlpha,
-                blur: false,
+                blur: ggEdgeBlurConfig.chatBottomMode == .iosBlur,
                 containerSize: wallpaperBounds.size,
                 transition: edgeTransition
             )
@@ -3109,13 +3115,20 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
         }
         if let topBackgroundEdgeEffectNode {
+            let ggEdgeBlurConfig = GGEdgeBlurConfig.current()
             let topExtent: CGFloat = 34.0
-            var blurFrame = CGRect(origin: CGPoint(), size: CGSize(width: layout.size.width, height: max(100.0, listInsets.bottom + topExtent)))
-            blurFrame.origin.y = listInsets.bottom + topExtent - blurFrame.height
+            var blurFrame: CGRect
+            if ggEdgeBlurConfig.chatTopMode == .iosBlur {
+                let targetHeight = max(listInsets.bottom + 12.0, ggEdgeBlurConfig.chatTopHeight)
+                blurFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: layout.size.width, height: targetHeight))
+            } else {
+                blurFrame = CGRect(origin: CGPoint(), size: CGSize(width: layout.size.width, height: max(100.0, listInsets.bottom + topExtent)))
+                blurFrame.origin.y = listInsets.bottom + topExtent - blurFrame.height
+            }
             transition.updateFrame(node: topBackgroundEdgeEffectNode, frame: blurFrame)
             topBackgroundEdgeEffectNode.update(
                 rect: blurFrame,
-                edge: WallpaperEdgeEffectEdge(edge: .top, size: 80.0),
+                edge: WallpaperEdgeEffectEdge(edge: .top, size: ggEdgeBlurConfig.chatTopMode == .iosBlur ? blurFrame.height : 80.0),
                 alpha: edgeEffectAlpha,
                 blur: true,
                 containerSize: wallpaperBounds.size,

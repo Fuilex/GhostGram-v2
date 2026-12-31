@@ -1429,6 +1429,7 @@ public class VideoMessageCameraScreen: ViewController {
                     targetCenter: targetPosition,
                     previewSize: self.previewContainerView.bounds.size,
                     safeInsets: layout.safeInsets,
+                    deviceMetrics: layout.deviceMetrics,
                     isTablet: layout.metrics.isTablet,
                     completion: { [weak self] in
                         self?.animatingIn = false

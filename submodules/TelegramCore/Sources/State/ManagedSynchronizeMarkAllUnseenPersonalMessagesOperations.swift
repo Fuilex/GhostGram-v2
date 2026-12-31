@@ -145,6 +145,11 @@ private func syncCoreStoredReadAlls(postbox: Postbox, stateManager: AccountState
 /// no mentions, and the request has no saved peer), repeated while the server reports more (`applyMarkAllUnseenAnswer`).
 private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenPersonalMessagesOperation) -> Signal<Void, NoError> {
     let key = MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .mention)
+    // GHOST: keep "mark all mentions read" local when ghost mode hides read receipts
+    if ggShouldKeepMentionReadAllLocally(transaction: transaction, key: key) {
+        confirmMessageCounterReadAll(transaction: transaction, key: key, version: operation.counterVersion)
+        return .complete()
+    }
     guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: key) else {
         return .complete()
     }

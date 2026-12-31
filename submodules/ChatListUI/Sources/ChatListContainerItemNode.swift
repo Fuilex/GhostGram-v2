@@ -48,6 +48,7 @@ final class ChatListContainerItemNode: ASDisplayNode {
     private var floatingHeaderOffset: CGFloat?
     
     private let edgeEffectView: EdgeEffectView
+    private var edgeBlurObserver: NSObjectProtocol?
     
     private(set) var emptyNode: ChatListEmptyNode?
     var emptyShimmerEffectNode: ChatListShimmerNode?
@@ -93,11 +94,19 @@ final class ChatListContainerItemNode: ASDisplayNode {
         }
 
         self.edgeEffectView = EdgeEffectView()
+        self.edgeEffectView.isUserInteractionEnabled = false
         
         super.init()
         
         self.addSubnode(self.listNode)
         self.view.addSubview(self.edgeEffectView)
+
+        self.edgeBlurObserver = NotificationCenter.default.addObserver(forName: GGEdgeBlurConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, let (size, insets, visualNavigationHeight, originalNavigationHeight, inlineNavigationLocation, inlineNavigationTransitionFraction, storiesInset) = self.validLayout else {
+                return
+            }
+            self.updateLayout(size: size, insets: insets, visualNavigationHeight: visualNavigationHeight, originalNavigationHeight: originalNavigationHeight, inlineNavigationLocation: inlineNavigationLocation, inlineNavigationTransitionFraction: inlineNavigationTransitionFraction, storiesInset: storiesInset, transition: .animated(duration: 0.2, curve: .easeInOut))
+        }
         
         self.listNode.isEmptyUpdated = { [weak self] isEmptyState, _, transition in
             guard let strongSelf = self else {
@@ -277,6 +286,9 @@ final class ChatListContainerItemNode: ASDisplayNode {
         self.pollFilterUpdatesDisposable?.dispose()
         self.chatFilterUpdatesDisposable?.dispose()
         self.peerDataDisposable?.dispose()
+        if let observer = self.edgeBlurObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
     
     private func layoutEmptyShimmerEffectNode(node: ChatListShimmerNode, size: CGSize, insets: UIEdgeInsets, verticalOffset: CGFloat, transition: ContainedViewLayoutTransition) {
@@ -485,11 +497,39 @@ final class ChatListContainerItemNode: ASDisplayNode {
         
         self.layoutAdditionalPanels(transition: transition)
         
-        let edgeEffectHeight: CGFloat = insets.bottom + 8.0
-        let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: size.height - edgeEffectHeight), size: CGSize(width: size.width, height: edgeEffectHeight))
-        transition.updateFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
-        self.edgeEffectView.update(content: self.presentationData.theme.list.plainBackgroundColor, alpha: 0.6, rect: edgeEffectFrame, edge: .bottom, edgeSize: min(edgeEffectFrame.height, 40.0), transition: ComponentTransition(transition))
-        transition.updateAlpha(layer: self.edgeEffectView.layer, alpha: edgeEffectHeight > 21.0 ? 1.0 : 0.0)
+        let blurConfig = GGEdgeBlurConfig.current()
+        switch blurConfig.chatListBottomMode {
+        case .iosBlur:
+            let edgeEffectHeight: CGFloat = max(insets.bottom + 8.0, blurConfig.chatListHeight)
+            let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: size.height - edgeEffectHeight), size: CGSize(width: size.width, height: edgeEffectHeight))
+            transition.updateFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
+            let gradient = blurConfig.makeBlurGradient(baseHeight: edgeEffectHeight)
+            self.edgeEffectView.update(
+                content: self.presentationData.theme.list.plainBackgroundColor,
+                blur: true,
+                blurRadius: blurConfig.blurRadius,
+                alpha: blurConfig.tintAlpha,
+                blurGradient: gradient,
+                blurScale: blurConfig.highQuality ? 0.75 : 0.45,
+                rect: edgeEffectFrame,
+                edge: .bottom,
+                edgeSize: edgeEffectHeight,
+                transition: ComponentTransition(transition)
+            )
+            transition.updateAlpha(layer: self.edgeEffectView.layer, alpha: insets.bottom > 10.0 ? 1.0 : 0.0)
+        case .off:
+            let edgeEffectHeight: CGFloat = insets.bottom + 8.0
+            let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: size.height - edgeEffectHeight), size: CGSize(width: size.width, height: edgeEffectHeight))
+            transition.updateFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
+            self.edgeEffectView.update(content: self.presentationData.theme.list.plainBackgroundColor, blur: false, alpha: 0.0, rect: edgeEffectFrame, edge: .bottom, edgeSize: 0.0, transition: ComponentTransition(transition))
+            transition.updateAlpha(layer: self.edgeEffectView.layer, alpha: 0.0)
+        case .standard:
+            let edgeEffectHeight: CGFloat = insets.bottom + 8.0
+            let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: size.height - edgeEffectHeight), size: CGSize(width: size.width, height: edgeEffectHeight))
+            transition.updateFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
+            self.edgeEffectView.update(content: self.presentationData.theme.list.plainBackgroundColor, blur: false, alpha: 0.6, rect: edgeEffectFrame, edge: .bottom, edgeSize: min(edgeEffectFrame.height, 40.0), transition: ComponentTransition(transition))
+            transition.updateAlpha(layer: self.edgeEffectView.layer, alpha: edgeEffectHeight > 21.0 ? 1.0 : 0.0)
+        }
     }
     
     func updateScrollingOffset(navigationHeight: CGFloat, offset: CGFloat, transition: ContainedViewLayoutTransition) {

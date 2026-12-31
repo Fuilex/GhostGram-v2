@@ -1708,11 +1708,11 @@ public final class AccountViewTracker {
         }
     }
     
-    public func updateMarkMentionsSeenForMessageIds(messageIds: Set<MessageId>) {
+    public func updateMarkMentionsSeenForMessageIds(messageIds: Set<MessageId>, force: Bool = false) {
         self.queue.async {
             var addedMessageIds: [MessageId] = []
             for messageId in messageIds {
-                if !self.updatedSeenPersonalMessageIds.contains(messageId) {
+                if force || !self.updatedSeenPersonalMessageIds.contains(messageId) {
                     self.updatedSeenPersonalMessageIds.insert(messageId)
                     addedMessageIds.append(messageId)
                 }

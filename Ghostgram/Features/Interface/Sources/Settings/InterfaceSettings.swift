@@ -85,6 +85,28 @@ enum InterfaceSettings {
     static let showBusinessBotBanner = GGSetting<Bool>("interface.chat.showBusinessBotBanner", default: true)
     /// Backdrop blur intensity behind message context menus (0% = clear, 100% = Telegram default).
     static let contextMenuBlur = GGSetting<Double>("interface.contextMenu.blur", default: 100.0)
+    /// Progressive iOS edge blur at bottom of chat list: "iosBlur" (default), "off", "standard".
+    static let edgeBlurChatListBottom = GGSetting<String>("interface.edgeBlur.chatListBottom", default: "iosBlur")
+    /// Progressive iOS edge blur at top of chats: "standard" (default), "iosBlur", "off".
+    static let edgeBlurChatTop = GGSetting<String>("interface.edgeBlur.chatTop", default: "standard")
+    /// Progressive iOS edge blur at bottom of chats: "standard" (default), "iosBlur", "off".
+    static let edgeBlurChatBottom = GGSetting<String>("interface.edgeBlur.chatBottom", default: "standard")
+    /// Progressive edge blur radius in points (2...32, default 16).
+    static let edgeBlurRadius = GGSetting<Double>("interface.edgeBlur.radius", default: 16.0)
+    /// Bottom edge blur height in chat list in points (40...180, default 96).
+    static let edgeBlurChatListHeight = GGSetting<Double>("interface.edgeBlur.chatListHeight", default: 96.0)
+    /// Top edge blur height in chats in points (50...200, default 116).
+    static let edgeBlurChatTopHeight = GGSetting<Double>("interface.edgeBlur.chatTopHeight", default: 116.0)
+    /// Bottom edge blur height in chats in points (40...180, default 96).
+    static let edgeBlurChatBottomHeight = GGSetting<Double>("interface.edgeBlur.chatBottomHeight", default: 96.0)
+    /// Feathering / transition smoothness percent (0 = linear, 100 = ultra-soft quintic smootherstep, default 80).
+    static let edgeBlurSmoothness = GGSetting<Double>("interface.edgeBlur.smoothness", default: 80.0)
+    /// Peak blur hold near the outer screen edge percent (0...60, default 20).
+    static let edgeBlurEdgeHold = GGSetting<Double>("interface.edgeBlur.edgeHold", default: 20.0)
+    /// Optional darkening / tint backdrop opacity percent (0 = pure clean iOS blur, up to 85).
+    static let edgeBlurTintAlpha = GGSetting<Double>("interface.edgeBlur.tintAlpha", default: 0.0)
+    /// High-resolution backdrop sampling for crisper smooth iOS blur.
+    static let edgeBlurHighQuality = GGSetting<Bool>("interface.edgeBlur.highQuality", default: true)
     /// SG-B2: lines of message preview, "1" / "2" / "3". "2" is Telegram's layout.
     static let previewLines = GGSetting<String>("interface.chatList.previewLines", default: "2")
     /// Row height in percent of Telegram's ("80" … "130").
@@ -152,6 +174,8 @@ enum InterfaceSettings {
     static let hideTabBar = GGSetting<Bool>("interface.tabBar.hide", default: false)
     /// Smoothly hides the dock bar when scrolling down (only active when Dock Mini-Player is off).
     static let autoHideTabBarOnScroll = GGSetting<Bool>("interface.tabBar.autoHideOnScroll", default: false)
+    /// Forces the right-hand Settings tab in the dock bar to show the user's avatar even with 1 account.
+    static let forceSettingsTabAvatar = GGSetting<Bool>("interface.tabBar.forceSettingsAvatar", default: false)
     /// Extra height of the bar and its lift above the bottom edge, pt.
     static let tabBarHeightOffset = GGSetting<Double>("interface.tabBar.heightOffset", default: 0.0)
     static let tabBarBottomOffset = GGSetting<Double>("interface.tabBar.bottomOffset", default: 0.0)
@@ -274,6 +298,17 @@ enum InterfaceSettings {
         let _ = InterfaceSettings.pinnedTintIntensity
         let _ = InterfaceSettings.showBusinessBotBanner
         let _ = InterfaceSettings.contextMenuBlur
+        let _ = InterfaceSettings.edgeBlurChatListBottom
+        let _ = InterfaceSettings.edgeBlurChatTop
+        let _ = InterfaceSettings.edgeBlurChatBottom
+        let _ = InterfaceSettings.edgeBlurRadius
+        let _ = InterfaceSettings.edgeBlurChatListHeight
+        let _ = InterfaceSettings.edgeBlurChatTopHeight
+        let _ = InterfaceSettings.edgeBlurChatBottomHeight
+        let _ = InterfaceSettings.edgeBlurSmoothness
+        let _ = InterfaceSettings.edgeBlurEdgeHold
+        let _ = InterfaceSettings.edgeBlurTintAlpha
+        let _ = InterfaceSettings.edgeBlurHighQuality
 
         let _ = InterfaceSettings.foldersAtBottom
         let _ = InterfaceSettings.foldersAtBottomImported
@@ -291,6 +326,7 @@ enum InterfaceSettings {
         let _ = InterfaceSettings.wideTabBar
         let _ = InterfaceSettings.hideTabBar
         let _ = InterfaceSettings.autoHideTabBarOnScroll
+        let _ = InterfaceSettings.forceSettingsTabAvatar
         let _ = InterfaceSettings.tabBarHeightOffset
         let _ = InterfaceSettings.tabBarBottomOffset
         let _ = InterfaceSettings.tabBarSearch

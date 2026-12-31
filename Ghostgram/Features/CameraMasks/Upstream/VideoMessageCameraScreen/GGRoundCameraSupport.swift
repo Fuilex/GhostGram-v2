@@ -44,10 +44,9 @@ final class GGRoundCameraSupport {
     private var countdownCompletion: (() -> Void)?
 
     private var isFlipping = false
-    /// Active 120Hz Dynamic Island liquid-drop entrance animation state.
+    /// Active 120Hz Dynamic Island suction entrance animation state (Telegram ProfileSuction geometry).
     private var islandDropLink: SharedDisplayLinkDriver.Link?
-    private var islandDropLayer: CAShapeLayer?
-    private var islandDropVeil: UIView?
+    private var islandSuctionView: UIView?
     private var islandDropCompletion: (() -> Void)?
     /// When the flip started on the tap: the camera's own report of the switch (a moment or, with
     /// the legacy camera, half a second later) plays no second one.
@@ -599,7 +598,7 @@ final class GGRoundCameraSupport {
         }
     }
 
-    // MARK: Dynamic Island Liquid Drop Entrance (Beta)
+    // MARK: Dynamic Island Liquid Drop Entrance (Beta — Telegram ProfileSuction geometry)
 
     /// Shared blur intensity percent (0...150, 100 = Telegram default) from Context Menu Blur setting.
     static func contextMenuBlurPercent() -> Double {
@@ -609,9 +608,141 @@ final class GGRoundCameraSupport {
         return 100.0
     }
 
-    /// Plays the beta liquid-droplet spring emergence out of the Dynamic Island at full 120Hz.
-    /// Never draws a separate fake island bar: only a seamless pure-black liquid neck anchored
-    /// directly inside the physical Dynamic Island bottom edge that pinches cleanly as the circle detaches.
+    private struct GGSuctionNeck {
+        var islandSpread: CGFloat
+        var avatarAngle: CGFloat
+        var islandHandle: CGFloat
+        var avatarHandle: CGFloat
+
+        /// Telegram's fitted metaball suction neck table (`ProfileSuctionNeck.table`).
+        static let table: [(suction: CGFloat, neck: GGSuctionNeck)] = [
+            (0.0, GGSuctionNeck(islandSpread: 0.0, avatarAngle: 0.0, islandHandle: 0.0, avatarHandle: 0.0)),
+            (0.298, GGSuctionNeck(islandSpread: 0.0, avatarAngle: 0.0, islandHandle: 0.0, avatarHandle: 0.0)),
+            (0.299, GGSuctionNeck(islandSpread: 0.699, avatarAngle: 0.525, islandHandle: 0.925, avatarHandle: 0.600)),
+            (0.304, GGSuctionNeck(islandSpread: 0.703, avatarAngle: 0.551, islandHandle: 0.725, avatarHandle: 0.575)),
+            (0.309, GGSuctionNeck(islandSpread: 0.707, avatarAngle: 0.576, islandHandle: 0.650, avatarHandle: 0.525)),
+            (0.319, GGSuctionNeck(islandSpread: 0.739, avatarAngle: 0.623, islandHandle: 0.450, avatarHandle: 0.600)),
+            (0.35, GGSuctionNeck(islandSpread: 0.977, avatarAngle: 0.747, islandHandle: 0.350, avatarHandle: 0.725)),
+            (0.40, GGSuctionNeck(islandSpread: 1.218, avatarAngle: 0.892, islandHandle: 0.425, avatarHandle: 0.700)),
+            (0.45, GGSuctionNeck(islandSpread: 1.357, avatarAngle: 1.008, islandHandle: 0.450, avatarHandle: 0.675)),
+            (0.50, GGSuctionNeck(islandSpread: 1.442, avatarAngle: 1.134, islandHandle: 0.425, avatarHandle: 0.650)),
+            (0.55, GGSuctionNeck(islandSpread: 1.511, avatarAngle: 1.274, islandHandle: 0.400, avatarHandle: 0.625)),
+            (0.60, GGSuctionNeck(islandSpread: 1.683, avatarAngle: 1.434, islandHandle: 0.425, avatarHandle: 0.675)),
+            (0.65, GGSuctionNeck(islandSpread: 1.844, avatarAngle: 1.627, islandHandle: 0.500, avatarHandle: 0.775)),
+            (0.70, GGSuctionNeck(islandSpread: 1.994, avatarAngle: 1.877, islandHandle: 0.575, avatarHandle: 0.950)),
+            (0.75, GGSuctionNeck(islandSpread: 2.076, avatarAngle: 2.160, islandHandle: 0.825, avatarHandle: 1.225)),
+            (0.80, GGSuctionNeck(islandSpread: 2.117, avatarAngle: 2.478, islandHandle: 0.975, avatarHandle: 1.100)),
+            (0.85, GGSuctionNeck(islandSpread: 2.173, avatarAngle: 3.142, islandHandle: 1.200, avatarHandle: 1.075)),
+            (1.0, GGSuctionNeck(islandSpread: 2.173, avatarAngle: 3.142, islandHandle: 1.200, avatarHandle: 1.075))
+        ]
+
+        static func at(_ suction: CGFloat) -> GGSuctionNeck {
+            let s = max(0.0, min(1.0, suction))
+            guard let upperIndex = Self.table.firstIndex(where: { $0.suction >= s }) else {
+                return Self.table[Self.table.count - 1].neck
+            }
+            if upperIndex == 0 {
+                return Self.table[0].neck
+            }
+            let lower = Self.table[upperIndex - 1]
+            let upper = Self.table[upperIndex]
+            let t = (s - lower.suction) / max(0.0001, upper.suction - lower.suction)
+            return GGSuctionNeck(
+                islandSpread: lower.neck.islandSpread + (upper.neck.islandSpread - lower.neck.islandSpread) * t,
+                avatarAngle: lower.neck.avatarAngle + (upper.neck.avatarAngle - lower.neck.avatarAngle) * t,
+                islandHandle: lower.neck.islandHandle + (upper.neck.islandHandle - lower.neck.islandHandle) * t,
+                avatarHandle: lower.neck.avatarHandle + (upper.neck.avatarHandle - lower.neck.avatarHandle) * t
+            )
+        }
+    }
+
+    private static func addRoundedRectPath(_ path: CGMutablePath, _ rect: CGRect, corner: CGFloat) {
+        let c = max(0.0, min(corner, rect.width * 0.5, rect.height * 0.5))
+        path.move(to: CGPoint(x: rect.minX + c, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - c, y: rect.minY))
+        path.addArc(center: CGPoint(x: rect.maxX - c, y: rect.minY + c), radius: c, startAngle: -CGFloat.pi * 0.5, endAngle: 0.0, clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - c))
+        path.addArc(center: CGPoint(x: rect.maxX - c, y: rect.maxY - c), radius: c, startAngle: 0.0, endAngle: CGFloat.pi * 0.5, clockwise: false)
+        path.addLine(to: CGPoint(x: rect.minX + c, y: rect.maxY))
+        path.addArc(center: CGPoint(x: rect.minX + c, y: rect.maxY - c), radius: c, startAngle: CGFloat.pi * 0.5, endAngle: CGFloat.pi, clockwise: false)
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + c))
+        path.addArc(center: CGPoint(x: rect.minX + c, y: rect.minY + c), radius: c, startAngle: CGFloat.pi, endAngle: CGFloat.pi * 1.5, clockwise: false)
+        path.closeSubpath()
+    }
+
+    private static func buildSuctionPaths(
+        size: CGSize,
+        island: CGRect,
+        circleCenter: CGPoint,
+        circleRadius: CGFloat,
+        neck: GGSuctionNeck,
+        screenScale: CGFloat
+    ) -> (black: CGPath, circleMask: CGPath, hole: CGPath) {
+        let r = max(0.0, circleRadius)
+        let circleRect = CGRect(x: circleCenter.x - r, y: circleCenter.y - r, width: r * 2.0, height: r * 2.0)
+
+        let corner = min(island.width, island.height) * 0.5
+        let black = CGMutablePath()
+        Self.addRoundedRectPath(black, island, corner: corner)
+
+        let halfStraight = max(0.0, island.width * 0.5 - corner)
+        let x0 = max(island.midX - halfStraight, min(island.midX + halfStraight, circleCenter.x))
+        func foot(_ distance: CGFloat, side: CGFloat) -> (point: CGPoint, inward: CGPoint, inside: CGPoint) {
+            let straight = halfStraight - side * (x0 - island.midX)
+            let phi = distance <= straight ? 0.0 : min(CGFloat.pi * 0.5, (distance - straight) / max(0.0001, corner))
+            let point: CGPoint
+            if distance <= straight {
+                point = CGPoint(x: x0 + side * distance, y: island.maxY)
+            } else {
+                point = CGPoint(x: island.midX + side * (halfStraight + corner * sin(phi)), y: island.midY + corner * cos(phi))
+            }
+            let depth = min(2.0, corner * 0.5)
+            return (point, CGPoint(x: -side * cos(phi), y: sin(phi)), CGPoint(x: point.x - side * depth * sin(phi), y: point.y - depth * cos(phi)))
+        }
+        let left = foot(max(0.0, neck.islandSpread * r), side: -1.0)
+        let right = foot(max(0.0, neck.islandSpread * r), side: 1.0)
+
+        let sinA = sin(neck.avatarAngle)
+        let cosA = cos(neck.avatarAngle)
+        let floorY = island.maxY - 1.0
+        let meetY = circleCenter.y - r * cosA
+        let handleScale = max(0.0, min(1.0, (meetY - floorY) * 0.5))
+        let attachY = max(floorY, meetY)
+        let p2 = CGPoint(x: circleCenter.x - r * sinA, y: attachY)
+        let p3 = CGPoint(x: circleCenter.x + r * sinA, y: attachY)
+        let islandHandle = neck.islandHandle * r * handleScale
+        let circleHandle = neck.avatarHandle * r * handleScale
+
+        black.move(to: left.point)
+        black.addLine(to: left.inside)
+        black.addLine(to: right.inside)
+        black.addLine(to: right.point)
+        black.addCurve(
+            to: p3,
+            control1: CGPoint(x: right.point.x + islandHandle * right.inward.x, y: right.point.y + islandHandle * right.inward.y),
+            control2: CGPoint(x: p3.x - circleHandle * cosA, y: p3.y - circleHandle * sinA)
+        )
+        black.addLine(to: p2)
+        black.addCurve(
+            to: left.point,
+            control1: CGPoint(x: p2.x + circleHandle * cosA, y: p2.y - circleHandle * sinA),
+            control2: CGPoint(x: left.point.x + islandHandle * left.inward.x, y: left.point.y + islandHandle * left.inward.y)
+        )
+        black.closeSubpath()
+
+        let circleMask = CGMutablePath()
+        let halfPixel = 0.5 / max(1.0, screenScale)
+        Self.addRoundedRectPath(circleMask, circleRect.insetBy(dx: -halfPixel, dy: -halfPixel), corner: r + halfPixel)
+
+        let hole = CGMutablePath()
+        hole.addRect(CGRect(origin: .zero, size: size))
+        Self.addRoundedRectPath(hole, circleRect, corner: r)
+
+        return (black, circleMask, hole)
+    }
+
+    /// Plays the beta Dynamic Island metaball spring emergence modelled directly on Telegram's
+    /// `ProfileSuctionShape` + `ProfileSuctionView` (the native profile avatar suck-out animation).
     func playIslandDropAnimateIn(
         hostView: UIView,
         previewContainerView: UIView,
@@ -619,52 +750,97 @@ final class GGRoundCameraSupport {
         targetCenter: CGPoint,
         previewSize: CGSize,
         safeInsets: UIEdgeInsets,
+        deviceMetrics: DeviceMetrics,
         isTablet: Bool,
         completion: @escaping () -> Void
     ) -> Bool {
+        let _ = previewContentView
         guard GGRoundVideoSettings.islandDropAnimation.value, !isTablet, safeInsets.top >= 44.0, previewSize.width > 10.0 else {
             return false
         }
         self.cancelIslandDropAnimation()
 
-        // Physical Dynamic Island cutout center/bottom in portrait coordinates (no fake pill drawn).
-        let isDynamicIsland = safeInsets.top >= 50.0
-        let islandMidX = hostView.bounds.width * 0.5
-        let islandMidY: CGFloat = isDynamicIsland ? 29.5 : 16.0
-        let islandBottomY: CGFloat = isDynamicIsland ? 48.0 : 32.0
-        let maxAnchorHalfW: CGFloat = isDynamicIsland ? 34.0 : 40.0
+        // Use Telegram's exact hardware cutout geometry so the black silhouette sits flush with the physical Dynamic Island.
+        let screenScale = UIScreenScale
+        let island: CGRect
+        if let cutout = deviceMetrics.cutoutFrame {
+            island = CGRect(
+                x: (hostView.bounds.width - cutout.width) * 0.5,
+                y: cutout.minY,
+                width: cutout.width,
+                height: cutout.height
+            )
+        } else {
+            let isDynamicIsland = deviceMetrics.hasDynamicIsland || safeInsets.top >= 50.0
+            let w: CGFloat = isDynamicIsland ? 126.0 : 161.0
+            let h: CGFloat = isDynamicIsland ? 37.33 : 33.67
+            let y: CGFloat = isDynamicIsland ? 11.33 : 0.0
+            island = CGRect(x: (hostView.bounds.width - w) * 0.5, y: y, width: w, height: h)
+        }
 
-        let dropLayer = CAShapeLayer()
-        dropLayer.fillColor = UIColor.black.cgColor
-        dropLayer.frame = hostView.bounds
-        hostView.layer.insertSublayer(dropLayer, below: previewContainerView.layer)
-        self.islandDropLayer = dropLayer
+        // Telegram's 3-layer ProfileSuctionView overlay directly above the live camera preview.
+        let suctionHost = UIView(frame: hostView.bounds)
+        suctionHost.isUserInteractionEnabled = false
+        hostView.insertSubview(suctionHost, aboveSubview: previewContainerView)
+        self.islandSuctionView = suctionHost
 
-        // Brief black surface tint inside the circle that clears as soon as it leaves the Dynamic Island edge.
-        let veil = UIView(frame: CGRect(origin: .zero, size: previewSize))
-        veil.backgroundColor = .black
-        veil.isUserInteractionEnabled = false
-        previewContentView.addSubview(veil)
-        self.islandDropVeil = veil
+        let blackColor = UIColor.black.cgColor
+        let blackLayer = CAShapeLayer()
+        let holeLayer = CAShapeLayer()
+        let darkContainer = CALayer()
+        let circleMaskLayer = CAShapeLayer()
+        let darkLayer = CALayer()
+        let shadeLayer = CAGradientLayer()
+
+        for shape in [blackLayer, holeLayer, circleMaskLayer] {
+            shape.contentsScale = screenScale
+            shape.fillColor = blackColor
+            shape.frame = suctionHost.bounds
+        }
+        holeLayer.fillRule = .evenOdd
+        blackLayer.mask = holeLayer
+
+        darkContainer.frame = suctionHost.bounds
+        darkContainer.mask = circleMaskLayer
+        darkLayer.frame = suctionHost.bounds
+        darkLayer.backgroundColor = blackColor
+        darkLayer.opacity = 1.0
+
+        // Telegram's exact 36 pt smoothstep island shade cast onto the emerging camera circle.
+        let shadeFalloff: [CGFloat] = [1.0, 0.84375, 0.5, 0.15625, 0.0]
+        let shadeHeight = max(1.0, island.maxY + 42.0)
+        shadeLayer.frame = CGRect(x: 0.0, y: 0.0, width: suctionHost.bounds.width, height: shadeHeight)
+        shadeLayer.colors = shadeFalloff.map { UIColor(white: 0.0, alpha: $0).cgColor }
+        let shadeTop = max(0.0, island.maxY) / shadeHeight
+        shadeLayer.locations = shadeFalloff.indices.map {
+            NSNumber(value: Double(shadeTop + (1.0 - shadeTop) * CGFloat($0) / CGFloat(shadeFalloff.count - 1)))
+        }
+        shadeLayer.opacity = 1.0
+
+        darkContainer.addSublayer(darkLayer)
+        darkContainer.addSublayer(shadeLayer)
+        suctionHost.layer.addSublayer(blackLayer)
+        suctionHost.layer.addSublayer(darkContainer)
+
         self.islandDropCompletion = completion
 
-        let initialRadius: CGFloat = 14.0
-        let initialScale = max(0.05, (initialRadius * 2.0) / previewSize.width)
-        previewContainerView.center = CGPoint(x: islandMidX, y: islandMidY)
+        let initialRadius = max(12.0, island.height * 0.44)
+        let initialScale = max(0.06, (initialRadius * 2.0) / previewSize.width)
+        previewContainerView.center = CGPoint(x: island.midX, y: island.midY)
         previewContainerView.transform = CGAffineTransform(scaleX: initialScale, y: initialScale)
-        previewContainerView.alpha = 0.0
+        previewContainerView.alpha = 1.0
 
-        // Closed-form 1D damped harmonic springs (position Y & scale) for silky 120Hz ProMotion motion.
+        // 120Hz ProMotion spring matching Telegram's crisp organic profile spring.
         var elapsed: Double = 0.0
-        var posY = Double(islandMidY)
-        var velY: Double = 45.0
+        var posY = Double(island.midY)
+        var velY: Double = 0.0
         let targetY = Double(targetCenter.y)
-        let posOmega = (2.0 * Double.pi) / 0.56
-        let posZeta = 0.80
+        let posOmega = (2.0 * Double.pi) / 0.54
+        let posZeta = 0.82
 
         var scaleVal = Double(initialScale)
         var scaleVel: Double = 0.0
-        let scaleOmega = (2.0 * Double.pi) / 0.48
+        let scaleOmega = (2.0 * Double.pi) / 0.46
         let scaleZeta = 0.86
 
         func stepSpring(x: inout Double, v: inout Double, target: Double, omega: Double, zeta: Double, dt: Double) {
@@ -687,8 +863,12 @@ final class GGRoundCameraSupport {
             return u * u * (3.0 - 2.0 * u)
         }
 
-        self.islandDropLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self, weak previewContainerView, weak dropLayer, weak veil] rawDt in
-            guard let self, let previewContainerView, let dropLayer else {
+        let hostSize = suctionHost.bounds.size
+        // The gap at which the Telegram metaball neck detaches cleanly (matches ProfileHeaderView geometry).
+        let detachSpan = max(72.0, min(128.0, (targetCenter.y - previewSize.width * 0.5 - island.maxY) * 0.62))
+
+        self.islandDropLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self, weak previewContainerView, weak suctionHost] rawDt in
+            guard let self, let previewContainerView, let suctionHost else {
                 self?.cancelIslandDropAnimation()
                 return
             }
@@ -699,66 +879,47 @@ final class GGRoundCameraSupport {
             stepSpring(x: &scaleVal, v: &scaleVel, target: 1.0, omega: scaleOmega, zeta: scaleZeta, dt: dt)
 
             let curY = CGFloat(posY)
-            let curScale = max(0.05, CGFloat(scaleVal))
+            let curScale = max(0.06, CGFloat(scaleVal))
             let curRadius = (previewSize.width * curScale) * 0.5
-            let curX = islandMidX + (targetCenter.x - islandMidX) * smoothstep(0.0, 0.25, CGFloat(elapsed))
+            let curX = island.midX + (targetCenter.x - island.midX) * smoothstep(0.0, 0.24, CGFloat(elapsed))
+            let curCenter = CGPoint(x: curX, y: curY)
 
-            previewContainerView.center = CGPoint(x: curX, y: curY)
+            previewContainerView.center = curCenter
             previewContainerView.transform = CGAffineTransform(scaleX: curScale, y: curScale)
 
-            // Appear smoothly as the circle exits the bottom of the real Dynamic Island.
-            let emergeFactor = smoothstep(islandMidY + 4.0, islandBottomY + 26.0, curY + curRadius)
-            previewContainerView.alpha = emergeFactor
-            veil?.alpha = 1.0 - smoothstep(0.04, 0.22, CGFloat(elapsed))
+            // Suction progress (1.0 inside island -> 0.0 detached), matching Telegram's ProfileHeaderView collapse curve.
+            let gap = (curY - curRadius) - island.maxY
+            let rawSuction = 1.0 - max(0.0, min(1.0, (gap + curRadius * 0.72) / (detachSpan + curRadius * 0.72)))
+            let suction = max(0.0, min(1.0, rawSuction))
+            let neck = GGSuctionNeck.at(suction)
+            let paths = Self.buildSuctionPaths(
+                size: hostSize,
+                island: island,
+                circleCenter: curCenter,
+                circleRadius: curRadius,
+                neck: neck,
+                screenScale: screenScale
+            )
 
-            // Seamless concave liquid neck directly from the real Dynamic Island bottom edge to the moving circle.
-            // Never draws a separate island bar and never leaves a dangling drop behind after detachment.
-            let circleTop = curY - curRadius
-            let detachGap = circleTop - islandBottomY
-            let maxBridgeGap: CGFloat = 54.0
-            if curY + curRadius > islandBottomY && detachGap < maxBridgeGap && elapsed < 0.28 {
-                let detachT = max(0.0, min(1.0, (detachGap + 12.0) / (maxBridgeGap + 12.0)))
-                let pinch = 1.0 - smoothstep(0.0, 1.0, detachT)
+            // Darkening & island shade peel away cleanly just like ProfileHeaderView's collapse curves.
+            let darkening = smoothstep(0.42, 0.88, suction)
+            let islandShade = smoothstep(0.18, 0.62, suction)
+            let suctionAlpha = smoothstep(0.12, 0.30, suction)
 
-                let topAnchorY = islandBottomY - 6.0
-                let topHalfW = min(maxAnchorHalfW, max(4.0, curRadius * 0.78)) * (0.35 + 0.65 * pinch)
-                let attachY = max(islandBottomY + 2.0, min(curY, circleTop + curRadius * 0.42))
-                let dyFromCenter = curY - attachY
-                let chordHalfW = sqrt(max(0.0, curRadius * curRadius - dyFromCenter * dyFromCenter))
-                let bottomHalfW = min(chordHalfW * 0.92, max(3.0, curRadius * 0.62 * pinch))
-                let waistHalfW = max(1.0, min(topHalfW, bottomHalfW) * (0.52 * pinch))
-                let midY = topAnchorY + (attachY - topAnchorY) * 0.52
-
-                if pinch > 0.02 && attachY > topAnchorY + 2.0 {
-                    let neck = UIBezierPath()
-                    neck.move(to: CGPoint(x: islandMidX - topHalfW, y: topAnchorY))
-                    neck.addLine(to: CGPoint(x: islandMidX + topHalfW, y: topAnchorY))
-                    neck.addCurve(
-                        to: CGPoint(x: curX + bottomHalfW, y: attachY),
-                        controlPoint1: CGPoint(x: islandMidX + topHalfW * 0.48, y: islandBottomY + 2.0),
-                        controlPoint2: CGPoint(x: curX + waistHalfW, y: midY)
-                    )
-                    neck.addLine(to: CGPoint(x: curX - bottomHalfW, y: attachY))
-                    neck.addCurve(
-                        to: CGPoint(x: islandMidX - topHalfW, y: topAnchorY),
-                        controlPoint1: CGPoint(x: curX - waistHalfW, y: midY),
-                        controlPoint2: CGPoint(x: islandMidX - topHalfW * 0.48, y: islandBottomY + 2.0)
-                    )
-                    neck.close()
-                    dropLayer.path = neck.cgPath
-                    dropLayer.opacity = Float(pinch)
-                } else {
-                    dropLayer.opacity = 0.0
-                    dropLayer.path = nil
-                }
-            } else {
-                dropLayer.opacity = 0.0
-                dropLayer.path = nil
-            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            blackLayer.path = paths.black
+            holeLayer.path = paths.hole
+            circleMaskLayer.path = paths.circleMask
+            darkLayer.opacity = Float(darkening)
+            shadeLayer.opacity = Float(islandShade)
+            suctionHost.alpha = suctionAlpha
+            suctionHost.isHidden = suctionAlpha <= 0.005
+            CATransaction.commit()
 
             let posSettled = abs(posY - targetY) < 0.35 && abs(velY) < 1.5
             let scaleSettled = abs(scaleVal - 1.0) < 0.0015 && abs(scaleVel) < 0.02
-            if (elapsed > 0.24 && posSettled && scaleSettled) || elapsed >= 0.90 {
+            if (elapsed > 0.24 && posSettled && scaleSettled) || elapsed >= 0.88 {
                 previewContainerView.transform = .identity
                 previewContainerView.center = targetCenter
                 previewContainerView.alpha = 1.0
@@ -773,10 +934,8 @@ final class GGRoundCameraSupport {
     func cancelIslandDropAnimation() {
         self.islandDropLink?.invalidate()
         self.islandDropLink = nil
-        self.islandDropLayer?.removeFromSuperlayer()
-        self.islandDropLayer = nil
-        self.islandDropVeil?.removeFromSuperview()
-        self.islandDropVeil = nil
+        self.islandSuctionView?.removeFromSuperview()
+        self.islandSuctionView = nil
         self.islandDropCompletion = nil
     }
 

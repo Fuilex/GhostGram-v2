@@ -133,6 +133,54 @@ struct GGInterfaceSnapshot: Equatable {
             NotificationCenter.default.post(name: Notification.Name("gg.interface.autoHideTabBarOnScrollChanged"), object: nil)
         }
 
+        let previousForceAvatar = UserDefaults.standard.bool(forKey: "gg.interface.forceSettingsTabAvatar")
+        let nextForceAvatar = InterfaceSettings.forceSettingsTabAvatar.value
+        UserDefaults.standard.set(nextForceAvatar, forKey: "gg.interface.forceSettingsTabAvatar")
+        if previousForceAvatar != nextForceAvatar {
+            NotificationCenter.default.post(name: Notification.Name("GGForceSettingsTabAvatarDidChange"), object: nil)
+        }
+
+        let ud = UserDefaults.standard
+        let nextEdgeList = InterfaceSettings.edgeBlurChatListBottom.value
+        let nextEdgeChatTop = InterfaceSettings.edgeBlurChatTop.value
+        let nextEdgeChatBottom = InterfaceSettings.edgeBlurChatBottom.value
+        let nextEdgeRadius = InterfaceSettings.edgeBlurRadius.value
+        let nextEdgeListH = InterfaceSettings.edgeBlurChatListHeight.value
+        let nextEdgeTopH = InterfaceSettings.edgeBlurChatTopHeight.value
+        let nextEdgeBottomH = InterfaceSettings.edgeBlurChatBottomHeight.value
+        let nextEdgeSmooth = InterfaceSettings.edgeBlurSmoothness.value
+        let nextEdgeHold = InterfaceSettings.edgeBlurEdgeHold.value
+        let nextEdgeTint = InterfaceSettings.edgeBlurTintAlpha.value
+        let nextEdgeHQ = InterfaceSettings.edgeBlurHighQuality.value
+
+        let edgeChanged =
+            (ud.string(forKey: "gg.edgeBlur.chatListBottomMode") ?? "iosBlur") != nextEdgeList ||
+            (ud.string(forKey: "gg.edgeBlur.chatTopMode") ?? "standard") != nextEdgeChatTop ||
+            (ud.string(forKey: "gg.edgeBlur.chatBottomMode") ?? "standard") != nextEdgeChatBottom ||
+            (ud.object(forKey: "gg.edgeBlur.radius") as? Double ?? 16.0) != nextEdgeRadius ||
+            (ud.object(forKey: "gg.edgeBlur.chatListHeight") as? Double ?? 96.0) != nextEdgeListH ||
+            (ud.object(forKey: "gg.edgeBlur.chatTopHeight") as? Double ?? 116.0) != nextEdgeTopH ||
+            (ud.object(forKey: "gg.edgeBlur.chatBottomHeight") as? Double ?? 96.0) != nextEdgeBottomH ||
+            (ud.object(forKey: "gg.edgeBlur.smoothness") as? Double ?? 80.0) != nextEdgeSmooth ||
+            (ud.object(forKey: "gg.edgeBlur.edgeHold") as? Double ?? 20.0) != nextEdgeHold ||
+            (ud.object(forKey: "gg.edgeBlur.tintAlpha") as? Double ?? 0.0) != nextEdgeTint ||
+            (ud.object(forKey: "gg.edgeBlur.highQuality") as? Bool ?? true) != nextEdgeHQ
+
+        ud.set(nextEdgeList, forKey: "gg.edgeBlur.chatListBottomMode")
+        ud.set(nextEdgeChatTop, forKey: "gg.edgeBlur.chatTopMode")
+        ud.set(nextEdgeChatBottom, forKey: "gg.edgeBlur.chatBottomMode")
+        ud.set(nextEdgeRadius, forKey: "gg.edgeBlur.radius")
+        ud.set(nextEdgeListH, forKey: "gg.edgeBlur.chatListHeight")
+        ud.set(nextEdgeTopH, forKey: "gg.edgeBlur.chatTopHeight")
+        ud.set(nextEdgeBottomH, forKey: "gg.edgeBlur.chatBottomHeight")
+        ud.set(nextEdgeSmooth, forKey: "gg.edgeBlur.smoothness")
+        ud.set(nextEdgeHold, forKey: "gg.edgeBlur.edgeHold")
+        ud.set(nextEdgeTint, forKey: "gg.edgeBlur.tintAlpha")
+        ud.set(nextEdgeHQ, forKey: "gg.edgeBlur.highQuality")
+        if edgeChanged {
+            NotificationCenter.default.post(name: Notification.Name("gg.edgeBlur.didChange"), object: nil)
+        }
+
         return GGInterfaceSnapshot(
             rowStyle: rowStyle,
             avatarShape: avatarShape,

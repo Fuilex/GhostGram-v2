@@ -6858,6 +6858,15 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                     return peer.flatMap { (context.account, $0) }
                 }
             }
+            let forceSettingsAvatar: Signal<Bool, NoError> = Signal { subscriber in
+                subscriber.putNext(UserDefaults.standard.bool(forKey: "gg.interface.forceSettingsTabAvatar"))
+                let observer = NotificationCenter.default.addObserver(forName: Notification.Name("GGForceSettingsTabAvatarDidChange"), object: nil, queue: .main) { _ in
+                    subscriber.putNext(UserDefaults.standard.bool(forKey: "gg.interface.forceSettingsTabAvatar"))
+                }
+                return ActionDisposable {
+                    NotificationCenter.default.removeObserver(observer)
+                }
+            }
             let accountsAndPeers = self.accountsAndPeers.get()
             let avatarPeerAndOthersBadge: Signal<((Account, EnginePeer)?, Int32?), NoError> = Signal { subscriber in
                 // The launch value is dropped once `accountsAndPeers` has emitted; both are checked and sent under one
@@ -6871,11 +6880,11 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                         }
                     }
                 }))
-                disposables.add(accountsAndPeers.start(next: { primaryAndOther in
+                disposables.add(combineLatest(accountsAndPeers, forceSettingsAvatar).start(next: { primaryAndOther, forceAvatar in
                     let (primary, other) = primaryAndOther
                     var avatarPeer: (Account, EnginePeer)?
                     var othersBadge: Int32 = 0
-                    if let primary, !other.isEmpty {
+                    if let primary, (!other.isEmpty || forceAvatar) {
                         avatarPeer = (primary.0.account, primary.1)
                         othersBadge = other.reduce(into: 0, { (result, next) in
                             result += next.2

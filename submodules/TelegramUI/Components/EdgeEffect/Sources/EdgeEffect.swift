@@ -5,6 +5,68 @@ import ComponentFlow
 import ComponentDisplayAdapters
 import GlassBackgroundComponent
 
+/// Live user-configurable settings for GhostGram's iOS-style progressive edge blur
+/// across the chat list bottom and inside chats (top and bottom edges).
+public struct GGEdgeBlurConfig: Equatable {
+    public enum Mode: String, Equatable {
+        case iosBlur
+        case off
+        case standard
+    }
+
+    public static let didChangeNotification = Notification.Name("gg.edgeBlur.didChange")
+
+    public var chatListBottomMode: Mode
+    public var chatTopMode: Mode
+    public var chatBottomMode: Mode
+    public var blurRadius: CGFloat
+    public var chatListHeight: CGFloat
+    public var chatTopHeight: CGFloat
+    public var chatBottomHeight: CGFloat
+    public var smoothness: CGFloat
+    public var edgeHold: CGFloat
+    public var tintAlpha: CGFloat
+    public var highQuality: Bool
+
+    public static func current() -> GGEdgeBlurConfig {
+        let d = UserDefaults.standard
+        let chatListModeRaw = d.string(forKey: "gg.edgeBlur.chatListBottomMode") ?? Mode.iosBlur.rawValue
+        let chatTopModeRaw = d.string(forKey: "gg.edgeBlur.chatTopMode") ?? Mode.standard.rawValue
+        let chatBottomModeRaw = d.string(forKey: "gg.edgeBlur.chatBottomMode") ?? Mode.standard.rawValue
+
+        let radius = d.object(forKey: "gg.edgeBlur.radius") as? Double ?? 16.0
+        let listHeight = d.object(forKey: "gg.edgeBlur.chatListHeight") as? Double ?? 96.0
+        let topHeight = d.object(forKey: "gg.edgeBlur.chatTopHeight") as? Double ?? 116.0
+        let bottomHeight = d.object(forKey: "gg.edgeBlur.chatBottomHeight") as? Double ?? 96.0
+        let smoothness = d.object(forKey: "gg.edgeBlur.smoothness") as? Double ?? 80.0
+        let edgeHold = d.object(forKey: "gg.edgeBlur.edgeHold") as? Double ?? 20.0
+        let tintAlpha = d.object(forKey: "gg.edgeBlur.tintAlpha") as? Double ?? 0.0
+        let highQuality = d.object(forKey: "gg.edgeBlur.highQuality") as? Bool ?? true
+
+        return GGEdgeBlurConfig(
+            chatListBottomMode: Mode(rawValue: chatListModeRaw) ?? .iosBlur,
+            chatTopMode: Mode(rawValue: chatTopModeRaw) ?? .standard,
+            chatBottomMode: Mode(rawValue: chatBottomModeRaw) ?? .standard,
+            blurRadius: CGFloat(max(2.0, min(32.0, radius))),
+            chatListHeight: CGFloat(max(40.0, min(180.0, listHeight))),
+            chatTopHeight: CGFloat(max(50.0, min(200.0, topHeight))),
+            chatBottomHeight: CGFloat(max(40.0, min(180.0, bottomHeight))),
+            smoothness: CGFloat(max(0.0, min(1.0, smoothness / 100.0))),
+            edgeHold: CGFloat(max(0.0, min(0.6, edgeHold / 100.0))),
+            tintAlpha: CGFloat(max(0.0, min(0.85, tintAlpha / 100.0))),
+            highQuality: highQuality
+        )
+    }
+
+    public func makeBlurGradient(baseHeight: CGFloat) -> VariableBlurEffect.Gradient {
+        return EdgeEffectView.generateSmoothGradientData(
+            baseHeight: max(1.0, baseHeight),
+            smoothness: self.smoothness,
+            edgeHold: self.edgeHold
+        )
+    }
+}
+
 public class EdgeEffectView: UIView {
     public enum Edge {
         case top
@@ -60,7 +122,7 @@ public class EdgeEffectView: UIView {
         return self.contentView.layer
     }
     
-    public func update(content: UIColor?, blur: Bool = false, blurRadius: CGFloat = 1.0, alpha: CGFloat = 0.75, contentGradient: [GradientStop]? = nil, rect: CGRect, edge: Edge, edgeSize: CGFloat, transition: ComponentTransition) {
+    public func update(content: UIColor?, blur: Bool = false, blurRadius: CGFloat = 1.0, alpha: CGFloat = 0.75, contentGradient: [GradientStop]? = nil, blurGradient: VariableBlurEffect.Gradient? = nil, blurScale: CGFloat? = nil, rect: CGRect, edge: Edge, edgeSize: CGFloat, transition: ComponentTransition) {
         #if DEBUG && false
         let content: UIColor = .blue
         //let blur: Bool = !"".isEmpty
@@ -70,6 +132,7 @@ public class EdgeEffectView: UIView {
             transition.setBackgroundColor(view: self.contentView, color: content)
         }
         transition.setAlpha(view: self.contentView, alpha: alpha)
+        self.contentView.isHidden = alpha <= 0.001
         
         let bounds = CGRect(origin: CGPoint(), size: rect.size)
         transition.setFrame(view: self.contentView, frame: bounds)
@@ -123,11 +186,12 @@ public class EdgeEffectView: UIView {
             
             let blurView: VariableBlurView
             var blurTransition = transition
-            if let current = self.blurView, current.maxBlurRadius == blurRadius {
+            let resolvedScale = blurScale ?? 0.5
+            if let current = self.blurView, current.maxBlurRadius == blurRadius, current.backdropScale == resolvedScale {
                 blurView = current
             } else {
                 blurTransition = .immediate
-                blurView = VariableBlurView(maxBlurRadius: blurRadius)
+                blurView = VariableBlurView(maxBlurRadius: blurRadius, backdropScale: resolvedScale)
                 blurView.frame = blurFrame
                 if let previous = self.blurView {
                     self.insertSubview(blurView, aboveSubview: previous)
@@ -142,11 +206,12 @@ public class EdgeEffectView: UIView {
                 self.blurView = blurView
             }
             
+            let resolvedGradient = blurGradient ?? EdgeEffectView.generateEdgeGradientData(baseHeight: max(1.0, edgeSize - 4.0))
             blurView.update(
                 size: blurFrame.size,
-                constantHeight: max(1.0, edgeSize - 4.0),
+                constantHeight: max(1.0, blurGradient != nil ? blurFrame.height : (edgeSize - 4.0)),
                 isInverted: edge == .bottom,
-                gradient: EdgeEffectView.generateEdgeGradientData(baseHeight: max(1.0, edgeSize - 4.0)),
+                gradient: resolvedGradient,
                 transition: blurTransition.containedViewLayoutTransition
             )
             blurTransition.setFrame(view: blurView, frame: blurFrame)
@@ -155,6 +220,39 @@ public class EdgeEffectView: UIView {
             self.blurView = nil
             blurView.removeFromSuperview()
         }
+    }
+
+    /// Generates a 64-stop C2 smootherstep progressive blur gradient with zero visible transition seam.
+    public static func generateSmoothGradientData(baseHeight: CGFloat, smoothness: CGFloat, edgeHold: CGFloat) -> VariableBlurEffect.Gradient {
+        let clampedSmooth = max(0.0, min(1.0, smoothness))
+        let clampedHold = max(0.0, min(0.6, edgeHold))
+        let steps = 64
+        var positions: [CGFloat] = []
+        var alphas: [CGFloat] = []
+        positions.reserveCapacity(steps + 1)
+        alphas.reserveCapacity(steps + 1)
+
+        for i in 0 ... steps {
+            let p = CGFloat(i) / CGFloat(steps)
+            positions.append(p)
+            if p <= clampedHold {
+                alphas.append(1.0)
+            } else {
+                let t = max(0.0, min(1.0, (p - clampedHold) / max(0.001, 1.0 - clampedHold)))
+                let linear = 1.0 - t
+                // Quintic smootherstep (zero 1st and 2nd derivatives at both ends -> invisible feathering)
+                let quintic = 1.0 - (t * t * t * (t * (t * 6.0 - 15.0) + 10.0))
+                // Gentle cosine-power tail when smoothness > 0.5 for extra creamy iOS 26 falloff
+                let ultraSoft = pow(quintic, 1.0 + max(0.0, clampedSmooth - 0.5) * 1.4)
+                let value = linear + (ultraSoft - linear) * clampedSmooth
+                alphas.append(max(0.0, min(1.0, value)))
+            }
+        }
+        return VariableBlurEffect.Gradient(
+            height: max(1.0, baseHeight),
+            alpha: alphas,
+            positions: positions
+        )
     }
     
     public static func generateEdgeGradientData(baseHeight: CGFloat) -> VariableBlurEffect.Gradient {
@@ -801,7 +899,21 @@ public final class VariableBlurEffect {
                     }
                 })?.resizableImage(withCapInsets: UIEdgeInsets(top: resizingInverted ? baseHeight : 0.0, left: 0.0, bottom: resizingInverted ? 0.0 : baseHeight, right: 0.0), resizingMode: .stretch)
             } else {
-                self.gradientImage = EdgeEffectView.generateEdgeGradient(baseHeight: max(1.0, params.gradient.height), isInverted: params.placement.position == .bottom, extendsInwards: params.placement.inwardsExtension != nil)
+                let isInverted = params.placement.position == .bottom
+                let gradHeight = max(1.0, params.gradient.height)
+                if !params.gradient.alpha.isEmpty && params.gradient.alpha.count == params.gradient.positions.count {
+                    self.gradientImage = generateGradientImage(
+                        size: CGSize(width: 1.0, height: gradHeight),
+                        colors: params.gradient.alpha.map { UIColor(white: 0.0, alpha: $0) },
+                        locations: params.gradient.positions,
+                        isInverted: isInverted
+                    )?.resizableImage(
+                        withCapInsets: UIEdgeInsets(top: isInverted ? gradHeight : 0.0, left: 0.0, bottom: isInverted ? 0.0 : gradHeight, right: 0.0),
+                        resizingMode: .stretch
+                    )
+                } else {
+                    self.gradientImage = EdgeEffectView.generateEdgeGradient(baseHeight: gradHeight, isInverted: isInverted, extendsInwards: params.placement.inwardsExtension != nil)
+                }
             }
         }
         
@@ -828,13 +940,15 @@ public final class VariableBlurEffect {
 
 public final class VariableBlurView: UIView {
     public let maxBlurRadius: CGFloat
+    public let backdropScale: CGFloat
     
     private var effect: VariableBlurEffect?
     private let effectLayerDelegate: SimpleLayerDelegate
     private var mainEffectLayer: CALayer?
     
-    public init(maxBlurRadius: CGFloat = 20.0) {
+    public init(maxBlurRadius: CGFloat = 20.0, backdropScale: CGFloat = 0.5) {
         self.maxBlurRadius = maxBlurRadius
+        self.backdropScale = backdropScale
         
         self.effectLayerDelegate = SimpleLayerDelegate()
         
@@ -847,7 +961,7 @@ public final class VariableBlurView: UIView {
 
         if let mainEffectLayer = self.mainEffectLayer {
             mainEffectLayer.delegate = self.effectLayerDelegate
-            mainEffectLayer.setValue(0.5, forKey: "scale")
+            mainEffectLayer.setValue(backdropScale, forKey: "scale")
             
             self.layer.addSublayer(mainEffectLayer)
         }
