@@ -1113,7 +1113,12 @@ public class VideoMessageCameraScreen: ViewController {
             
             self.presentationData = controller.updatedPresentationData?.initial ?? self.context.sharedContext.currentPresentationData.with { $0 }
             
-            self.backgroundView = UIVisualEffectView(effect: UIBlurEffect(style: self.presentationData.theme.overallDarkAppearance ? .dark : .light))
+            // GHOST: backdrop blur intensity follows Ghostgram's shared Context Menu Blur slider (0%...150%).
+            let blurPercent = GGRoundCameraSupport.contextMenuBlurPercent()
+            self.backgroundView = GGVideoCameraBlurBackgroundView(
+                isDark: self.presentationData.theme.overallDarkAppearance,
+                blurPercent: blurPercent
+            )
             
             self.containerView = UIView()
             
@@ -1415,13 +1420,31 @@ public class VideoMessageCameraScreen: ViewController {
             })
             
             let targetPosition = self.previewContainerView.center
-            self.previewContainerView.center = CGPoint(x: targetPosition.x, y: self.frame.height + self.previewContainerView.frame.height / 2.0)
-            
-            UIView.animate(withDuration: 0.5, delay: 0.0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.2, animations: {
-                self.previewContainerView.center = targetPosition
-            }, completion: { [weak self] _ in
-                self?.animatingIn = false
-            })
+            // GHOST: Beta Dynamic Island liquid-drop spring entrance when enabled.
+            let playedIslandDrop = self.validLayout.map { layout in
+                self.ggSupport.playIslandDropAnimateIn(
+                    hostView: self.containerView,
+                    previewContainerView: self.previewContainerView,
+                    previewContentView: self.previewContainerContentView,
+                    targetCenter: targetPosition,
+                    previewSize: self.previewContainerView.bounds.size,
+                    safeInsets: layout.safeInsets,
+                    isTablet: layout.metrics.isTablet,
+                    completion: { [weak self] in
+                        self?.animatingIn = false
+                    }
+                )
+            } ?? false
+
+            if !playedIslandDrop {
+                self.previewContainerView.center = CGPoint(x: targetPosition.x, y: self.frame.height + self.previewContainerView.frame.height / 2.0)
+                
+                UIView.animate(withDuration: 0.5, delay: 0.0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.2, animations: {
+                    self.previewContainerView.center = targetPosition
+                }, completion: { [weak self] _ in
+                    self?.animatingIn = false
+                })
+            }
             
             if let view = self.componentHost.view {
                 view.layer.animateAlpha(from: 0.1, to: 1.0, duration: 0.25)
@@ -1969,8 +1992,56 @@ public class VideoMessageCameraScreen: ViewController {
                 let componentFrame = CGRect(origin: .zero, size: componentSize)
                 transition.setFrame(view: componentView, frame: componentFrame)
             }
+            // GHOST: masks button sits right next to Flip and Flash (40x40 circular Liquid Glass).
+            var masksSideInset: CGFloat = 8.0
+            if layout.safeInsets.bottom <= 32.0 && (layout.inputHeight ?? 0.0) == 0.0 {
+                masksSideInset += 18.0
+            }
+            var showFlashControl = !layout.metrics.isTablet
+            if case .iPhoneDuo = layout.deviceMetrics {
+                showFlashControl = true
+            }
+            let leadingButtonSize = CGSize(width: 40.0, height: 40.0)
+            let leadingControlsW = masksSideInset + leadingButtonSize.width + (showFlashControl ? 11.0 + leadingButtonSize.width : 0.0)
+            let masksLeadingInset = videoMessageCameraLeadingControlInset(
+                deviceMetrics: layout.deviceMetrics,
+                isRegularWidth: layout.metrics.isTablet,
+                chatPaneMinX: chatPaneMinX,
+                minY: backgroundFrame.size.height - 8.0 - leadingButtonSize.height,
+                maxY: backgroundFrame.size.height - 8.0,
+                containerWidth: backgroundFrame.size.width,
+                containerHeight: layout.size.height,
+                safeInsets: layout.safeInsets,
+                reservedCorners: layout.reservedCorners,
+                previewFrame: previewFrame,
+                controlsWidth: leadingControlsW
+            )
+            let leadingFrames = videoMessageCameraLeadingControlFrames(
+                containerHeight: backgroundFrame.size.height,
+                leadingInset: masksLeadingInset,
+                sideInset: masksSideInset,
+                flipSize: leadingButtonSize,
+                flashSize: leadingButtonSize
+            )
+            let anchorFrame = showFlashControl ? leadingFrames.flash : leadingFrames.flip
+            let masksButtonFrame = CGRect(
+                x: anchorFrame.maxX + 11.0,
+                y: anchorFrame.minY,
+                width: leadingButtonSize.width,
+                height: leadingButtonSize.height
+            )
             // GHOST: masks panel, masks preview, zoom slider, countdown
-            self.ggSupport.update(layout: GGRoundVideoCameraLayout(containerSize: backgroundFrame.size, previewFrame: previewFrame, isShowingResult: self.previewState != nil || self.transitioningToPreview, isRecording: self.cameraState.recording != .none, isFrontCamera: self.cameraState.position == .front, safeInsets: layout.safeInsets), animated: !transition.animation.isImmediate)
+            self.ggSupport.update(layout: GGRoundVideoCameraLayout(
+                containerSize: backgroundFrame.size,
+                previewFrame: previewFrame,
+                isShowingResult: self.previewState != nil || self.transitioningToPreview,
+                isRecording: self.cameraState.recording != .none,
+                isFrontCamera: self.cameraState.position == .front,
+                safeInsets: layout.safeInsets,
+                masksButtonFrame: masksButtonFrame,
+                isDarkTheme: self.presentationData.theme.overallDarkAppearance,
+                iconTintColor: self.presentationData.theme.chat.inputPanel.panelControlColor
+            ), animated: !transition.animation.isImmediate)
             
             if let previewState = self.previewState {
                 if previewState.composition !== self.resultPreviewView?.composition {
@@ -2618,6 +2689,68 @@ private func composition(with results: [VideoMessageCameraScreen.CaptureResult])
         }
     }
     return composition
+}
+
+/// GHOST: Video message camera backdrop that scales its Gaussian blur intensity
+/// from Ghostgram's shared `gg.interface.contextMenuBlur` setting (0%...150%).
+private final class GGVideoCameraBlurBackgroundView: UIVisualEffectView {
+    private let blurPercent: Double
+    private var baseBlurRadius: CGFloat?
+
+    init(isDark: Bool, blurPercent: Double) {
+        self.blurPercent = max(0.0, min(150.0, blurPercent))
+        let effect: UIVisualEffect? = self.blurPercent > 0.5 ? UIBlurEffect(style: isDark ? .dark : .light) : nil
+        super.init(effect: effect)
+        if self.blurPercent <= 0.5 {
+            self.backgroundColor = isDark ? UIColor(white: 0.0, alpha: 0.28) : UIColor(white: 0.0, alpha: 0.14)
+        } else {
+            self.applyCustomBlur()
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        preconditionFailure()
+    }
+
+    override func didAddSubview(_ subview: UIView) {
+        super.didAddSubview(subview)
+        self.applyCustomBlur()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        self.applyCustomBlur()
+    }
+
+    private func applyCustomBlur() {
+        guard self.blurPercent > 0.5 else {
+            return
+        }
+        guard abs(self.blurPercent - 100.0) > 0.5 else {
+            return
+        }
+        let scale = CGFloat(self.blurPercent / 100.0)
+        if let backdropLayer = self.layer.sublayers?.first, let filters = backdropLayer.filters {
+            for case let filter as NSObject in filters {
+                if String(describing: filter) == "gaussianBlur" {
+                    if self.baseBlurRadius == nil {
+                        if let existing = filter.value(forKey: "inputRadius") as? NSNumber {
+                            self.baseBlurRadius = CGFloat(existing.doubleValue)
+                        } else {
+                            self.baseBlurRadius = 20.0
+                        }
+                    }
+                    let base = self.baseBlurRadius ?? 20.0
+                    filter.setValue((base * scale) as NSNumber, forKey: "inputRadius")
+                }
+            }
+        }
+        // Keep tint overlay subtle when user lowers blur below 100% so chat stays readable behind the circle.
+        let tintAlpha = min(1.0, max(0.30, scale))
+        for subview in self.subviews where subview.description.contains("VisualEffectSubview") {
+            subview.alpha = tintAlpha
+        }
+    }
 }
 
 private class BlurView: UIVisualEffectView {

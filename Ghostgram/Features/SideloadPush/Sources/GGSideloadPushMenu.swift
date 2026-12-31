@@ -188,6 +188,35 @@ enum GGSideloadPushMenu {
             searchKeywords: { [GGStrings.SideloadPush.Menu.keywords] }
         ))
         GGMenuRegistry.register(GGMenuRow(
+            id: "sideloadPush.openPwa",
+            section: relay,
+            order: 150,
+            title: { GGSideloadPushMenu.isRu ? "Подключить GhostGram Push (Safari)" : "Connect GhostGram Push (Safari)" },
+            subtitle: {
+                GGSideloadPushMenu.isRu
+                    ? "Открой страницу в Safari, добавь на экран Домой и нажми Подключить"
+                    : "Open in Safari, add to Home Screen and tap Connect for 1-tap pairing"
+            },
+            kind: .action({ _ in
+                if let base = GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value),
+                   let url = URL(string: base) {
+                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                }
+            }),
+            isVisible: { _ in
+                GGSideloadPushSettings.webPushEnabled.value
+                    && GGSideloadPushSettings.deliveryTarget.value == GGSideloadDeliveryTarget.pwa.rawValue
+                    && GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value) != nil
+            },
+            label: { _ in
+                let paired = !GGSideloadPushSettings.targetEndpoint.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if GGSideloadPushMenu.isRu {
+                    return paired ? "Подключено" : "Настроить"
+                }
+                return paired ? "Connected" : "Setup"
+            }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
             id: "sideloadPush.relayUrl",
             section: relay,
             order: 200,
@@ -242,27 +271,15 @@ enum GGSideloadPushMenu {
             isVisible: { _ in GGSideloadPushSettings.webPushEnabled.value }
         ))
         GGMenuRegistry.register(GGMenuRow(
-            id: "sideloadPush.openPwa",
-            section: relay,
-            order: 450,
-            title: { GGSideloadPushMenu.isRu ? "Открыть GhostGram Push PWA в Safari" : "Open GhostGram Push PWA in Safari" },
-            kind: .action({ _ in
-                if let base = GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value),
-                   let url = URL(string: base) {
-                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                }
-            }),
-            isVisible: { _ in
-                GGSideloadPushSettings.webPushEnabled.value
-                    && GGSideloadPushSettings.deliveryTarget.value == GGSideloadDeliveryTarget.pwa.rawValue
-                    && GGSideloadPushCrypto.normalizedRelayBaseUrl(GGSideloadPushSettings.relayUrl.value) != nil
-            }
-        ))
-        GGMenuRegistry.register(GGMenuRow(
             id: "sideloadPush.targetEndpoint",
             section: relay,
             order: 500,
-            title: { GGStrings.SideloadPush.Menu.targetEndpoint },
+            title: {
+                if GGSideloadPushSettings.deliveryTarget.value == GGSideloadDeliveryTarget.pwa.rawValue {
+                    return GGSideloadPushMenu.isRu ? "ID канала Push" : "Push Channel ID"
+                }
+                return GGStrings.SideloadPush.Menu.targetEndpoint
+            },
             kind: .action({ menuContext in
                 GGSideloadPushMenu.promptString(
                     menuContext: menuContext,

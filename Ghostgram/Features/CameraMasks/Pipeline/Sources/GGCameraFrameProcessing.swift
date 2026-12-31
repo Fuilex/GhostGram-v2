@@ -69,14 +69,31 @@ public struct GGRoundVideoCameraLayout: Equatable {
     public let isRecording: Bool
     public let isFrontCamera: Bool
     public let safeInsets: UIEdgeInsets
+    /// Target 40x40 frame for the Masks button next to Flip and Flash (container coordinates).
+    public let masksButtonFrame: CGRect
+    public let isDarkTheme: Bool
+    public let iconTintColor: UIColor
 
-    public init(containerSize: CGSize, previewFrame: CGRect, isShowingResult: Bool, isRecording: Bool, isFrontCamera: Bool, safeInsets: UIEdgeInsets) {
+    public init(
+        containerSize: CGSize,
+        previewFrame: CGRect,
+        isShowingResult: Bool,
+        isRecording: Bool,
+        isFrontCamera: Bool,
+        safeInsets: UIEdgeInsets,
+        masksButtonFrame: CGRect = .zero,
+        isDarkTheme: Bool = true,
+        iconTintColor: UIColor = .white
+    ) {
         self.containerSize = containerSize
         self.previewFrame = previewFrame
         self.isShowingResult = isShowingResult
         self.isRecording = isRecording
         self.isFrontCamera = isFrontCamera
         self.safeInsets = safeInsets
+        self.masksButtonFrame = masksButtonFrame
+        self.isDarkTheme = isDarkTheme
+        self.iconTintColor = iconTintColor
     }
 }
 

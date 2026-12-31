@@ -122,6 +122,8 @@ swift_library(
         "//submodules/TelegramUI/Components/MediaEditor",
         "//submodules/LegacyComponents:LegacyComponents",
         "//submodules/PromptUI:PromptUI",
+        "//submodules/ComponentFlow:ComponentFlow",
+        "//submodules/TelegramUI/Components/GlassBackgroundComponent:GlassBackgroundComponent",
         ":GGCallCameraHooks",
         "//Ghostgram/Features/CallsMedia/Hooks:GGCallsMediaHooks",
         "//submodules/TelegramVoip:TelegramVoip",

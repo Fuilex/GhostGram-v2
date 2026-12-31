@@ -219,6 +219,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
             guard let strongSelf = self else {
                 return
             }
+            strongSelf.setScrollAutoHidden(false, animated: true)
             if let controller = strongSelf.currentController {
                 controller.scrollToTop?()
             }
@@ -269,6 +270,17 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         self.tabBarControllerNode.setMusicDock(progress: progress, left: left, right: right)
     }
 
+    public var isScrollAutoHidden: Bool {
+        return self.isNodeLoaded && self.tabBarControllerNode.scrollAutoHidden
+    }
+
+    public func setScrollAutoHidden(_ hidden: Bool, animated: Bool = true) {
+        guard self.isNodeLoaded else {
+            return
+        }
+        self.tabBarControllerNode.setScrollAutoHidden(hidden, animated: animated)
+    }
+
     public func frameForControllerTab(controller: ViewController) -> CGRect? {
         if let index = self.controllers.firstIndex(of: controller) {
             return self.tabBarControllerNode.frameForControllerTab(at: index)
@@ -290,6 +302,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     }
     
     public func updateIsTabBarHidden(_ value: Bool, transition: ContainedViewLayoutTransition) {
+        self.tabBarControllerNode.setScrollAutoHidden(false, animated: false)
         self.tabBarControllerNode.tabBarHidden = value
         if let layout = self.validLayout {
             self.containerLayoutUpdated(layout, transition: .animated(duration: 0.4, curve: .slide))
@@ -441,6 +454,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         
         // A selection made any other way ends a swipe between tabs where it is.
         self.finishTabSwipeImmediately()
+        self.tabBarControllerNode.setScrollAutoHidden(false, animated: true)
         
         var animated = animated
         if let layout = self.validLayout, case .regular = layout.metrics.widthClass {
@@ -489,12 +503,11 @@ open class TabBarControllerImpl: ViewController, TabBarController {
                 // (`completeTabSelectionTransitions`).
                 let selectionTransition = TabSelectionTransition(controller: currentController, commit: commit)
                 self.tabSelectionTransitions.append(selectionTransition)
+                currentController.view.layer.rasterizationScale = UIScreenScale
                 currentController.view.layer.animateScale(from: transitionScale, to: 1.0, duration: 0.15, delay: 0.1, timingFunction: kCAMediaTimingFunctionSpring)
                 currentController.view.layer.allowsGroupOpacity = true
-                currentController.view.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.1, completion: { [weak self] completed in
-                    if completed {
-                        currentController.view.layer.allowsGroupOpacity = false
-                    }
+                currentController.view.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.1, completion: { [weak self] _ in
+                    currentController.view.layer.allowsGroupOpacity = false
                     selectionTransition.complete()
                     self?.tabSelectionTransitions.removeAll(where: { $0 === selectionTransition })
                 })
@@ -624,6 +637,7 @@ open class TabBarControllerImpl: ViewController, TabBarController {
     }
     
     private func beginTabSwipe(_ recognizer: InteractiveTransitionGestureRecognizer) {
+        self.tabBarControllerNode.setScrollAutoHidden(false, animated: true)
         // The last swipe may still be settling: it takes its final state, and this one starts from there. The content
         // jumps by what the settle had left, but the swipe is decided as any swipe from rest: starting where the settle
         // was instead (tried) needs the release rule, the neighbour's side and the settle redone around the carried

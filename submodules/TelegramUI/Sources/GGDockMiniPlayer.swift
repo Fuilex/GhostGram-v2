@@ -266,6 +266,16 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     private var scrollDistance: CGFloat = 0
     private var lastPanTranslation: CGFloat = 0
 
+    // Auto-hide dock bar on scroll down (active strictly when Dock Mini-Player is OFF)
+    private var isAutoHideEnabled = UserDefaults.standard.bool(forKey: "gg.interface.autoHideTabBarOnScroll")
+    private var isDockAutoHidden = false
+    private var autoHideAccumDelta: CGFloat = 0.0
+    private var autoHideLastPanY: CGFloat = 0.0
+    private weak var autoHideScrollView: UIScrollView?
+    private var isAutoHideActive: Bool {
+        return self.isAutoHideEnabled && !self.isEnabled
+    }
+
     init(context: AccountContext, rootController: TelegramRootController) {
         self.context = context
         self.rootController = rootController
@@ -389,6 +399,14 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
                 }
             }
         })
+        self.lifecycleObservers.append(center.addObserver(forName: Notification.Name("gg.interface.autoHideTabBarOnScrollChanged"), object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.isAutoHideEnabled = UserDefaults.standard.bool(forKey: "gg.interface.autoHideTabBarOnScroll")
+            self.updateScrollPanAttachment()
+            if !self.isAutoHideActive {
+                self.setDockAutoHidden(false, animated: true)
+            }
+        })
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -426,7 +444,11 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
             guard let self else { return }
             let changed = self.isEnabled != enabled
             self.isEnabled = enabled
+            if enabled {
+                self.setDockAutoHidden(false, animated: true)
+            }
             self.updateVisibility(animated: true)
+            self.updateScrollPanAttachment()
             if changed {
                 self.rootController?.chatListController?.requestLayout(transition: .animated(duration: 0.25, curve: .spring))
             }
@@ -598,10 +620,33 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.containerLayout = layout
         if layout.metrics.widthClass == .regular || layout.size.width >= 600 {
             self.expandTabs()
+            self.setDockAutoHidden(false, animated: false)
         }
         self.frame = CGRect(origin: .zero, size: layout.size)
         self.updateVisibility(animated: false)
+        self.updateScrollPanAttachment()
         self.layoutPill()
+    }
+
+    private func updateScrollPanAttachment() {
+        let needsPan = self.wasVisible || self.isAutoHideActive
+        if needsPan {
+            if let superview = self.superview, self.scrollPan.view !== superview {
+                self.scrollPan.view?.removeGestureRecognizer(self.scrollPan)
+                superview.addGestureRecognizer(self.scrollPan)
+            }
+        } else if self.scrollPan.view != nil {
+            self.scrollPan.view?.removeGestureRecognizer(self.scrollPan)
+        }
+    }
+
+    private func setDockAutoHidden(_ hidden: Bool, animated: Bool) {
+        let target = hidden && self.isAutoHideActive
+        if self.isDockAutoHidden != target {
+            self.isDockAutoHidden = target
+            self.autoHideAccumDelta = 0.0
+            self.bar?.setScrollAutoHidden(target, animated: animated)
+        }
     }
 
     func updateVisibility(animated: Bool) {
@@ -611,13 +656,14 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         self.wasVisible = shouldShow
         self.bar?.setMusicDockEnabled(shouldShow)
         if shouldShow {
+            self.setDockAutoHidden(false, animated: false)
             self.isHidden = false
             self.setPlaylistProgress(0)
-            self.superview?.addGestureRecognizer(self.scrollPan)
+            self.updateScrollPanAttachment()
             self.layoutPill()
             self.updatePollTimer()
         } else {
-            self.scrollPan.view?.removeGestureRecognizer(self.scrollPan)
+            self.updateScrollPanAttachment()
             self.stopDockAnimLink()
             self.stopPollTimer()
             self.isAnimatingDock = false
@@ -750,7 +796,20 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         if gestureRecognizer === self.scrollPan {
             guard let view = touch.view, let page = self.bar?.currentController?.view else { return false }
-            return view.isDescendant(of: page) && !UIAccessibility.isVoiceOverRunning
+            guard view.isDescendant(of: page) && !UIAccessibility.isVoiceOverRunning else { return false }
+            if !self.wasVisible && self.isAutoHideActive {
+                var sv: UIScrollView?
+                var cursor: UIView? = view
+                while let v = cursor, v !== page {
+                    if let candidate = v as? UIScrollView, candidate.isScrollEnabled {
+                        sv = candidate
+                        break
+                    }
+                    cursor = v.superview
+                }
+                self.autoHideScrollView = sv
+            }
+            return true
         }
         var node = touch.view
         while let view = node, view !== self.pillHost {
@@ -763,12 +822,17 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === self.scrollPan {
             let v = self.scrollPan.velocity(in: self.superview)
-            return self.wasVisible && abs(v.y) > abs(v.x) && self.bounds.width < 600 && self.containerLayout?.metrics.widthClass != .regular
+            let active = self.wasVisible || self.isAutoHideActive
+            return active && abs(v.y) > abs(v.x) && self.bounds.width < 600 && self.containerLayout?.metrics.widthClass != .regular
         }
         return true
     }
 
     @objc private func didPan(_ pan: UIPanGestureRecognizer) {
+        if !self.wasVisible && self.isAutoHideActive {
+            self.handleAutoHidePan(pan)
+            return
+        }
         guard pan.state == .began || pan.state == .changed else { return }
         if pan.state == .began { self.lastPanTranslation = 0 }
         let y = pan.translation(in: self.superview).y
@@ -780,6 +844,82 @@ final class GGDockMiniPlayerOverlay: UIView, UIGestureRecognizerDelegate {
         }
         let compact = self.scrollTrack.step(offset: self.scrollDistance, top: 0, bottom: .greatestFiniteMagnitude)
         self.setCompact(compact)
+    }
+
+    private func handleAutoHidePan(_ pan: UIPanGestureRecognizer) {
+        self.isDockAutoHidden = self.bar?.isScrollAutoHidden ?? false
+        let chats = self.rootController?.chatListController
+        if self.bar?.currentController === chats && chats?.isSearchActive == true {
+            self.setDockAutoHidden(false, animated: true)
+            return
+        }
+        let controllerId = (self.bar?.currentController).map { ObjectIdentifier($0) }
+        if controllerId != self.lastController {
+            self.lastController = controllerId
+            self.autoHideAccumDelta = 0.0
+            self.setDockAutoHidden(false, animated: true)
+        }
+
+        switch pan.state {
+        case .began:
+            self.autoHideLastPanY = pan.translation(in: self.superview).y
+            self.autoHideAccumDelta = 0.0
+        case .changed:
+            let y = pan.translation(in: self.superview).y
+            // Positive `dy` = finger moving up = scrolling DOWN through content.
+            let dy = self.autoHideLastPanY - y
+            self.autoHideLastPanY = y
+            let velocityY = pan.velocity(in: self.superview).y
+
+            if let sv = self.autoHideScrollView, !(sv is ListViewScroller) {
+                let topInset = sv.adjustedContentInset.top
+                let bottomInset = sv.adjustedContentInset.bottom
+                let scrollableRange = sv.contentSize.height + topInset + bottomInset - sv.bounds.height
+                if scrollableRange < 90.0 {
+                    self.setDockAutoHidden(false, animated: true)
+                    return
+                }
+                let offsetY = sv.contentOffset.y
+                let minOffset = -topInset
+                let maxOffset = max(minOffset, sv.contentSize.height + bottomInset - sv.bounds.height)
+                // Always keep dock visible at the very top of the list.
+                if offsetY <= minOffset + 24.0 {
+                    self.setDockAutoHidden(false, animated: true)
+                    return
+                }
+                // Ignore rubber-band bounce past the bottom so dock doesn't flicker on over-scroll.
+                if offsetY >= maxOffset - 6.0 && dy < 0.0 {
+                    return
+                }
+            }
+
+            // Fast upward flick reveals dock immediately for snappy responsiveness.
+            if self.isDockAutoHidden && velocityY > 340.0 {
+                self.setDockAutoHidden(false, animated: true)
+                return
+            }
+
+            if (dy > 0.0 && self.autoHideAccumDelta < 0.0) || (dy < 0.0 && self.autoHideAccumDelta > 0.0) {
+                self.autoHideAccumDelta = dy
+            } else {
+                self.autoHideAccumDelta += dy
+            }
+
+            if !self.isDockAutoHidden && self.autoHideAccumDelta >= 40.0 {
+                self.setDockAutoHidden(true, animated: true)
+            } else if self.isDockAutoHidden && self.autoHideAccumDelta <= -18.0 {
+                self.setDockAutoHidden(false, animated: true)
+            }
+        case .ended, .cancelled, .failed:
+            let velocityY = pan.velocity(in: self.superview).y
+            if self.isDockAutoHidden && velocityY > 280.0 {
+                self.setDockAutoHidden(false, animated: true)
+            }
+            self.autoHideAccumDelta = 0.0
+            self.autoHideScrollView = nil
+        default:
+            break
+        }
     }
 
     @objc private func expandTabs() {

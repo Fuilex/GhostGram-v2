@@ -246,6 +246,26 @@ enum GGCameraMasksMenu {
             subtitle: { GGStrings.CameraMasks.Round.flipAnimationInfo },
             kind: .toggle(.global(GGRoundVideoSettings.flipAnimation))
         ))
+        let isCyrillicCamera: () -> Bool = {
+            GGStrings.CameraMasks.Round.flipAnimation.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        }
+        GGMenuRegistry.register(GGMenuRow(
+            id: "cameraMasks.roundVideo.islandDropAnimation",
+            section: section,
+            order: 550,
+            title: {
+                isCyrillicCamera()
+                    ? "Анимация из Dynamic Island (Бета)"
+                    : "Dynamic Island Animation (Beta)"
+            },
+            subtitle: {
+                isCyrillicCamera()
+                    ? "При начале записи кружок плавно и пружинно вытекает из Dynamic Island"
+                    : "Springs the video circle smoothly out of the Dynamic Island when recording starts"
+            },
+            kind: .toggle(.global(GGRoundVideoSettings.islandDropAnimation)),
+            searchKeywords: { ["dynamic", "island", "animation", "circle", "кружок", "остров", "анимация", "бета"] }
+        ))
     }
 
     // MARK: Recording

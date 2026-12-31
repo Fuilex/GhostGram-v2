@@ -1,21 +1,31 @@
 import Foundation
 import UIKit
 import SwiftSignalKit
+import ComponentFlow
+import GlassBackgroundComponent
 import GGCore
 import GGCameraPipeline
 
 /// The masks part of the round-video camera screen: the frame processor, the live preview of the
-/// processed frames inside the circle, a button and the panel of masks. The panel is built only on
-/// the first tap of the button; until then nothing reads the disk or the network.
+/// processed frames inside the circle, a live Liquid Glass button aligned with Flip and Flash,
+/// and the Liquid Glass panel of masks. The panel is built only on the first tap of the button;
+/// until then nothing reads the disk or the network.
 final class GGRoundVideoMasksExtension: GGRoundVideoCameraExtension {
     private let accountId: GGAccountID
     private let processor: GGMaskFrameProcessor
     private let overlay = GGProcessedFrameView()
     private let controls = GGPassThroughView()
-    private let button = UIButton(type: .system)
+    private let buttonContainer = UIView()
+    private let buttonGlassContainer = GlassBackgroundContainerView()
+    private let buttonGlassView = GlassBackgroundView()
+    private let button = UIButton(type: .custom)
+    private let haptic = UIImpactFeedbackGenerator(style: .light)
     private var panel: GGMaskChipsPanel?
     private var isPanelVisible = false
     private var lastLayout: GGRoundVideoCameraLayout?
+    private var lastGlassDark: Bool?
+    private var lastGlassSize: CGSize = .zero
+    private var maskChangeDisposable: Disposable?
     private var isInvalidated = false
 
     init(accountId: GGAccountID) {
@@ -30,13 +40,31 @@ final class GGRoundVideoMasksExtension: GGRoundVideoCameraExtension {
         // Prepare the current mask before the first frame.
         let _ = GGMaskEngine.shared.mask(for: GGMaskEngine.selection(for: accountId))
 
-        self.button.backgroundColor = UIColor(white: 0.0, alpha: 0.4)
-        self.button.layer.cornerRadius = 18.0
+        self.buttonContainer.backgroundColor = .clear
+        self.buttonContainer.clipsToBounds = false
+        self.controls.addSubview(self.buttonContainer)
+
+        self.buttonGlassContainer.isUserInteractionEnabled = false
+        self.buttonContainer.addSubview(self.buttonGlassContainer)
+        self.buttonGlassContainer.contentView.addSubview(self.buttonGlassView)
+
+        self.button.backgroundColor = .clear
         self.button.tintColor = .white
-        self.button.setImage(UIImage(systemName: "theatermasks", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17.0, weight: .medium)), for: .normal)
+        self.button.adjustsImageWhenHighlighted = false
         self.button.accessibilityLabel = GGStrings.CameraMasks.Masks.title
+        self.button.addTarget(self, action: #selector(self.buttonTouchDown), for: [.touchDown, .touchDragEnter])
+        self.button.addTarget(self, action: #selector(self.buttonTouchUp), for: [.touchCancel, .touchDragExit, .touchUpOutside])
         self.button.addTarget(self, action: #selector(self.buttonPressed), for: .touchUpInside)
-        self.controls.addSubview(self.button)
+        self.buttonContainer.addSubview(self.button)
+
+        self.updateButtonIcon(tintColor: .white, animated: false)
+        self.maskChangeDisposable = (GGMaskEngine.shared.changes.get() |> deliverOnMainQueue).start(next: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            let tint = self.lastLayout?.iconTintColor ?? .white
+            self.updateButtonIcon(tintColor: tint, animated: true)
+        })
     }
 
     var frameProcessor: GGCameraFrameProcessor? {
@@ -55,17 +83,54 @@ final class GGRoundVideoMasksExtension: GGRoundVideoCameraExtension {
         if self.isPanelVisible, let panel = self.panel {
             return panel.frame
         }
-        return self.button.frame
+        return nil
+    }
+
+    private func updateButtonIcon(tintColor: UIColor, animated: Bool) {
+        let hasActiveMask = GGMaskEngine.selection(for: self.accountId) != .none
+        let isHighlighted = self.isPanelVisible || hasActiveMask
+        let symbolName = isHighlighted ? "theatermasks.fill" : "theatermasks"
+        let config = UIImage.SymbolConfiguration(pointSize: 17.5, weight: .medium)
+        let image = UIImage(systemName: symbolName, withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
+        let resolvedTint: UIColor = isHighlighted ? UIColor(red: 0.25, green: 0.65, blue: 1.0, alpha: 1.0) : tintColor
+        if animated {
+            UIView.transition(with: self.button, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction], animations: {
+                self.button.setImage(image, for: .normal)
+                self.button.tintColor = resolvedTint
+            })
+        } else {
+            self.button.setImage(image, for: .normal)
+            self.button.tintColor = resolvedTint
+        }
+    }
+
+    @objc private func buttonTouchDown() {
+        UIView.animate(withDuration: 0.11, delay: 0.0, options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut], animations: {
+            self.buttonContainer.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
+        })
+    }
+
+    @objc private func buttonTouchUp() {
+        UIView.animate(withDuration: 0.36, delay: 0.0, usingSpringWithDamping: 0.62, initialSpringVelocity: 0.6, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            self.buttonContainer.transform = .identity
+        })
     }
 
     @objc private func buttonPressed() {
+        self.haptic.impactOccurred()
+        UIView.animate(withDuration: 0.42, delay: 0.0, usingSpringWithDamping: 0.56, initialSpringVelocity: 0.9, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            self.buttonContainer.transform = .identity
+        })
         if self.panel == nil {
             let panel = GGMaskChipsPanel(accountId: self.accountId)
             panel.alpha = 0.0
+            panel.transform = CGAffineTransform(translationX: 0.0, y: 10.0).scaledBy(x: 0.94, y: 0.94)
             self.controls.addSubview(panel)
             self.panel = panel
         }
         self.isPanelVisible = !self.isPanelVisible
+        let tint = self.lastLayout?.iconTintColor ?? .white
+        self.updateButtonIcon(tintColor: tint, animated: true)
         if let layout = self.lastLayout {
             self.update(layout: layout, animated: true)
         }
@@ -77,30 +142,78 @@ final class GGRoundVideoMasksExtension: GGRoundVideoCameraExtension {
         if let superview = self.overlay.superview {
             self.overlay.frame = superview.bounds
         }
-        let buttonSize: CGFloat = 36.0
-        self.button.frame = CGRect(x: layout.containerSize.width - buttonSize - 14.0, y: layout.previewFrame.maxY - buttonSize, width: buttonSize, height: buttonSize)
+
+        let buttonFrame: CGRect
+        if layout.masksButtonFrame.width > 1.0 && layout.masksButtonFrame.height > 1.0 {
+            buttonFrame = layout.masksButtonFrame
+        } else {
+            let buttonSize: CGFloat = 40.0
+            let sideInset: CGFloat = layout.safeInsets.bottom <= 32.0 ? 26.0 : 8.0
+            buttonFrame = CGRect(
+                x: sideInset + (buttonSize + 11.0) * 2.0,
+                y: layout.containerSize.height - 8.0 - buttonSize,
+                width: buttonSize,
+                height: buttonSize
+            )
+        }
+
+        let savedTransform = self.buttonContainer.transform
+        self.buttonContainer.transform = .identity
+        self.buttonContainer.frame = buttonFrame
+        let localBounds = CGRect(origin: .zero, size: buttonFrame.size)
+        self.buttonGlassContainer.frame = localBounds
+        self.buttonGlassView.frame = localBounds
+        self.button.frame = localBounds
+        self.buttonContainer.transform = savedTransform
+
+        if self.lastGlassSize != buttonFrame.size || self.lastGlassDark != layout.isDarkTheme {
+            self.lastGlassSize = buttonFrame.size
+            self.lastGlassDark = layout.isDarkTheme
+            self.buttonGlassContainer.update(size: buttonFrame.size, isDark: layout.isDarkTheme, transition: .immediate)
+            self.buttonGlassView.update(
+                size: buttonFrame.size,
+                cornerRadius: buttonFrame.height * 0.5,
+                isDark: layout.isDarkTheme,
+                tintColor: .init(kind: .panel),
+                isInteractive: true,
+                transition: .immediate
+            )
+        }
+        self.updateButtonIcon(tintColor: layout.iconTintColor, animated: false)
+
         let showsControls = !layout.isShowingResult
         if !showsControls {
             self.isPanelVisible = false
         }
         let panelAlpha: CGFloat = self.isPanelVisible ? 1.0 : 0.0
         if let panel = self.panel {
-            panel.frame = CGRect(x: 16.0, y: layout.previewFrame.maxY + 12.0, width: layout.containerSize.width - 32.0, height: GGMaskChipsPanel.height)
+            let panelHeight = GGMaskChipsPanel.height
+            let idealY = min(buttonFrame.minY - panelHeight - 12.0, layout.previewFrame.maxY + 12.0)
+            let panelY = max(layout.safeInsets.top + 8.0, min(buttonFrame.minY - panelHeight - 10.0, idealY))
+            let targetPanelFrame = CGRect(x: 16.0, y: panelY, width: max(120.0, layout.containerSize.width - 32.0), height: panelHeight)
+            let savedPanelTransform = panel.transform
+            panel.transform = .identity
+            panel.frame = targetPanelFrame
+            panel.updateAppearance(isDark: layout.isDarkTheme)
+            panel.transform = savedPanelTransform
             panel.isUserInteractionEnabled = self.isPanelVisible
             if self.isPanelVisible {
                 panel.activate()
             }
         }
         let apply = {
-            self.button.alpha = showsControls ? 1.0 : 0.0
+            self.buttonContainer.alpha = showsControls ? 1.0 : 0.0
             self.panel?.alpha = panelAlpha
+            self.panel?.transform = self.isPanelVisible
+                ? .identity
+                : CGAffineTransform(translationX: 0.0, y: 10.0).scaledBy(x: 0.94, y: 0.94)
         }
         if animated {
-            UIView.animate(withDuration: 0.2, animations: apply)
+            UIView.animate(withDuration: 0.34, delay: 0.0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.4, options: [.allowUserInteraction, .beginFromCurrentState], animations: apply)
         } else {
             apply()
         }
-        self.button.isUserInteractionEnabled = showsControls
+        self.buttonContainer.isUserInteractionEnabled = showsControls
     }
 
     func invalidate() {
@@ -108,6 +221,8 @@ final class GGRoundVideoMasksExtension: GGRoundVideoCameraExtension {
             return
         }
         self.isInvalidated = true
+        self.maskChangeDisposable?.dispose()
+        self.maskChangeDisposable = nil
         self.panel?.invalidate()
     }
 }
@@ -122,7 +237,7 @@ final class GGPassThroughView: UIView {
 
 /// The horizontal strip of masks in the camera: «none», built-in masks, own masks, catalog masks.
 final class GGMaskChipsPanel: UIView {
-    static let height: CGFloat = 84.0
+    static let height: CGFloat = 80.0
 
     private struct Chip {
         let selection: GGMaskSelection
@@ -130,6 +245,8 @@ final class GGMaskChipsPanel: UIView {
     }
 
     private let accountId: GGAccountID
+    private let glassContainer = GlassBackgroundContainerView()
+    private let glassView = GlassBackgroundView()
     private let scrollView = UIScrollView()
     private var chips: [Chip] = []
     private var isActive = false
@@ -137,13 +254,21 @@ final class GGMaskChipsPanel: UIView {
     private var userEntries: [GGMaskStoreEntry] = []
     private var catalogEntries: [GGMaskCatalogEntry] = []
     private var thumbnails: [String: UIImage] = [:]
+    private var isDark = true
+    private var lastGlassSize: CGSize = .zero
 
     init(accountId: GGAccountID) {
         self.accountId = accountId
         super.init(frame: .zero)
-        self.backgroundColor = UIColor(white: 0.0, alpha: 0.45)
-        self.layer.cornerRadius = 18.0
+        self.backgroundColor = .clear
+        self.layer.cornerRadius = 22.0
+        self.layer.cornerCurve = .continuous
         self.clipsToBounds = true
+
+        self.glassContainer.isUserInteractionEnabled = false
+        self.addSubview(self.glassContainer)
+        self.glassContainer.contentView.addSubview(self.glassView)
+
         self.scrollView.showsHorizontalScrollIndicator = false
         self.scrollView.alwaysBounceHorizontal = true
         self.addSubview(self.scrollView)
@@ -151,6 +276,32 @@ final class GGMaskChipsPanel: UIView {
 
     required init?(coder: NSCoder) {
         preconditionFailure()
+    }
+
+    func updateAppearance(isDark: Bool) {
+        guard self.isDark != isDark || self.lastGlassSize != self.bounds.size else {
+            return
+        }
+        self.isDark = isDark
+        self.updateGlass()
+    }
+
+    private func updateGlass() {
+        guard self.bounds.width > 1.0 && self.bounds.height > 1.0 else {
+            return
+        }
+        self.lastGlassSize = self.bounds.size
+        self.glassContainer.frame = self.bounds
+        self.glassView.frame = self.bounds
+        self.glassContainer.update(size: self.bounds.size, isDark: self.isDark, transition: .immediate)
+        self.glassView.update(
+            size: self.bounds.size,
+            cornerRadius: 22.0,
+            isDark: self.isDark,
+            tintColor: .init(kind: .panel),
+            isInteractive: false,
+            transition: .immediate
+        )
     }
 
     /// First open: load own masks and the catalog (only now, not when the camera opens).
@@ -200,14 +351,14 @@ final class GGMaskChipsPanel: UIView {
         }
         for (selection, glyph, image) in items {
             let button = UIButton(type: .custom)
-            button.backgroundColor = UIColor(white: 1.0, alpha: 0.15)
+            button.backgroundColor = UIColor(white: 1.0, alpha: 0.14)
             button.clipsToBounds = true
             if let image {
                 button.setImage(image, for: .normal)
                 button.imageView?.contentMode = .scaleAspectFill
             } else if let glyph {
                 button.setTitle(glyph, for: .normal)
-                button.titleLabel?.font = UIFont.systemFont(ofSize: 28.0)
+                button.titleLabel?.font = UIFont.systemFont(ofSize: 26.0)
             }
             button.addTarget(self, action: #selector(self.chipPressed(_:)), for: .touchUpInside)
             self.scrollView.addSubview(button)
@@ -234,7 +385,7 @@ final class GGMaskChipsPanel: UIView {
         let current = GGMaskEngine.selection(for: self.accountId)
         for chip in self.chips {
             let isSelected = chip.selection == current
-            chip.view.layer.borderWidth = isSelected ? 2.0 : 0.0
+            chip.view.layer.borderWidth = isSelected ? 2.5 : 0.0
             chip.view.layer.borderColor = UIColor.systemBlue.cgColor
         }
     }
@@ -249,6 +400,7 @@ final class GGMaskChipsPanel: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        self.updateGlass()
         self.scrollView.frame = self.bounds
         let side = self.bounds.height - 16.0
         var x: CGFloat = 12.0

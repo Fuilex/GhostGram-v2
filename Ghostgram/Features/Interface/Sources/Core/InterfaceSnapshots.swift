@@ -126,6 +126,12 @@ struct GGInterfaceSnapshot: Equatable {
             : Int(min(100.0, max(0.0, InterfaceSettings.pinnedTintIntensity.value)).rounded())
         UserDefaults.standard.set(InterfaceSettings.showBusinessBotBanner.value, forKey: "gg.interface.showBusinessBotBanner")
         UserDefaults.standard.set(InterfaceSettings.contextMenuBlur.value, forKey: "gg.interface.contextMenuBlur")
+        let previousAutoHide = UserDefaults.standard.bool(forKey: "gg.interface.autoHideTabBarOnScroll")
+        let nextAutoHide = InterfaceSettings.autoHideTabBarOnScroll.value
+        UserDefaults.standard.set(nextAutoHide, forKey: "gg.interface.autoHideTabBarOnScroll")
+        if previousAutoHide != nextAutoHide {
+            NotificationCenter.default.post(name: Notification.Name("gg.interface.autoHideTabBarOnScrollChanged"), object: nil)
+        }
 
         return GGInterfaceSnapshot(
             rowStyle: rowStyle,

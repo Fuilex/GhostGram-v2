@@ -12,6 +12,7 @@ import GGFeaturesShared
 /// half of «Профиль и Настройки». Every setting has one row; every row applies at once except the
 /// app icon (iOS asks itself) — nothing here restarts the app.
 enum InterfaceMenu {
+    private static let chatListContextMenu = GGMenuSectionID("appearance.chatList.contextMenu")
     private static let chatListStories = GGMenuSectionID("appearance.chatList.stories")
     private static let chatListPreviews = GGMenuSectionID("appearance.chatList.previews")
     private static let chatListAvatars = GGMenuSectionID("appearance.chatList.avatars")
@@ -23,7 +24,6 @@ enum InterfaceMenu {
     private static let panelsTyping = GGMenuSectionID("appearance.panels.typing")
     private static let panelsButtons = GGMenuSectionID("appearance.panels.buttons")
     private static let panelsReactions = GGMenuSectionID("appearance.panels.reactions")
-    private static let panelsContextMenu = GGMenuSectionID("appearance.panels.contextMenu")
     private static let badgeSize = GGMenuSectionID("appearance.islandBadge.size")
     private static let badgeStyle = GGMenuSectionID("appearance.islandBadge.style")
     private static let badgeStudio = GGMenuSectionID("appearance.islandBadge.studio")
@@ -135,6 +135,36 @@ enum InterfaceMenu {
             GGMenuChoiceOption(value: "none", title: { GGStrings.Interface.Menu.swipeNone })
         ])))
 
+        // Context menu & video circle backdrop blur (near top of Chat List settings)
+        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
+            id: InterfaceMenu.chatListContextMenu,
+            screen: .tab(tab),
+            order: 220,
+            header: { isCyrillic() ? "Размытие фона" : "Background Blur" }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.contextMenu.blurPreview",
+            section: InterfaceMenu.chatListContextMenu,
+            order: 100,
+            title: { "" },
+            kind: .preview(.custom(height: GGContextMenuBlurPreviewView.height, make: { _ in
+                return GGContextMenuBlurPreviewView(frame: CGRect())
+            }))
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.contextMenu.blur",
+            section: InterfaceMenu.chatListContextMenu,
+            order: 200,
+            title: { isCyrillic() ? "Размытие за меню и кружками" : "Menu & Video Circle Blur" },
+            subtitle: {
+                isCyrillic()
+                    ? "Регулирует размытие фона за контекстным меню и при записи кружка"
+                    : "Adjusts background blur behind context menus and while recording video messages"
+            },
+            kind: .slider(.global(InterfaceSettings.contextMenuBlur), range: 0.0 ... 150.0, step: 5.0, format: InterfaceMenu.percent),
+            searchKeywords: { ["blur", "context", "menu", "circle", "video", "размытие", "меню", "кружок"] }
+        ))
+
         // Stories
         GGMenuRegistry.register(section: GGMenuSectionDescriptor(id: InterfaceMenu.chatListStories, screen: .tab(tab), order: 300, header: { GGStrings.Interface.Menu.storiesHeader }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.chatList.hideStories", section: InterfaceMenu.chatListStories, order: 100, title: { GGStrings.Interface.Menu.hideStories }, kind: .toggle(.global(InterfaceSettings.hideStories))))
@@ -209,8 +239,26 @@ enum InterfaceMenu {
         let dockPlaylistOptionsVisible: (GGMenuContext) -> Bool = { _ in
             GGDockSettings.dockMiniPlayer.value && !UserDefaults.standard.bool(forKey: "gg.playlist.appleMusicRedesign")
         }
+        let isCyrillicPanels: () -> Bool = {
+            GGStrings.Interface.Menu.compactList.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
+        }
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.dockStandardSize", section: main, order: 50, title: { GGStrings.Interface.Menu.dockStandardSize }, subtitle: { GGStrings.Interface.Menu.dockStandardSizeInfo }, kind: .toggle(.global(GGDockSettings.dockStandardSize)), searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.dockMiniPlayer", section: main, order: 75, title: { GGStrings.Interface.Menu.dockMiniPlayer }, subtitle: { GGStrings.Interface.Menu.dockMiniPlayerInfo }, kind: .toggle(.global(GGDockSettings.dockMiniPlayer)), searchKeywords: { [GGStrings.Interface.Menu.dockKeywords] }))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.tabBar.autoHideOnScroll",
+            section: main,
+            order: 80,
+            title: { isCyrillicPanels() ? "Скрывать док бар при скролле" : "Hide Dock Bar on Scroll" },
+            subtitle: {
+                isCyrillicPanels()
+                    ? "Плавно скрывает нижнюю панель при скролле вниз и возвращает вверх. Работает только при выключенном мини плеере"
+                    : "Smoothly hides the dock bar when scrolling down and reveals it on scroll up. Active only when Dock Mini-Player is off"
+            },
+            kind: .toggle(.global(InterfaceSettings.autoHideTabBarOnScroll)),
+            isVisible: { _ in !InterfaceSettings.hideTabBar.value },
+            searchKeywords: { ["dock", "scroll", "hide", "tab", "док", "скролл", "скрывать", "панель"] },
+            isEnabled: { _ in !GGDockSettings.dockMiniPlayer.value }
+        ))
         GGMenuRegistry.register(GGMenuRow(id: "interface.tabBar.playlistAnimation", section: main, order: 85, title: { GGStrings.Interface.Menu.playlistAnimation }, kind: .choice(.global(GGDockSettings.playlistAnimation), options: [
             GGMenuChoiceOption(value: "morph", title: { GGStrings.Interface.Menu.playlistAnimationMorph }),
             GGMenuChoiceOption(value: "telegram", title: { GGStrings.Interface.Menu.playlistAnimationTelegram })
@@ -297,34 +345,6 @@ enum InterfaceMenu {
             return "\(InterfaceSettings.customReactionsList.value.count)"
         }))
         GGMenuRegistry.register(GGMenuRow(id: "interface.customReactions.appendStandard", section: InterfaceMenu.panelsReactions, order: 300, title: { GGStrings.Interface.Menu.appendStandardReactions }, kind: .toggle(.global(InterfaceSettings.customReactionsAppendStandard)), isVisible: { _ in InterfaceSettings.customReactions.value }))
-
-        // Context menu backdrop blur
-        let isCyrillicPanels: () -> Bool = {
-            GGStrings.Interface.Menu.compactList.unicodeScalars.contains(where: { (0x0400...0x04FF).contains($0.value) })
-        }
-        GGMenuRegistry.register(section: GGMenuSectionDescriptor(
-            id: InterfaceMenu.panelsContextMenu,
-            screen: .tab(tab),
-            order: 650,
-            header: { isCyrillicPanels() ? "Контекстное меню" : "Context Menu" }
-        ))
-        GGMenuRegistry.register(GGMenuRow(
-            id: "interface.contextMenu.blurPreview",
-            section: InterfaceMenu.panelsContextMenu,
-            order: 100,
-            title: { "" },
-            kind: .preview(.custom(height: GGContextMenuBlurPreviewView.height, make: { _ in
-                return GGContextMenuBlurPreviewView(frame: CGRect())
-            }))
-        ))
-        GGMenuRegistry.register(GGMenuRow(
-            id: "interface.contextMenu.blur",
-            section: InterfaceMenu.panelsContextMenu,
-            order: 200,
-            title: { isCyrillicPanels() ? "Размытие за меню" : "Menu Background Blur" },
-            kind: .slider(.global(InterfaceSettings.contextMenuBlur), range: 0.0 ... 150.0, step: 5.0, format: InterfaceMenu.percent),
-            searchKeywords: { ["blur", "context", "menu", "размытие", "меню"] }
-        ))
     }
 
     private static func presetTitle(_ preset: String) -> String {

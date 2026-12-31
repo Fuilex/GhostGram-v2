@@ -150,6 +150,8 @@ enum InterfaceSettings {
     static let hideTabTitles = GGSetting<Bool>("interface.tabBar.hideTitles", default: false)
     static let wideTabBar = GGSetting<Bool>("interface.tabBar.wide", default: false)
     static let hideTabBar = GGSetting<Bool>("interface.tabBar.hide", default: false)
+    /// Smoothly hides the dock bar when scrolling down (only active when Dock Mini-Player is off).
+    static let autoHideTabBarOnScroll = GGSetting<Bool>("interface.tabBar.autoHideOnScroll", default: false)
     /// Extra height of the bar and its lift above the bottom edge, pt.
     static let tabBarHeightOffset = GGSetting<Double>("interface.tabBar.heightOffset", default: 0.0)
     static let tabBarBottomOffset = GGSetting<Double>("interface.tabBar.bottomOffset", default: 0.0)
@@ -288,6 +290,7 @@ enum InterfaceSettings {
         let _ = InterfaceSettings.hideTabTitles
         let _ = InterfaceSettings.wideTabBar
         let _ = InterfaceSettings.hideTabBar
+        let _ = InterfaceSettings.autoHideTabBarOnScroll
         let _ = InterfaceSettings.tabBarHeightOffset
         let _ = InterfaceSettings.tabBarBottomOffset
         let _ = InterfaceSettings.tabBarSearch

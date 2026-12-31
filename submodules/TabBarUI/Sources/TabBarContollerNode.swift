@@ -76,6 +76,42 @@ final class TabBarControllerNode: ASDisplayNode {
     }
     var dockBarFrame: CGRect? { self.tabBarView.view?.frame }
 
+    private(set) var scrollAutoHidden: Bool = false
+
+    func setScrollAutoHidden(_ hidden: Bool, animated: Bool) {
+        let effectiveHidden = hidden && !self.usesMusicDock && !self.isTabBarEffectivelyHidden && self.appliedPlacement?.placement == nil
+        guard self.scrollAutoHidden != effectiveHidden else {
+            return
+        }
+        self.scrollAutoHidden = effectiveHidden
+        guard let tabBarComponentView = self.tabBarView.view else {
+            return
+        }
+        let dropDistance: CGFloat = max(84.0, (self.view.bounds.height - tabBarComponentView.frame.minY) + 18.0)
+        let targetTransform: CGAffineTransform = effectiveHidden
+            ? CGAffineTransform(translationX: 0.0, y: dropDistance).scaledBy(x: 0.92, y: 0.92)
+            : .identity
+        let targetAlpha: CGFloat = effectiveHidden ? 0.0 : (self.toolbar == nil ? 1.0 : 0.0)
+        tabBarComponentView.isUserInteractionEnabled = !effectiveHidden
+        tabBarComponentView.accessibilityElementsHidden = effectiveHidden || self.isTabBarEffectivelyHidden
+        if animated {
+            UIView.animate(
+                withDuration: effectiveHidden ? 0.40 : 0.48,
+                delay: 0.0,
+                usingSpringWithDamping: effectiveHidden ? 0.88 : 0.80,
+                initialSpringVelocity: effectiveHidden ? 0.35 : 0.75,
+                options: [.allowUserInteraction, .beginFromCurrentState],
+                animations: {
+                    tabBarComponentView.transform = targetTransform
+                    tabBarComponentView.alpha = targetAlpha
+                }
+            )
+        } else {
+            tabBarComponentView.transform = targetTransform
+            tabBarComponentView.alpha = targetAlpha
+        }
+    }
+
     func setMusicDock(progress: CGFloat, left: Int, right: Int) {
         (self.tabBarView.view as? TabBarComponent.View)?.setMusicDock(progress: progress, left: left, right: right)
     }
@@ -414,7 +450,14 @@ final class TabBarControllerNode: ASDisplayNode {
             if tabBarComponentView.superview == nil {
                 self.view.addSubview(tabBarComponentView)
             }
-            let tabBarAlpha: CGFloat = params.toolbar == nil ? 1.0 : 0.0
+            if params.toolbar != nil || params.isTabBarHidden || sidePlacement != nil || self.usesMusicDock {
+                if self.scrollAutoHidden {
+                    self.scrollAutoHidden = false
+                    tabBarComponentView.transform = .identity
+                    tabBarComponentView.isUserInteractionEnabled = true
+                }
+            }
+            let tabBarAlpha: CGFloat = (params.toolbar == nil && !self.scrollAutoHidden) ? 1.0 : 0.0
             if let crossfadeDuration, let previousAppliedPlacement, let previousPlacement = previousAppliedPlacement.placement {
                 if !previousAppliedPlacement.isHidden && tabBarComponentView.alpha > 0.0, let snapshotView = tabBarComponentView.snapshotView(afterScreenUpdates: false) {
                     snapshotView.frame = previousPlacement.movedFrame(from: previousAppliedPlacement.containerSize, to: params.layout.size)
@@ -427,10 +470,17 @@ final class TabBarControllerNode: ASDisplayNode {
                     tabBarComponentView.layer.animateAlpha(from: 0.0, to: tabBarAlpha, duration: crossfadeDuration * 0.5, delay: crossfadeDuration * 0.5)
                 }
             }
-            tabBarFrameTransition.updateFrame(view: tabBarComponentView, frame: tabBarFrame)
+            if self.scrollAutoHidden {
+                let savedTransform = tabBarComponentView.transform
+                tabBarComponentView.transform = .identity
+                tabBarFrameTransition.updateFrame(view: tabBarComponentView, frame: tabBarFrame)
+                tabBarComponentView.transform = savedTransform
+            } else {
+                tabBarFrameTransition.updateFrame(view: tabBarComponentView, frame: tabBarFrame)
+            }
             transition.updateAlpha(layer: tabBarComponentView.layer, alpha: tabBarAlpha)
             // A hidden bar is moved below the screen, not removed: VoiceOver must not reach it there.
-            tabBarComponentView.accessibilityElementsHidden = params.isTabBarHidden // GHOST: effective hidden state (params): «Скрыть панель вкладок» moves it below the screen too
+            tabBarComponentView.accessibilityElementsHidden = params.isTabBarHidden || self.scrollAutoHidden // GHOST: effective hidden state (params): «Скрыть панель вкладок» moves it below the screen too
         }
         
         tabBarFrameTransition.updateFrame(node: self.disabledOverlayNode, frame: tabBarFrame)

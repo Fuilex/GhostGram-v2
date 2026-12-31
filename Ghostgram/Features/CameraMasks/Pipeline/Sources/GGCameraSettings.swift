@@ -37,6 +37,8 @@ public enum GGRoundVideoSettings {
     /// The zoom multiplier the user left the camera at (only kept while `rememberZoom` is on).
     public static let lastZoom = GGSetting<Double>("cameraMasks.roundVideo.lastZoom", default: 1.0, flags: [.noExport])
     public static let flipAnimation = GGSetting<Bool>("cameraMasks.roundVideo.flipAnimation", default: false)
+    /// Beta: liquid droplet spring animation emerging from the Dynamic Island when recording starts.
+    public static let islandDropAnimation = GGSetting<Bool>("cameraMasks.roundVideo.islandDropAnimation", default: false)
 
     // MARK: Recording
 
@@ -90,6 +92,7 @@ public enum GGRoundVideoSettings {
             GGRoundVideoAnySetting(GGRoundVideoSettings.rearHalfZoom),
             GGRoundVideoAnySetting(GGRoundVideoSettings.lastZoom),
             GGRoundVideoAnySetting(GGRoundVideoSettings.flipAnimation),
+            GGRoundVideoAnySetting(GGRoundVideoSettings.islandDropAnimation),
             GGRoundVideoAnySetting(GGRoundVideoSettings.countdown),
             GGRoundVideoAnySetting(GGRoundVideoSettings.viewOnceByDefault),
             GGRoundVideoAnySetting(GGRoundVideoSettings.sendAsRegularVideo),
