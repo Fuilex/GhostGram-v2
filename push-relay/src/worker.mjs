@@ -684,7 +684,6 @@ export async function handleRelayRequest(
       console.log(`[push] ch=${channelId.slice(0, 8)} tgt=${(pKeys[1] || '').slice(0, 12)} fg=true suppressed`);
       return new Response(null, { status: 201, headers: SECURITY_HEADERS });
     }
-    console.log(`[push] ch=${channelId.slice(0, 8)} tgt=${(pKeys[1] || '').slice(0, 12)} fg=false deliver`);
     let bodyBytes;
     try {
       bodyBytes = await readBoundedBytes(request, 32768);
@@ -703,6 +702,17 @@ export async function handleRelayRequest(
       decryptedText = null;
     }
 
+    let tgLagSec = null;
+    if (decryptedText) {
+      try {
+        const parsedRaw = JSON.parse(decryptedText);
+        const ts = Number(parsedRaw?.date || parsedRaw?.data?.date || 0);
+        if (ts > 1700000000) {
+          tgLagSec = Math.round(Date.now() / 1000 - ts);
+        }
+      } catch {}
+    }
+
     const notification = parseTelegramWebPush(decryptedText, {
       hidePreview: channel.hidePreview,
       showSenderName: channel.showSenderName,
@@ -714,11 +724,16 @@ export async function handleRelayRequest(
       return new Response(null, { status: 201, headers: SECURITY_HEADERS });
     }
 
+    const deliverStart = Date.now();
     try {
       await deliverNotification(channel, notification, fetchImpl, deliveryRuntime);
+      const deliverMs = Date.now() - deliverStart;
+      console.log(`[push] ch=${channelId.slice(0, 8)} tgt=${(pKeys[1] || '').slice(0, 12)} fg=false delivered ms=${deliverMs} tgLag=${tgLagSec === null ? 'na' : tgLagSec + 's'}`);
       return new Response(null, { status: 201, headers: SECURITY_HEADERS });
     } catch (err) {
-      return jsonResponse({ ok: false, error: String(err.message || err) }, 502);
+      const status = err?.expired ? 410 : 502;
+      console.log(`[push] ch=${channelId.slice(0, 8)} err=${status} msg=${String(err?.message || err).slice(0, 80)}`);
+      return jsonResponse({ ok: false, error: String(err.message || err) }, status);
     }
   }
 

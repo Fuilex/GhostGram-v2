@@ -332,9 +332,12 @@ public final class ChatListNavigationBar: Component {
         /// top of this.
         fileprivate var sideColumnIsVisible = false
         fileprivate var currentEdgeEffectColor: UIColor?
+        private var ggEdgeBlurObserver: NSObjectProtocol?
+        private var ggLastEdgeBaseSize: CGSize?
         
         override public init(frame: CGRect) {
             self.edgeEffectView = EdgeEffectView()
+            self.edgeEffectView.isUserInteractionEnabled = false
             
             self.headerBackgroundContainer = SparseContainerView()
             self.headerBackgroundContainer.layer.anchorPoint = CGPoint()
@@ -350,6 +353,51 @@ public final class ChatListNavigationBar: Component {
 
             self.glassHold.changed = { [weak self] in
                 self?.applyGlassVisibility()
+            }
+
+            self.ggEdgeBlurObserver = NotificationCenter.default.addObserver(forName: GGEdgeBlurConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                guard let self, let baseSize = self.ggLastEdgeBaseSize else {
+                    return
+                }
+                self.ggApplyTopEdgeEffect(baseWidth: baseSize.width, baseHeight: baseSize.height, transition: .easeInOut(duration: 0.2))
+            }
+        }
+
+        deinit {
+            if let observer = self.ggEdgeBlurObserver {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+
+        private func ggApplyTopEdgeEffect(baseWidth: CGFloat, baseHeight: CGFloat, transition: ComponentTransition) {
+            self.ggLastEdgeBaseSize = CGSize(width: baseWidth, height: baseHeight)
+            let blurConfig = GGEdgeBlurConfig.current()
+            switch blurConfig.chatListTopMode {
+            case .iosBlur:
+                let targetHeight = max(baseHeight, blurConfig.chatListTopHeight)
+                let frame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: baseWidth, height: targetHeight))
+                let gradient = blurConfig.makeBlurGradient(baseHeight: targetHeight)
+                transition.setFrame(view: self.edgeEffectView, frame: frame)
+                self.edgeEffectView.update(
+                    content: self.currentEdgeEffectColor,
+                    blur: true,
+                    blurRadius: blurConfig.blurRadius,
+                    alpha: blurConfig.tintAlpha,
+                    blurGradient: gradient,
+                    blurScale: blurConfig.highQuality ? 0.75 : 0.45,
+                    rect: frame,
+                    edge: .top,
+                    edgeSize: targetHeight,
+                    transition: transition
+                )
+            case .off:
+                let frame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: baseWidth, height: baseHeight))
+                transition.setFrame(view: self.edgeEffectView, frame: frame)
+                self.edgeEffectView.update(content: nil, blur: false, alpha: 0.0, rect: frame, edge: .top, edgeSize: 0.0, transition: transition)
+            case .standard:
+                let frame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: baseWidth, height: baseHeight))
+                transition.setFrame(view: self.edgeEffectView, frame: frame)
+                self.edgeEffectView.update(content: nil, blur: true, alpha: ChatListNavigationBar.View.edgeEffectTintAlpha, rect: frame, edge: .top, edgeSize: min(ChatListNavigationBar.View.edgeEffectEdgeLength, baseHeight), transition: transition)
             }
         }
         
@@ -673,9 +721,7 @@ public final class ChatListNavigationBar: Component {
             } else if component.activeSearch != nil {
             }
             edgeEffectHeight = max(0.0, edgeEffectHeight)
-            let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: currentLayout.size.width, height: edgeEffectHeight))
-            transition.setFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
-            self.edgeEffectView.update(content: nil, blur: true, alpha: ChatListNavigationBar.View.edgeEffectTintAlpha, rect: edgeEffectFrame, edge: .top, edgeSize: min(ChatListNavigationBar.View.edgeEffectEdgeLength, edgeEffectHeight), transition: transition)
+            self.ggApplyTopEdgeEffect(baseWidth: currentLayout.size.width, baseHeight: edgeEffectHeight, transition: transition)
             
             let headerTransition = transition
             

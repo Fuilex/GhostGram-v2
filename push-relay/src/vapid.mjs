@@ -146,19 +146,35 @@ export async function sendWebPushToSubscription(
   );
 
   const ttl = Number.isFinite(options.ttl) ? Math.max(0, Math.floor(options.ttl)) : 86400;
-  const urgency = options.muted ? 'low' : 'high';
+  // Always use high urgency for Apple/FCM Web Push so iOS delivers immediately even when locked
+  // or in Low Power Mode. Muted/silent behavior is handled by `silent: true` in the Service Worker;
+  // sending `Urgency: low` causes APNs to batch and delay notifications by 5-15 minutes.
+  const urgency = 'high';
 
-  const res = await fetchImpl(subscription.endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: authorization,
-      'Content-Encoding': 'aes128gcm',
-      'Content-Type': 'application/octet-stream',
-      TTL: String(ttl),
-      Urgency: urgency,
-    },
-    body: encryptedBody,
-  });
+  const sendOnce = () =>
+    fetchImpl(subscription.endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: authorization,
+        'Content-Encoding': 'aes128gcm',
+        'Content-Type': 'application/octet-stream',
+        TTL: String(ttl),
+        Urgency: urgency,
+      },
+      body: encryptedBody,
+    });
+
+  let res;
+  try {
+    res = await sendOnce();
+    if (res.status >= 500 && res.status < 600) {
+      await new Promise((r) => setTimeout(r, 250));
+      res = await sendOnce();
+    }
+  } catch (networkErr) {
+    await new Promise((r) => setTimeout(r, 250));
+    res = await sendOnce();
+  }
 
   if (res.status === 404 || res.status === 410) {
     const err = new Error(`Web Push subscription expired (HTTP ${res.status})`);

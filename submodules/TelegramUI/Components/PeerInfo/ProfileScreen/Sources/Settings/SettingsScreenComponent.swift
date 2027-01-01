@@ -73,6 +73,7 @@ final class SettingsScreenComponent: Component {
         private var searchEdgeEffectView: EdgeEffectView?
         /// Today's bottom edge over the tab bar's band (PIS:5720-5725).
         private let bottomEdgeEffectView = EdgeEffectView()
+        private var ggEdgeBlurObserver: NSObjectProtocol?
         /// Only the header is coloured, as the profile's (`ProfileColorExtent.header`, the user's call of 2026-11-26): the
         /// middle of the colours' edge while the account's profile is coloured; the latch that turns the header standard
         /// as the colours leave with the scroll (`ProfileHeaderColorLatch`), what it decided, and what the layout shows
@@ -122,9 +123,15 @@ final class SettingsScreenComponent: Component {
                 }
                 self.controller?.openAccountMenu(id: accountId, sourceView: extracted, gesture: gesture)
             }
+            self.ggEdgeBlurObserver = NotificationCenter.default.addObserver(forName: GGEdgeBlurConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.state?.updated(transition: .easeInOut(duration: 0.2))
+            }
         }
 
         deinit {
+            if let observer = self.ggEdgeBlurObserver {
+                NotificationCenter.default.removeObserver(observer)
+            }
             for disposable in self.botIconDisposables.values {
                 disposable.dispose()
             }
@@ -370,17 +377,52 @@ final class SettingsScreenComponent: Component {
             }
 
             transition.setBackgroundColor(view: self, color: pageGradient.flatMap { UIColor($0.bottom) } ?? pageColor)
-            core.pocketHeight = rowCenterY + 58.0
-            // The pocket: the page's colour, and over it the header's top colour as much as the colours are left as the
-            // header collapses (the core's pass sets its alpha), so the bar's colour leaves with the scroll.
-            let pocketRect = CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: core.pocketHeight))
+            let ggEdgeBlurConfig = GGEdgeBlurConfig.current()
+            let basePocketHeight = rowCenterY + 58.0
             let headerColorPocketColor: UIColor? = core.headerColorFade != nil ? core.headerColorGradient.map { UIColor($0.top) } : nil
-            core.pocketView.update(content: headerColorPocketColor != nil ? pageColor : (gradient.flatMap { UIColor($0.top) } ?? pageColor), blur: true, alpha: 0.85, rect: pocketRect, edge: .top, edgeSize: 72.0, transition: transition)
-            core.headerColorPocketColor = headerColorPocketColor
-            core.headerColorPocketView.frame = CGRect(origin: CGPoint(), size: pocketRect.size)
-            core.headerColorPocketView.isHidden = headerColorPocketColor == nil
-            if let headerColorPocketColor {
-                core.headerColorPocketView.update(content: headerColorPocketColor, blur: true, alpha: 1.0, rect: pocketRect, edge: .top, edgeSize: 72.0, transition: transition)
+            let pocketContentColor = headerColorPocketColor != nil ? pageColor : (gradient.flatMap { UIColor($0.top) } ?? pageColor)
+            switch ggEdgeBlurConfig.settingsTopMode {
+            case .iosBlur:
+                let targetTopHeight = max(basePocketHeight, ggEdgeBlurConfig.settingsTopHeight)
+                core.pocketHeight = targetTopHeight
+                let pocketRect = CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: targetTopHeight))
+                let topGradient = ggEdgeBlurConfig.makeBlurGradient(baseHeight: targetTopHeight)
+                core.pocketView.update(
+                    content: pocketContentColor,
+                    blur: true,
+                    blurRadius: ggEdgeBlurConfig.blurRadius,
+                    alpha: ggEdgeBlurConfig.tintAlpha,
+                    blurGradient: topGradient,
+                    blurScale: ggEdgeBlurConfig.highQuality ? 0.75 : 0.45,
+                    rect: pocketRect,
+                    edge: .top,
+                    edgeSize: targetTopHeight,
+                    transition: transition
+                )
+                core.headerColorPocketColor = headerColorPocketColor
+                core.headerColorPocketView.frame = CGRect(origin: CGPoint(), size: pocketRect.size)
+                core.headerColorPocketView.isHidden = headerColorPocketColor == nil || ggEdgeBlurConfig.tintAlpha <= 0.001
+                if let headerColorPocketColor, ggEdgeBlurConfig.tintAlpha > 0.001 {
+                    core.headerColorPocketView.update(content: headerColorPocketColor, blur: false, alpha: ggEdgeBlurConfig.tintAlpha, rect: pocketRect, edge: .top, edgeSize: targetTopHeight, transition: transition)
+                }
+            case .off:
+                core.pocketHeight = basePocketHeight
+                let pocketRect = CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: basePocketHeight))
+                core.pocketView.update(content: nil, blur: false, alpha: 0.0, rect: pocketRect, edge: .top, edgeSize: 0.0, transition: transition)
+                core.headerColorPocketColor = nil
+                core.headerColorPocketView.isHidden = true
+            case .standard:
+                core.pocketHeight = basePocketHeight
+                // The pocket: the page's colour, and over it the header's top colour as much as the colours are left as the
+                // header collapses (the core's pass sets its alpha), so the bar's colour leaves with the scroll.
+                let pocketRect = CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: core.pocketHeight))
+                core.pocketView.update(content: pocketContentColor, blur: true, alpha: 0.85, rect: pocketRect, edge: .top, edgeSize: 72.0, transition: transition)
+                core.headerColorPocketColor = headerColorPocketColor
+                core.headerColorPocketView.frame = CGRect(origin: CGPoint(), size: pocketRect.size)
+                core.headerColorPocketView.isHidden = headerColorPocketColor == nil
+                if let headerColorPocketColor {
+                    core.headerColorPocketView.update(content: headerColorPocketColor, blur: true, alpha: 1.0, rect: pocketRect, edge: .top, edgeSize: 72.0, transition: transition)
+                }
             }
             transition.setFrame(view: core.backdropView, frame: CGRect(origin: CGPoint(), size: availableSize))
             core.backdropView.update(size: availableSize, look: pageLook, pageColor: pageColor, transition: self.isSwitchingLook ? transition : .immediate)
@@ -388,10 +430,34 @@ final class SettingsScreenComponent: Component {
             // The bottom edge over the tab bar (today's): the tab bar's band, in the page's bottom colour; none while
             // editing (the tab bar is hidden).
             let bottomEdgeHeight = self.controller?.currentlyAppliedLayout?.intrinsicInsets.bottom ?? 0.0
-            let bottomEdgeFrame = CGRect(x: 0.0, y: availableSize.height - bottomEdgeHeight, width: availableSize.width, height: bottomEdgeHeight)
-            transition.setFrame(view: self.bottomEdgeEffectView, frame: bottomEdgeFrame)
-            self.bottomEdgeEffectView.update(content: pageGradient.flatMap { UIColor($0.bottom) } ?? pageColor, rect: bottomEdgeFrame, edge: .bottom, edgeSize: bottomEdgeFrame.height, transition: transition)
-            self.bottomEdgeEffectView.isHidden = self.isEditing || bottomEdgeHeight <= 0.0
+            let bottomColor = pageGradient.flatMap { UIColor($0.bottom) } ?? pageColor
+            switch ggEdgeBlurConfig.settingsBottomMode {
+            case .iosBlur:
+                let targetBottomHeight = max(bottomEdgeHeight, ggEdgeBlurConfig.settingsBottomHeight)
+                let bottomEdgeFrame = CGRect(x: 0.0, y: availableSize.height - targetBottomHeight, width: availableSize.width, height: targetBottomHeight)
+                let bottomGradient = ggEdgeBlurConfig.makeBlurGradient(baseHeight: targetBottomHeight)
+                transition.setFrame(view: self.bottomEdgeEffectView, frame: bottomEdgeFrame)
+                self.bottomEdgeEffectView.update(
+                    content: bottomColor,
+                    blur: true,
+                    blurRadius: ggEdgeBlurConfig.blurRadius,
+                    alpha: ggEdgeBlurConfig.tintAlpha,
+                    blurGradient: bottomGradient,
+                    blurScale: ggEdgeBlurConfig.highQuality ? 0.75 : 0.45,
+                    rect: bottomEdgeFrame,
+                    edge: .bottom,
+                    edgeSize: targetBottomHeight,
+                    transition: transition
+                )
+                self.bottomEdgeEffectView.isHidden = self.isEditing || bottomEdgeHeight <= 0.0
+            case .off:
+                self.bottomEdgeEffectView.isHidden = true
+            case .standard:
+                let bottomEdgeFrame = CGRect(x: 0.0, y: availableSize.height - bottomEdgeHeight, width: availableSize.width, height: bottomEdgeHeight)
+                transition.setFrame(view: self.bottomEdgeEffectView, frame: bottomEdgeFrame)
+                self.bottomEdgeEffectView.update(content: bottomColor, blur: false, alpha: 0.75, rect: bottomEdgeFrame, edge: .bottom, edgeSize: bottomEdgeFrame.height, transition: transition)
+                self.bottomEdgeEffectView.isHidden = self.isEditing || bottomEdgeHeight <= 0.0
+            }
             if self.isSwitchingLook && !transition.animation.isImmediate {
                 self.controller?.fadeAppearance(to: self.barGlass, duration: SettingsScreenComponent.View.lookSwitchDuration, readaptsGlass: true)
             } else {

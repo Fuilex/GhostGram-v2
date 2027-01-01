@@ -181,6 +181,18 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
 
         self.backgroundColor = nil
         self.isOpaque = false
+
+        self.ggEdgeBlurObserver = NotificationCenter.default.addObserver(forName: GGEdgeBlurConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.requestLayout(transition: .animated(duration: 0.2, curve: .easeInOut))
+        }
+    }
+
+    private var ggEdgeBlurObserver: NSObjectProtocol?
+
+    deinit {
+        if let observer = self.ggEdgeBlurObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     // MARK: - Item
@@ -428,13 +440,38 @@ public final class NavigationBarNode: ASDisplayNode, NavigationBar, NavigationBa
         if let edgeEffectColor = theme.edgeEffectColor, edgeEffectColor.alpha == 0.0 {
             self.edgeEffectViewImpl.isHidden = true
         } else {
-            self.edgeEffectViewImpl.isHidden = false
-
-            let edgeEffectHeight: CGFloat = size.height + layout.additionalBackgroundHeight + 24.0
-            let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: -20.0), size: CGSize(width: size.width, height: 20.0 + edgeEffectHeight))
-            transition.updatePosition(layer: self.edgeEffectViewImpl.layer, position: edgeEffectFrame.center)
-            transition.updateBounds(layer: self.edgeEffectViewImpl.layer, bounds: CGRect(origin: CGPoint(), size: edgeEffectFrame.size))
-            self.edgeEffectViewImpl.update(content: theme.edgeEffectColor ?? .white, blur: true, rect: CGRect(origin: CGPoint(), size: edgeEffectFrame.size), edge: .top, edgeSize: min(64.0, edgeEffectHeight), transition: ComponentTransition(transition))
+            let ggEdgeBlurConfig = GGEdgeBlurConfig.current()
+            switch ggEdgeBlurConfig.settingsTopMode {
+            case .iosBlur:
+                self.edgeEffectViewImpl.isHidden = false
+                let baseHeight: CGFloat = size.height + layout.additionalBackgroundHeight + 24.0
+                let targetHeight = max(baseHeight, ggEdgeBlurConfig.settingsTopHeight)
+                let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: -20.0), size: CGSize(width: size.width, height: 20.0 + targetHeight))
+                let gradient = ggEdgeBlurConfig.makeBlurGradient(baseHeight: targetHeight)
+                transition.updatePosition(layer: self.edgeEffectViewImpl.layer, position: edgeEffectFrame.center)
+                transition.updateBounds(layer: self.edgeEffectViewImpl.layer, bounds: CGRect(origin: CGPoint(), size: edgeEffectFrame.size))
+                self.edgeEffectViewImpl.update(
+                    content: theme.edgeEffectColor ?? .white,
+                    blur: true,
+                    blurRadius: ggEdgeBlurConfig.blurRadius,
+                    alpha: ggEdgeBlurConfig.tintAlpha,
+                    blurGradient: gradient,
+                    blurScale: ggEdgeBlurConfig.highQuality ? 0.75 : 0.45,
+                    rect: CGRect(origin: CGPoint(), size: edgeEffectFrame.size),
+                    edge: .top,
+                    edgeSize: targetHeight,
+                    transition: ComponentTransition(transition)
+                )
+            case .off:
+                self.edgeEffectViewImpl.isHidden = true
+            case .standard:
+                self.edgeEffectViewImpl.isHidden = false
+                let edgeEffectHeight: CGFloat = size.height + layout.additionalBackgroundHeight + 24.0
+                let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: -20.0), size: CGSize(width: size.width, height: 20.0 + edgeEffectHeight))
+                transition.updatePosition(layer: self.edgeEffectViewImpl.layer, position: edgeEffectFrame.center)
+                transition.updateBounds(layer: self.edgeEffectViewImpl.layer, bounds: CGRect(origin: CGPoint(), size: edgeEffectFrame.size))
+                self.edgeEffectViewImpl.update(content: theme.edgeEffectColor ?? .white, blur: true, rect: CGRect(origin: CGPoint(), size: edgeEffectFrame.size), edge: .top, edgeSize: min(64.0, edgeEffectHeight), transition: ComponentTransition(transition))
+            }
         }
 
         let rowFrame = CGRect(x: 0.0, y: contentVerticalOrigin + floor((NavigationBarNode.nominalHeight - 44.0) * 0.5), width: size.width, height: 44.0)

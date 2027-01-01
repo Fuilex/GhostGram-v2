@@ -136,11 +136,14 @@ enum InterfaceMenu {
             GGMenuChoiceOption(value: "none", title: { GGStrings.Interface.Menu.swipeNone })
         ])))
 
-        // Progressive iOS edge blur (chat list bottom + inside chats top & bottom)
+        // Progressive iOS edge blur (chat list top/bottom, chats top/bottom, and Settings top/bottom)
         let edgeBlurAnyActive: (GGMenuContext) -> Bool = { _ in
-            InterfaceSettings.edgeBlurChatListBottom.value == "iosBlur"
+            InterfaceSettings.edgeBlurChatListTop.value == "iosBlur"
+                || InterfaceSettings.edgeBlurChatListBottom.value == "iosBlur"
                 || InterfaceSettings.edgeBlurChatTop.value == "iosBlur"
                 || InterfaceSettings.edgeBlurChatBottom.value == "iosBlur"
+                || InterfaceSettings.edgeBlurSettingsTop.value == "iosBlur"
+                || InterfaceSettings.edgeBlurSettingsBottom.value == "iosBlur"
         }
         let edgeBlurModeOptions: [GGMenuChoiceOption] = [
             GGMenuChoiceOption(value: "iosBlur", title: { isCyrillic() ? "iOS размытие" : "iOS Blur" }),
@@ -154,9 +157,17 @@ enum InterfaceMenu {
             header: { isCyrillic() ? "Размытие краев (iOS Blur)" : "Progressive Edge Blur (iOS)" },
             footer: { _ in
                 isCyrillic()
-                    ? "Заменяет стандартное темное затемнение на плавный iOS блюр по краям экрана в списке чатов и внутри чатов"
-                    : "Replaces standard dark dimming with smooth Apple iOS progressive edge blur in the chat list and inside chats"
+                    ? "Заменяет стандартное темное затемнение на плавный iOS блюр по краям экрана в списке чатов, внутри чатов и в настройках"
+                    : "Replaces standard dark dimming with smooth Apple iOS progressive edge blur in the chat list, inside chats, and in Settings"
             }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.edgeBlur.chatListTop",
+            section: InterfaceMenu.chatListEdgeBlur,
+            order: 80,
+            title: { isCyrillic() ? "Список чатов (верх)" : "Chat List (Top)" },
+            kind: .choice(.global(InterfaceSettings.edgeBlurChatListTop), options: edgeBlurModeOptions),
+            searchKeywords: { ["blur", "edge", "top", "header", "размытие", "верх", "края", "блюр", "список"] }
         ))
         GGMenuRegistry.register(GGMenuRow(
             id: "interface.edgeBlur.chatListBottom",
@@ -181,6 +192,22 @@ enum InterfaceMenu {
             title: { isCyrillic() ? "В чатах снизу" : "Inside Chats (Bottom)" },
             kind: .choice(.global(InterfaceSettings.edgeBlurChatBottom), options: edgeBlurModeOptions),
             searchKeywords: { ["blur", "chat", "bottom", "input", "размытие", "чат", "снизу", "блюр"] }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.edgeBlur.settingsTop",
+            section: InterfaceMenu.chatListEdgeBlur,
+            order: 215,
+            title: { isCyrillic() ? "В настройках сверху" : "Settings (Top)" },
+            kind: .choice(.global(InterfaceSettings.edgeBlurSettingsTop), options: edgeBlurModeOptions),
+            searchKeywords: { ["blur", "settings", "top", "размытие", "настройки", "сверху", "блюр"] }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.edgeBlur.settingsBottom",
+            section: InterfaceMenu.chatListEdgeBlur,
+            order: 230,
+            title: { isCyrillic() ? "В настройках снизу" : "Settings (Bottom)" },
+            kind: .choice(.global(InterfaceSettings.edgeBlurSettingsBottom), options: edgeBlurModeOptions),
+            searchKeywords: { ["blur", "settings", "bottom", "размытие", "настройки", "снизу", "блюр"] }
         ))
         GGMenuRegistry.register(GGMenuRow(
             id: "interface.edgeBlur.radius",
@@ -215,10 +242,18 @@ enum InterfaceMenu {
             searchKeywords: { ["edge", "hold", "край", "удержание"] }
         ))
         GGMenuRegistry.register(GGMenuRow(
+            id: "interface.edgeBlur.chatListTopHeight",
+            section: InterfaceMenu.chatListEdgeBlur,
+            order: 380,
+            title: { isCyrillic() ? "Высота сверху в списке чатов" : "Chat List Top Blur Height" },
+            kind: .slider(.global(InterfaceSettings.edgeBlurChatListTopHeight), range: 50.0 ... 200.0, step: 4.0, format: InterfaceMenu.points),
+            isVisible: { _ in InterfaceSettings.edgeBlurChatListTop.value == "iosBlur" }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
             id: "interface.edgeBlur.chatListHeight",
             section: InterfaceMenu.chatListEdgeBlur,
             order: 400,
-            title: { isCyrillic() ? "Высота в списке чатов" : "Chat List Blur Height" },
+            title: { isCyrillic() ? "Высота снизу в списке чатов" : "Chat List Bottom Blur Height" },
             kind: .slider(.global(InterfaceSettings.edgeBlurChatListHeight), range: 40.0 ... 180.0, step: 4.0, format: InterfaceMenu.points),
             isVisible: { _ in InterfaceSettings.edgeBlurChatListBottom.value == "iosBlur" }
         ))
@@ -237,6 +272,22 @@ enum InterfaceMenu {
             title: { isCyrillic() ? "Высота снизу в чате" : "Chat Bottom Blur Height" },
             kind: .slider(.global(InterfaceSettings.edgeBlurChatBottomHeight), range: 40.0 ... 180.0, step: 4.0, format: InterfaceMenu.points),
             isVisible: { _ in InterfaceSettings.edgeBlurChatBottom.value == "iosBlur" }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.edgeBlur.settingsTopHeight",
+            section: InterfaceMenu.chatListEdgeBlur,
+            order: 515,
+            title: { isCyrillic() ? "Высота сверху в настройках" : "Settings Top Blur Height" },
+            kind: .slider(.global(InterfaceSettings.edgeBlurSettingsTopHeight), range: 50.0 ... 200.0, step: 4.0, format: InterfaceMenu.points),
+            isVisible: { _ in InterfaceSettings.edgeBlurSettingsTop.value == "iosBlur" }
+        ))
+        GGMenuRegistry.register(GGMenuRow(
+            id: "interface.edgeBlur.settingsBottomHeight",
+            section: InterfaceMenu.chatListEdgeBlur,
+            order: 530,
+            title: { isCyrillic() ? "Высота снизу в настройках" : "Settings Bottom Blur Height" },
+            kind: .slider(.global(InterfaceSettings.edgeBlurSettingsBottomHeight), range: 40.0 ... 180.0, step: 4.0, format: InterfaceMenu.points),
+            isVisible: { _ in InterfaceSettings.edgeBlurSettingsBottom.value == "iosBlur" }
         ))
         GGMenuRegistry.register(GGMenuRow(
             id: "interface.edgeBlur.tintAlpha",

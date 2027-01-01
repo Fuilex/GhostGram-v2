@@ -19,8 +19,8 @@ final class GGWebPushRegistrar {
     private var presenceTimer: DispatchSourceTimer?
     private var isForegroundReported: Bool = false
 
-    private static let presenceTtlSeconds: Int = 90
-    private static let presenceHeartbeatInterval: Double = 45.0
+    private static let presenceTtlSeconds: Int = 65
+    private static let presenceHeartbeatInterval: Double = 30.0
 
     private init() {
         let config = URLSessionConfiguration.ephemeral
@@ -199,9 +199,21 @@ final class GGWebPushRegistrar {
             taskLock.unlock()
         }
 
-        self.session.dataTask(with: request) { _, _, _ in
-            finishBgTask()
-        }.resume()
+        let runRequest: (Bool) -> Void = { retryOnError in
+            self.session.dataTask(with: request) { _, response, error in
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if retryOnError && (error != nil || status >= 500 || status == 0) {
+                    self.presenceQueue.asyncAfter(deadline: .now() + 0.35) {
+                        self.session.dataTask(with: request) { _, _, _ in
+                            finishBgTask()
+                        }.resume()
+                    }
+                    return
+                }
+                finishBgTask()
+            }.resume()
+        }
+        runRequest(!active)
     }
 
     private func ensureKeyMaterial() -> (channelId: String, keys: GGSideloadPushCrypto.WebPushKeyMaterial) {

@@ -16,13 +16,19 @@ public struct GGEdgeBlurConfig: Equatable {
 
     public static let didChangeNotification = Notification.Name("gg.edgeBlur.didChange")
 
+    public var chatListTopMode: Mode
     public var chatListBottomMode: Mode
     public var chatTopMode: Mode
     public var chatBottomMode: Mode
+    public var settingsTopMode: Mode
+    public var settingsBottomMode: Mode
     public var blurRadius: CGFloat
+    public var chatListTopHeight: CGFloat
     public var chatListHeight: CGFloat
     public var chatTopHeight: CGFloat
     public var chatBottomHeight: CGFloat
+    public var settingsTopHeight: CGFloat
+    public var settingsBottomHeight: CGFloat
     public var smoothness: CGFloat
     public var edgeHold: CGFloat
     public var tintAlpha: CGFloat
@@ -30,27 +36,39 @@ public struct GGEdgeBlurConfig: Equatable {
 
     public static func current() -> GGEdgeBlurConfig {
         let d = UserDefaults.standard
+        let chatListTopModeRaw = d.string(forKey: "gg.edgeBlur.chatListTopMode") ?? Mode.standard.rawValue
         let chatListModeRaw = d.string(forKey: "gg.edgeBlur.chatListBottomMode") ?? Mode.iosBlur.rawValue
         let chatTopModeRaw = d.string(forKey: "gg.edgeBlur.chatTopMode") ?? Mode.standard.rawValue
         let chatBottomModeRaw = d.string(forKey: "gg.edgeBlur.chatBottomMode") ?? Mode.standard.rawValue
+        let settingsTopModeRaw = d.string(forKey: "gg.edgeBlur.settingsTopMode") ?? Mode.standard.rawValue
+        let settingsBottomModeRaw = d.string(forKey: "gg.edgeBlur.settingsBottomMode") ?? Mode.standard.rawValue
 
         let radius = d.object(forKey: "gg.edgeBlur.radius") as? Double ?? 16.0
+        let listTopHeight = d.object(forKey: "gg.edgeBlur.chatListTopHeight") as? Double ?? 116.0
         let listHeight = d.object(forKey: "gg.edgeBlur.chatListHeight") as? Double ?? 96.0
         let topHeight = d.object(forKey: "gg.edgeBlur.chatTopHeight") as? Double ?? 116.0
         let bottomHeight = d.object(forKey: "gg.edgeBlur.chatBottomHeight") as? Double ?? 96.0
+        let settingsTopHeight = d.object(forKey: "gg.edgeBlur.settingsTopHeight") as? Double ?? 116.0
+        let settingsBottomHeight = d.object(forKey: "gg.edgeBlur.settingsBottomHeight") as? Double ?? 96.0
         let smoothness = d.object(forKey: "gg.edgeBlur.smoothness") as? Double ?? 80.0
         let edgeHold = d.object(forKey: "gg.edgeBlur.edgeHold") as? Double ?? 20.0
         let tintAlpha = d.object(forKey: "gg.edgeBlur.tintAlpha") as? Double ?? 0.0
         let highQuality = d.object(forKey: "gg.edgeBlur.highQuality") as? Bool ?? true
 
         return GGEdgeBlurConfig(
+            chatListTopMode: Mode(rawValue: chatListTopModeRaw) ?? .standard,
             chatListBottomMode: Mode(rawValue: chatListModeRaw) ?? .iosBlur,
             chatTopMode: Mode(rawValue: chatTopModeRaw) ?? .standard,
             chatBottomMode: Mode(rawValue: chatBottomModeRaw) ?? .standard,
+            settingsTopMode: Mode(rawValue: settingsTopModeRaw) ?? .standard,
+            settingsBottomMode: Mode(rawValue: settingsBottomModeRaw) ?? .standard,
             blurRadius: CGFloat(max(2.0, min(32.0, radius))),
+            chatListTopHeight: CGFloat(max(50.0, min(200.0, listTopHeight))),
             chatListHeight: CGFloat(max(40.0, min(180.0, listHeight))),
             chatTopHeight: CGFloat(max(50.0, min(200.0, topHeight))),
             chatBottomHeight: CGFloat(max(40.0, min(180.0, bottomHeight))),
+            settingsTopHeight: CGFloat(max(50.0, min(200.0, settingsTopHeight))),
+            settingsBottomHeight: CGFloat(max(40.0, min(180.0, settingsBottomHeight))),
             smoothness: CGFloat(max(0.0, min(1.0, smoothness / 100.0))),
             edgeHold: CGFloat(max(0.0, min(0.6, edgeHold / 100.0))),
             tintAlpha: CGFloat(max(0.0, min(0.85, tintAlpha / 100.0))),

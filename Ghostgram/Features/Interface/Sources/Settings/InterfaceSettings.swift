@@ -85,20 +85,32 @@ enum InterfaceSettings {
     static let showBusinessBotBanner = GGSetting<Bool>("interface.chat.showBusinessBotBanner", default: true)
     /// Backdrop blur intensity behind message context menus (0% = clear, 100% = Telegram default).
     static let contextMenuBlur = GGSetting<Double>("interface.contextMenu.blur", default: 100.0)
+    /// Progressive iOS edge blur at top of chat list: "standard" (default), "iosBlur", "off".
+    static let edgeBlurChatListTop = GGSetting<String>("interface.edgeBlur.chatListTop", default: "standard")
     /// Progressive iOS edge blur at bottom of chat list: "iosBlur" (default), "off", "standard".
     static let edgeBlurChatListBottom = GGSetting<String>("interface.edgeBlur.chatListBottom", default: "iosBlur")
     /// Progressive iOS edge blur at top of chats: "standard" (default), "iosBlur", "off".
     static let edgeBlurChatTop = GGSetting<String>("interface.edgeBlur.chatTop", default: "standard")
     /// Progressive iOS edge blur at bottom of chats: "standard" (default), "iosBlur", "off".
     static let edgeBlurChatBottom = GGSetting<String>("interface.edgeBlur.chatBottom", default: "standard")
+    /// Progressive iOS edge blur at top of Settings & subpages: "standard" (default), "iosBlur", "off".
+    static let edgeBlurSettingsTop = GGSetting<String>("interface.edgeBlur.settingsTop", default: "standard")
+    /// Progressive iOS edge blur at bottom of Settings: "standard" (default), "iosBlur", "off".
+    static let edgeBlurSettingsBottom = GGSetting<String>("interface.edgeBlur.settingsBottom", default: "standard")
     /// Progressive edge blur radius in points (2...32, default 16).
     static let edgeBlurRadius = GGSetting<Double>("interface.edgeBlur.radius", default: 16.0)
+    /// Top edge blur height in chat list in points (50...200, default 116).
+    static let edgeBlurChatListTopHeight = GGSetting<Double>("interface.edgeBlur.chatListTopHeight", default: 116.0)
     /// Bottom edge blur height in chat list in points (40...180, default 96).
     static let edgeBlurChatListHeight = GGSetting<Double>("interface.edgeBlur.chatListHeight", default: 96.0)
     /// Top edge blur height in chats in points (50...200, default 116).
     static let edgeBlurChatTopHeight = GGSetting<Double>("interface.edgeBlur.chatTopHeight", default: 116.0)
     /// Bottom edge blur height in chats in points (40...180, default 96).
     static let edgeBlurChatBottomHeight = GGSetting<Double>("interface.edgeBlur.chatBottomHeight", default: 96.0)
+    /// Top edge blur height in Settings in points (50...200, default 116).
+    static let edgeBlurSettingsTopHeight = GGSetting<Double>("interface.edgeBlur.settingsTopHeight", default: 116.0)
+    /// Bottom edge blur height in Settings in points (40...180, default 96).
+    static let edgeBlurSettingsBottomHeight = GGSetting<Double>("interface.edgeBlur.settingsBottomHeight", default: 96.0)
     /// Feathering / transition smoothness percent (0 = linear, 100 = ultra-soft quintic smootherstep, default 80).
     static let edgeBlurSmoothness = GGSetting<Double>("interface.edgeBlur.smoothness", default: 80.0)
     /// Peak blur hold near the outer screen edge percent (0...60, default 20).
@@ -298,13 +310,19 @@ enum InterfaceSettings {
         let _ = InterfaceSettings.pinnedTintIntensity
         let _ = InterfaceSettings.showBusinessBotBanner
         let _ = InterfaceSettings.contextMenuBlur
+        let _ = InterfaceSettings.edgeBlurChatListTop
         let _ = InterfaceSettings.edgeBlurChatListBottom
         let _ = InterfaceSettings.edgeBlurChatTop
         let _ = InterfaceSettings.edgeBlurChatBottom
+        let _ = InterfaceSettings.edgeBlurSettingsTop
+        let _ = InterfaceSettings.edgeBlurSettingsBottom
         let _ = InterfaceSettings.edgeBlurRadius
+        let _ = InterfaceSettings.edgeBlurChatListTopHeight
         let _ = InterfaceSettings.edgeBlurChatListHeight
         let _ = InterfaceSettings.edgeBlurChatTopHeight
         let _ = InterfaceSettings.edgeBlurChatBottomHeight
+        let _ = InterfaceSettings.edgeBlurSettingsTopHeight
+        let _ = InterfaceSettings.edgeBlurSettingsBottomHeight
         let _ = InterfaceSettings.edgeBlurSmoothness
         let _ = InterfaceSettings.edgeBlurEdgeHold
         let _ = InterfaceSettings.edgeBlurTintAlpha
