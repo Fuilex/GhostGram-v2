@@ -693,6 +693,10 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             if !supplementary {
                 context.setDiscoverBackupAddressListSignal(MTBackupAddressSignals.fetchBackupIps(testingEnvironment, currentContext: context, additionalSource: wrappedAdditionalSource, phoneNumber: phoneNumber, mainDatacenterId: datacenterId))
                 let externalRequestVerificationStream = arguments.externalRequestVerificationStream
+                // GHOST: Sideloaded builds (`useBetaFeatures == true`, non-AppStore) cannot receive
+                // Telegram's silent APNs verification pushes; waiting 15s here burns nearly the entire
+                // `sendAuthorizationCode` timeout budget and causes false "check your internet" errors.
+                let apnsVerificationTimeout: Double = arguments.useBetaFeatures ? 1.5 : 15.0
                 context.setExternalRequestVerification({ nonce in
                     return MTSignal(generator: { subscriber in
                         let disposable = (externalRequestVerificationStream
@@ -701,7 +705,7 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                         }
                         |> filter { $0 != nil }
                         |> take(1)
-                        |> timeout(15.0, queue: .mainQueue(), alternate: .single("APNS_PUSH_TIMEOUT"))).start(next: { secret in
+                        |> timeout(apnsVerificationTimeout, queue: .mainQueue(), alternate: .single("APNS_PUSH_TIMEOUT"))).start(next: { secret in
                             subscriber?.putNext(secret)
                             subscriber?.putCompletion()
                         })
@@ -712,12 +716,15 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                     })
                 })
                 let externalRecaptchaRequestVerification = arguments.externalRecaptchaRequestVerification
+                let recaptchaVerificationTimeout: Double = arguments.useBetaFeatures ? 4.0 : 15.0
                 context.setExternalRecaptchaRequestVerification({ method, siteKey in
                     return MTSignal(generator: { subscriber in
                         let disposable = (externalRecaptchaRequestVerification(method, siteKey)
-                        |> filter { $0 != nil }
+                        |> map { token -> String in
+                            return token ?? "RECAPTCHA_TIMEOUT"
+                        }
                         |> take(1)
-                        |> timeout(15.0, queue: .mainQueue(), alternate: .single("RECAPTCHA_TIMEOUT"))).start(next: { token in
+                        |> timeout(recaptchaVerificationTimeout, queue: .mainQueue(), alternate: .single("RECAPTCHA_TIMEOUT"))).start(next: { token in
                             subscriber?.putNext(token)
                             subscriber?.putCompletion()
                         })

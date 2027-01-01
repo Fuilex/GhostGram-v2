@@ -206,7 +206,7 @@ public class UnauthorizedAccount {
             if testingEnvironment {
                 datacenterIds = [3]
             } else {
-                datacenterIds.append(contentsOf: [4])
+                datacenterIds.append(contentsOf: [4, 5])
             }
             for id in datacenterIds {
                 if network.context.authInfoForDatacenter(withId: id, selector: .persistent) == nil {

@@ -23,6 +23,7 @@ public enum GGInterfaceModule {
         GGIconPackResolver.shared.register()
         GGIconPackStorage.shared.migrateLegacyPacksIfNeeded()
         GGIslandBadge.shared.register()
+        GGGitHubStarPrompt.shared.register()
         // Handlers of points that request R4/R9 add to GGHooks (Sources/Pending).
         GGInterfacePending.register()
 

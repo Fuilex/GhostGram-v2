@@ -205,7 +205,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 let disableAuthTokens = self.sharedContext.immediateExperimentalUISettings.disableReloginTokens
                 let authorizationPushConfiguration = self.sharedContext.authorizationPushConfiguration
                 |> take(1)
-                |> timeout(2.0, queue: .mainQueue(), alternate: .single(nil))
+                |> timeout(0.5, queue: .mainQueue(), alternate: .single(nil))
                 let _ = (authorizationPushConfiguration
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] authorizationPushConfiguration in
                     if let strongSelf = self {

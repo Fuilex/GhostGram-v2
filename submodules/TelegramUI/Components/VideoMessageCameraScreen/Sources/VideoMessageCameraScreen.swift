@@ -1415,7 +1415,7 @@ public class VideoMessageCameraScreen: ViewController {
             self.animatingIn = true
             
             self.backgroundView.alpha = 0.0
-            UIView.animate(withDuration: 0.4, animations: {
+            UIView.animate(withDuration: 0.38, delay: 0.0, options: [.curveEaseOut, .allowUserInteraction], animations: {
                 self.backgroundView.alpha = 1.0
             })
             

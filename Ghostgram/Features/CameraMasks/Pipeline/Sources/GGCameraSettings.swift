@@ -38,7 +38,7 @@ public enum GGRoundVideoSettings {
     public static let lastZoom = GGSetting<Double>("cameraMasks.roundVideo.lastZoom", default: 1.0, flags: [.noExport])
     public static let flipAnimation = GGSetting<Bool>("cameraMasks.roundVideo.flipAnimation", default: false)
     /// Beta: liquid droplet spring animation emerging from the Dynamic Island when recording starts.
-    public static let islandDropAnimation = GGSetting<Bool>("cameraMasks.roundVideo.islandDropAnimation", default: false)
+    public static let islandDropAnimation = GGSetting<Bool>("cameraMasks.roundVideo.islandDropAnimation", default: true)
 
     // MARK: Recording
 

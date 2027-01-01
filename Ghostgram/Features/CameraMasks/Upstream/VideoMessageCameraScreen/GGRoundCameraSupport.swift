@@ -614,10 +614,13 @@ final class GGRoundCameraSupport {
         var islandHandle: CGFloat
         var avatarHandle: CGFloat
 
-        /// Telegram's fitted metaball suction neck table (`ProfileSuctionNeck.table`).
+        /// Telegram's fitted metaball suction neck table (`ProfileSuctionNeck.table`) with a smooth
+        /// liquid pinch taper across 0.17...0.299 so the neck never snaps off in a single frame.
         static let table: [(suction: CGFloat, neck: GGSuctionNeck)] = [
             (0.0, GGSuctionNeck(islandSpread: 0.0, avatarAngle: 0.0, islandHandle: 0.0, avatarHandle: 0.0)),
-            (0.298, GGSuctionNeck(islandSpread: 0.0, avatarAngle: 0.0, islandHandle: 0.0, avatarHandle: 0.0)),
+            (0.17, GGSuctionNeck(islandSpread: 0.0, avatarAngle: 0.0, islandHandle: 0.0, avatarHandle: 0.0)),
+            (0.21, GGSuctionNeck(islandSpread: 0.24, avatarAngle: 0.22, islandHandle: 0.58, avatarHandle: 0.40)),
+            (0.25, GGSuctionNeck(islandSpread: 0.46, avatarAngle: 0.38, islandHandle: 0.78, avatarHandle: 0.52)),
             (0.299, GGSuctionNeck(islandSpread: 0.699, avatarAngle: 0.525, islandHandle: 0.925, avatarHandle: 0.600)),
             (0.304, GGSuctionNeck(islandSpread: 0.703, avatarAngle: 0.551, islandHandle: 0.725, avatarHandle: 0.575)),
             (0.309, GGSuctionNeck(islandSpread: 0.707, avatarAngle: 0.576, islandHandle: 0.650, avatarHandle: 0.525)),
@@ -824,24 +827,26 @@ final class GGRoundCameraSupport {
 
         self.islandDropCompletion = completion
 
-        let initialRadius = max(12.0, island.height * 0.44)
-        let initialScale = max(0.06, (initialRadius * 2.0) / previewSize.width)
+        let initialRadius = max(11.0, island.height * 0.42)
+        let initialScale = max(0.055, (initialRadius * 2.0) / previewSize.width)
         previewContainerView.center = CGPoint(x: island.midX, y: island.midY)
         previewContainerView.transform = CGAffineTransform(scaleX: initialScale, y: initialScale)
         previewContainerView.alpha = 1.0
 
-        // 120Hz ProMotion spring matching Telegram's crisp organic profile spring.
+        // 120Hz ProMotion spring tuned for silky, synchronized Apple Dynamic Island emergence:
+        // gentle initial downward impulse eliminates first-frame lag, while matched response times
+        // expand the circle organically as it descends instead of colliding with the island edge.
         var elapsed: Double = 0.0
         var posY = Double(island.midY)
-        var velY: Double = 0.0
+        var velY: Double = 220.0
         let targetY = Double(targetCenter.y)
-        let posOmega = (2.0 * Double.pi) / 0.54
-        let posZeta = 0.82
+        let posOmega = (2.0 * Double.pi) / 0.60
+        let posZeta = 0.86
 
         var scaleVal = Double(initialScale)
-        var scaleVel: Double = 0.0
-        let scaleOmega = (2.0 * Double.pi) / 0.46
-        let scaleZeta = 0.86
+        var scaleVel: Double = 0.35
+        let scaleOmega = (2.0 * Double.pi) / 0.58
+        let scaleZeta = 0.88
 
         func stepSpring(x: inout Double, v: inout Double, target: Double, omega: Double, zeta: Double, dt: Double) {
             let x0 = x - target
@@ -864,8 +869,8 @@ final class GGRoundCameraSupport {
         }
 
         let hostSize = suctionHost.bounds.size
-        // The gap at which the Telegram metaball neck detaches cleanly (matches ProfileHeaderView geometry).
-        let detachSpan = max(72.0, min(128.0, (targetCenter.y - previewSize.width * 0.5 - island.maxY) * 0.62))
+        // The gap at which the liquid metaball neck thins and parts smoothly.
+        let detachSpan = max(78.0, min(136.0, (targetCenter.y - previewSize.width * 0.5 - island.maxY) * 0.66))
 
         self.islandDropLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self, weak previewContainerView, weak suctionHost] rawDt in
             guard let self, let previewContainerView, let suctionHost else {
@@ -879,18 +884,25 @@ final class GGRoundCameraSupport {
             stepSpring(x: &scaleVal, v: &scaleVel, target: 1.0, omega: scaleOmega, zeta: scaleZeta, dt: dt)
 
             let curY = CGFloat(posY)
-            let curScale = max(0.06, CGFloat(scaleVal))
+            let curScale = max(0.055, CGFloat(scaleVal))
             let curRadius = (previewSize.width * curScale) * 0.5
-            let curX = island.midX + (targetCenter.x - island.midX) * smoothstep(0.0, 0.24, CGFloat(elapsed))
+            let curX = island.midX + (targetCenter.x - island.midX) * smoothstep(0.0, 0.28, CGFloat(elapsed))
             let curCenter = CGPoint(x: curX, y: curY)
-
-            previewContainerView.center = curCenter
-            previewContainerView.transform = CGAffineTransform(scaleX: curScale, y: curScale)
 
             // Suction progress (1.0 inside island -> 0.0 detached), matching Telegram's ProfileHeaderView collapse curve.
             let gap = (curY - curRadius) - island.maxY
             let rawSuction = 1.0 - max(0.0, min(1.0, (gap + curRadius * 0.72) / (detachSpan + curRadius * 0.72)))
             let suction = max(0.0, min(1.0, rawSuction))
+
+            // Subtle velocity-coupled droplet stretch while pulling free of the island, easing cleanly to 1:1.
+            let velocityFactor = min(1.0, max(0.0, CGFloat(velY) / 1450.0))
+            let stretch = 0.038 * velocityFactor * smoothstep(0.10, 0.68, suction) * (1.0 - smoothstep(0.82, 0.98, suction))
+            let scaleX = curScale * (1.0 - stretch * 0.55)
+            let scaleY = curScale * (1.0 + stretch)
+
+            previewContainerView.center = curCenter
+            previewContainerView.transform = CGAffineTransform(scaleX: scaleX, y: scaleY)
+
             let neck = GGSuctionNeck.at(suction)
             let paths = Self.buildSuctionPaths(
                 size: hostSize,
@@ -901,25 +913,28 @@ final class GGRoundCameraSupport {
                 screenScale: screenScale
             )
 
-            // Darkening & island shade peel away cleanly just like ProfileHeaderView's collapse curves.
-            let darkening = smoothstep(0.42, 0.88, suction)
-            let islandShade = smoothstep(0.18, 0.62, suction)
-            let suctionAlpha = smoothstep(0.12, 0.30, suction)
+            // Smooth, layered fade-out: dark core reveals the camera first, then neck pinches & dissolves,
+            // then soft island cast-shadow lifts away with zero single-frame pop.
+            let darkening = smoothstep(0.36, 0.86, suction)
+            let islandShade = smoothstep(0.08, 0.56, suction)
+            let neckOpacity = smoothstep(0.15, 0.28, suction)
+            let hostVisible = max(neckOpacity, max(darkening, islandShade)) > 0.004
 
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             blackLayer.path = paths.black
+            blackLayer.opacity = Float(neckOpacity)
             holeLayer.path = paths.hole
             circleMaskLayer.path = paths.circleMask
             darkLayer.opacity = Float(darkening)
             shadeLayer.opacity = Float(islandShade)
-            suctionHost.alpha = suctionAlpha
-            suctionHost.isHidden = suctionAlpha <= 0.005
+            suctionHost.alpha = 1.0
+            suctionHost.isHidden = !hostVisible
             CATransaction.commit()
 
-            let posSettled = abs(posY - targetY) < 0.35 && abs(velY) < 1.5
-            let scaleSettled = abs(scaleVal - 1.0) < 0.0015 && abs(scaleVel) < 0.02
-            if (elapsed > 0.24 && posSettled && scaleSettled) || elapsed >= 0.88 {
+            let posSettled = abs(posY - targetY) < 0.25 && abs(velY) < 1.2
+            let scaleSettled = abs(scaleVal - 1.0) < 0.0012 && abs(scaleVel) < 0.015
+            if (elapsed > 0.28 && posSettled && scaleSettled) || elapsed >= 0.96 {
                 previewContainerView.transform = .identity
                 previewContainerView.center = targetCenter
                 previewContainerView.alpha = 1.0
